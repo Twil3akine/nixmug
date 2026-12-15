@@ -17,15 +17,23 @@ func TestVerifyAppBundleMatchesExactIdentity(t *testing.T) {
 	oldRunner, oldArch := appToolRunner, appArch
 	defer func() { appToolRunner, appArch = oldRunner, oldArch }()
 	appArch = "arm64"
+	identity := "Identifier=org.example.demo\nTeamIdentifier=ABCDE12345\nSignature=Developer ID Application\n"
+	archOutput := "arm64"
+	var requirementArgs []string
 	appToolRunner = func(name string, args ...string) (string, error) {
 		switch name {
 		case "plutil":
 			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"1.2.3","CFBundleVersion":"17","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`, nil
 		case "lipo":
-			return "arm64", nil
+			return archOutput, nil
 		case "codesign":
 			if len(args) > 0 && args[0] == "-dv" {
-				return "Identifier=org.example.demo\nTeamIdentifier=ABCDE12345\n", nil
+				return identity, nil
+			}
+			for _, arg := range args {
+				if strings.HasPrefix(arg, "-R=") {
+					requirementArgs = append([]string(nil), args...)
+				}
 			}
 			return "", nil
 		default:
@@ -36,6 +44,37 @@ func TestVerifyAppBundleMatchesExactIdentity(t *testing.T) {
 	if err := verifyAppBundle("/tmp/demo.app", rec); err != nil {
 		t.Fatal(err)
 	}
+	req := strings.Join(requirementArgs, " ")
+	if len(requirementArgs) != 4 || strings.Contains(req, "--deep") || !strings.Contains(req, `anchor apple generic`) || !strings.Contains(req, `identifier "org.example.demo"`) || !strings.Contains(req, `certificate leaf[subject.OU] = "ABCDE12345"`) || !strings.Contains(req, "1.2.840.113635.100.6.1.13") {
+		t.Fatalf("Developer ID requirement not correctly scoped: %q", requirementArgs)
+	}
+	for _, bad := range []string{
+		"Identifier=org.example.demo.evil\nTeamIdentifier=ABCDE12345\nSignature=Developer ID Application\n",
+		"Identifier=org.example.demo\nTeamIdentifier=ABCDE12345EVIL\nSignature=Developer ID Application\n",
+		"Identifier=org.example.demo\nIdentifier=org.example.demo\nTeamIdentifier=ABCDE12345\nSignature=Developer ID Application\n",
+		"Identifier=org.example.demo\nTeamIdentifier=ABCDE12345\nTeamIdentifier=ABCDE12345\nSignature=Developer ID Application\n",
+	} {
+		identity = bad
+		if err := verifyAppBundle("/tmp/demo.app", rec); err == nil {
+			t.Fatalf("accepted ambiguous/partial signature identity: %q", bad)
+		}
+	}
+	identity = "Identifier=org.example.demo\nTeamIdentifier=not set\nSignature=adhoc\n"
+	rec.TeamID = ""
+	rec.AdHoc = true
+	if err := verifyAppBundle("/tmp/demo.app", rec); err != nil {
+		t.Fatalf("valid ad-hoc signature rejected: %v", err)
+	}
+	identity = "Identifier=org.example.demo\nTeamIdentifier=not setEVIL\nSignature=adhoc\n"
+	if err := verifyAppBundle("/tmp/demo.app", rec); err == nil {
+		t.Fatal("accepted partial ad-hoc TeamIdentifier match")
+	}
+	identity = "Identifier=org.example.demo\nTeamIdentifier=not set\nSignature=adhoc\n"
+	archOutput = "arm64 arm64"
+	if err := verifyAppBundle("/tmp/demo.app", rec); err == nil {
+		t.Fatal("accepted duplicate architecture display")
+	}
+	archOutput = "arm64"
 	rec.BundleBuild = "18"
 	if err := verifyAppBundle("/tmp/demo.app", rec); err == nil {
 		t.Fatal("expected bundle build mismatch")
@@ -71,7 +110,7 @@ func TestMaterializeAppDoesNotPublishIfQuarantineFails(t *testing.T) {
 			return "arm64", nil
 		case "codesign":
 			if len(args) > 0 && args[0] == "-dv" {
-				return "Identifier=org.example.demo\nSignature=adhoc\n", nil
+				return "Identifier=org.example.demo\nTeamIdentifier=not set\nSignature=adhoc\n", nil
 			}
 			return "", nil
 		case "ditto":
@@ -82,11 +121,11 @@ func TestMaterializeAppDoesNotPublishIfQuarantineFails(t *testing.T) {
 	}
 	appQuarantine = func(string, string) error { return errors.New("quarantine unavailable") }
 	dest := filepath.Join(home, "Applications", "NixMug")
-	err := materializeApp(appRecord{Name: "demo", SourceURL: "https://example.invalid/demo.dmg", Version: "1.2.3", BundleID: "org.example.demo", BundleVersion: "1.2.3", BundleBuild: "17", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, StorePath: "/nix/store/fake-dmg"}, filepath.Join(home, "roots"), dest)
+	err := materializeApp(appRecord{Name: "demo", BundleName: "Demo.app", SourceURL: "https://example.invalid/demo.dmg", Version: "1.2.3", BundleID: "org.example.demo", BundleVersion: "1.2.3", BundleBuild: "17", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, StorePath: "/nix/store/fake-dmg"}, filepath.Join(home, "roots"), dest)
 	if err == nil || !strings.Contains(err.Error(), "quarantine") {
 		t.Fatalf("expected quarantine failure, got %v", err)
 	}
-	if _, err := os.Lstat(filepath.Join(dest, "demo.app")); !os.IsNotExist(err) {
+	if _, err := os.Lstat(filepath.Join(dest, "Demo.app")); !os.IsNotExist(err) {
 		t.Fatalf("app was published after quarantine error: %v", err)
 	}
 	if !contains(calls, "hdiutil") {
@@ -144,7 +183,7 @@ func TestFetchAndPinAppUsesFixedHashAndIndirectRoot(t *testing.T) {
 	defer server.Close()
 	appHTTPClient = server.Client()
 	hash := sha256.Sum256(payload)
-	d := appDistribution{Name: "demo", Version: "1.2.3", DMGURL: server.URL, DMGSize: int64(len(payload)), DMGSHA256: hex.EncodeToString(hash[:]), BundleID: "org.example.demo", BundleVersion: "1.2.3", BundleBuild: "17", Architectures: []string{"arm64"}, MinimumOS: "13.0", AdHocSignature: true}
+	d := appDistribution{Name: "demo", BundleName: "Demo.app", Version: "1.2.3", DMGURL: server.URL, DMGSize: int64(len(payload)), DMGSHA256: hex.EncodeToString(hash[:]), BundleID: "org.example.demo", BundleVersion: "1.2.3", BundleBuild: "17", Architectures: []string{"arm64"}, MinimumOS: "13.0", AdHocSignature: true}
 	home := t.TempDir()
 	_ = os.Setenv("HOME", home)
 	dir, roots := filepath.Join(home, ".local", "share", "nixmug", "apps"), filepath.Join(home, ".local", "share", "nixmug", "apps", "roots")
@@ -190,5 +229,80 @@ func TestRejectEscapingAndRootSymlinks(t *testing.T) {
 	}
 	if err := rejectEscapingSymlinks(root); err == nil {
 		t.Fatal("expected escaping symlink rejection")
+	}
+}
+
+func TestPublishAppNoReplaceKeepsExistingEmptyDirectory(t *testing.T) {
+	parent := t.TempDir()
+	source := filepath.Join(parent, "stage.app")
+	target := filepath.Join(parent, "Paco.app")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := publishAppNoReplace(source, target); err == nil {
+		t.Fatal("expected existing destination rejection")
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("existing directory changed: %v", entries)
+	}
+	if info, err := os.Stat(source); err != nil || !info.IsDir() {
+		t.Fatalf("source disappeared: %v", err)
+	}
+}
+
+func TestMaterializeAppUsesCatalogBundleNameAndAtomicPublish(t *testing.T) {
+	oldOS, oldArch, oldHome, oldTool, oldQ := appOS, appArch, os.Getenv("HOME"), appToolRunner, appQuarantine
+	defer func() {
+		appOS, appArch, appToolRunner, appQuarantine = oldOS, oldArch, oldTool, oldQ
+		_ = os.Setenv("HOME", oldHome)
+	}()
+	home := t.TempDir()
+	_ = os.Setenv("HOME", home)
+	appOS, appArch = "darwin", "arm64"
+	var copiedTo string
+	appToolRunner = func(name string, args ...string) (string, error) {
+		switch name {
+		case "hdiutil":
+			if args[0] == "attach" {
+				bundle := filepath.Join(args[5], "Nani.app")
+				if err := os.MkdirAll(filepath.Join(bundle, "Contents", "MacOS"), 0700); err != nil {
+					return "", err
+				}
+			}
+			return "", nil
+		case "plutil":
+			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"1.2.3","CFBundleVersion":"17","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`, nil
+		case "lipo":
+			return "arm64", nil
+		case "codesign":
+			if len(args) > 0 && args[0] == "-dv" {
+				return "Identifier=org.example.demo\nTeamIdentifier=not set\nSignature=adhoc\n", nil
+			}
+			return "", nil
+		case "ditto":
+			copiedTo = args[1]
+			return "", copyTree(args[0], args[1])
+		default:
+			return "", errors.New("unexpected command")
+		}
+	}
+	appQuarantine = func(string, string) error { return nil }
+	dest := filepath.Join(home, "Applications", "NixMug")
+	err := materializeApp(appRecord{Name: "nani", BundleName: "Nani.app", SourceURL: "https://example.invalid/nani.dmg", Version: "1.2.3", BundleVersion: "1.2.3", BundleID: "org.example.demo", BundleBuild: "17", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, StorePath: "/nix/store/fake-dmg"}, filepath.Join(home, "roots"), dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filepath.Base(copiedTo) != "Nani.app" {
+		t.Fatalf("staging name=%q", filepath.Base(copiedTo))
+	}
+	if info, err := os.Stat(filepath.Join(dest, "Nani.app")); err != nil || !info.IsDir() {
+		t.Fatalf("published app missing: %v", err)
 	}
 }

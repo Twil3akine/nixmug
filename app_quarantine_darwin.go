@@ -6,6 +6,7 @@ package main
 #include <stdlib.h>
 #cgo LDFLAGS: -framework Foundation -framework CoreServices
 int nqSetQuarantine(const char *path, const char *sourceURL);
+int nqPublishNoReplace(const char *source, const char *target);
 */
 import "C"
 
@@ -14,6 +15,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"syscall"
 	"unsafe"
 )
 
@@ -49,4 +51,16 @@ func readQuarantine(path string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(b)), nil
+}
+
+// publishAppNoReplace atomically publishes a bundle only when the destination
+// path does not exist. Existing empty directories are preserved too.
+func publishAppNoReplace(source, target string) error {
+	cs, ct := C.CString(source), C.CString(target)
+	defer C.free(unsafe.Pointer(cs))
+	defer C.free(unsafe.Pointer(ct))
+	if rc := C.nqPublishNoReplace(cs, ct); rc != 0 {
+		return fmt.Errorf("publish app without replacement: %w", syscall.Errno(rc))
+	}
+	return nil
 }

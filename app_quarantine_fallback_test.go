@@ -9,3 +9,9 @@ func TestQuarantineAppUnavailable(t *testing.T) {
 		t.Fatal("expected unsupported-platform error")
 	}
 }
+
+func TestPublishAppNoReplaceUnavailableWithoutCGO(t *testing.T) {
+	if err := publishAppNoReplace("/tmp/source", "/tmp/target"); err == nil {
+		t.Fatal("expected safe unsupported error")
+	}
+}

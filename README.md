@@ -63,7 +63,7 @@ mug remove ripgrep fd
 
 `install` と `remove` は複数のパッケージ名を指定できます。`upgrade` は指定した対象だけを更新し、名前を省略するか `--all` を付けると NixMug 管理下の全パッケージを更新します。既存の `rg` などと競合する場合は、既存コマンドを上書きしたり実行先を自動で切り替えたりしません。
 
-`mug app list` はアプリ別DMG定義を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。Sparkle配布物はさらにDMG署名を照合し、アプリ内公開鍵との一致を確認します。DMGはNixの固定SHA-256入力としてstoreに保持し、間接GC rootとユーザー別記録を残します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。既存アプリは上書きしません。標準アプリやHomebrew、Home Managerの対象は変更しません。通常のGatekeeper確認に必要なquarantine情報を設定・読み戻せない場合、アプリは公開配置しません。例: `mug app list` で `nani`、`paco`、`kagamina-host` を確認し、`mug app install NAME` で管理します。配布情報の出典と検証範囲は[アプリ配布調査](docs/apps.md)を参照してください。
+`mug app list` はアプリ別DMG定義を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。Sparkle配布物はさらにDMG署名を照合し、アプリ内公開鍵との一致を確認します。DMGはNixの固定SHA-256入力としてstoreに保持し、間接GC rootとユーザー別記録を残します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。既存アプリは上書きしません。標準アプリやHomebrew、Home Managerの対象は変更しません。通常のGatekeeper確認に必要なquarantine情報を設定・読み戻せない場合、アプリは公開配置しません。例: `mug app install nani` は `Nani.app`、`mug app install paco` は `Paco.app`、`mug app install kagamina-host` は `KagaminaHost.app` として配置します。配布情報の出典と検証範囲は[アプリ配布調査](docs/apps.md)を参照してください。
 
 Kagamina ClientはmacOS向けsource targetを確認しましたが、公式の独立配布物は確認できていません。調査根拠と未確認事項は[アプリ配布調査](docs/apps.md#kagamina-client)に記載しています。
 

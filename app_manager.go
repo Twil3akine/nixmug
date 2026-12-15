@@ -46,6 +46,7 @@ var appHTTPClient = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(r
 
 type appRecord struct {
 	Name             string   `json:"name"`
+	BundleName       string   `json:"bundle_name"`
 	SourceURL        string   `json:"source_url"`
 	Version          string   `json:"version"`
 	BundleVersion    string   `json:"bundle_version"`
@@ -380,7 +381,7 @@ func mutateApp(name string) int {
 		}
 		return 1
 	}
-	if _, err := os.Lstat(filepath.Join(dest, name+".app")); err == nil {
+	if _, err := os.Lstat(filepath.Join(dest, d.BundleName)); err == nil {
 		fmt.Fprintln(os.Stderr, "配置先に既存項目があるため上書きしません")
 		return 1
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -392,7 +393,7 @@ func mutateApp(name string) int {
 		printError("アプリDMGを検証・固定できませんでした", err)
 		return 1
 	}
-	rec.InstalledPath = filepath.Join(dest, name+".app")
+	rec.InstalledPath = filepath.Join(dest, d.BundleName)
 	state.Apps[name] = rec
 	if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
 		removeOwnedAppRoot(roots, rec)
@@ -471,7 +472,7 @@ func fetchAndPinApp(dir, roots string, d appDistribution) (appRecord, error) {
 		return appRecord{}, errors.New("Nix GC rootが固定DMGと一致しません")
 	}
 	rootCommitted = true
-	return appRecord{Name: d.Name, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: storePath}, nil
+	return appRecord{Name: d.Name, BundleName: d.BundleName, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: storePath}, nil
 }
 func downloadAppDMG(path string, d appDistribution) error {
 	req, err := http.NewRequest(http.MethodGet, d.DMGURL, nil)
@@ -563,6 +564,9 @@ func materializeApp(rec appRecord, roots, dest string) (resultErr error) {
 	if appSource == "" {
 		return errors.New("DMG直下に.appがありません")
 	}
+	if filepath.Base(appSource) != rec.BundleName {
+		return fmt.Errorf("配布.app名が定義と一致しません: expected=%s actual=%s", rec.BundleName, filepath.Base(appSource))
+	}
 	if err := verifyAppBundle(appSource, rec); err != nil {
 		return err
 	}
@@ -574,7 +578,7 @@ func materializeApp(rec appRecord, roots, dest string) (resultErr error) {
 		return err
 	}
 	defer os.RemoveAll(staging)
-	tempApp := filepath.Join(staging, filepath.Base(appSource))
+	tempApp := filepath.Join(staging, rec.BundleName)
 	if _, err := runAppTool("ditto", appSource, tempApp); err != nil {
 		return err
 	}
@@ -585,13 +589,9 @@ func materializeApp(rec appRecord, roots, dest string) (resultErr error) {
 		return fmt.Errorf("DMGをdetachできないため配置しません: %w", err)
 	}
 	mounted = false
-	target := filepath.Join(dest, rec.Name+".app")
-	if err := os.Mkdir(target, 0700); err != nil {
-		return errors.New("配置先に既存項目があるため上書きしません")
-	}
-	if err := os.Rename(tempApp, target); err != nil {
-		_ = os.Remove(target)
-		return err
+	target := filepath.Join(dest, rec.BundleName)
+	if err := publishAppNoReplace(tempApp, target); err != nil {
+		return fmt.Errorf("アプリを既存項目を置き換えずに公開できません: %w", err)
 	}
 	return nil
 }
@@ -650,6 +650,9 @@ func verifyAppBundle(appPath string, rec appRecord) error {
 	}
 	actualArchs := strings.Fields(archs)
 	expectedArchs := append([]string(nil), rec.Architectures...)
+	if hasDuplicates(actualArchs) || hasDuplicates(expectedArchs) {
+		return errors.New("アーキテクチャ表示が重複しているため拒否します")
+	}
 	sort.Strings(actualArchs)
 	sort.Strings(expectedArchs)
 	if strings.Join(actualArchs, " ") != strings.Join(expectedArchs, " ") {
@@ -665,14 +668,32 @@ func verifyAppBundle(appPath string, rec appRecord) error {
 	if err != nil {
 		return fmt.Errorf("署名情報を読み取れません: %w", err)
 	}
-	if rec.TeamID != "" && !strings.Contains(identity, "TeamIdentifier="+rec.TeamID) {
-		return errors.New("署名Team IDが定義と一致しません")
+	fields, err := parseCodeSignatureFields(identity)
+	if err != nil {
+		return err
 	}
-	if !strings.Contains(identity, "Identifier="+rec.BundleID) {
+	if fields["Identifier"] != rec.BundleID {
 		return errors.New("codesign bundle identifierが定義と一致しません")
 	}
-	if rec.AdHoc && !strings.Contains(identity, "Signature=adhoc") {
-		return errors.New("定義はad-hoc署名ですが実物が一致しません")
+	if rec.TeamID != "" {
+		if rec.AdHoc {
+			return errors.New("署名定義にTeam IDとad-hocの両方があります")
+		}
+		if fields["TeamIdentifier"] != rec.TeamID || fields["Signature"] == "adhoc" {
+			return errors.New("署名Team IDが定義と一致しません")
+		}
+		requirement := fmt.Sprintf(`anchor apple generic and identifier %q and certificate leaf[subject.OU] = %q and certificate leaf[field.1.2.840.113635.100.6.1.13] exists`, rec.BundleID, rec.TeamID)
+		// Scope the Developer ID requirement to the outer app; deep verification
+		// above validates nested code without imposing this same signer identity.
+		if _, err := runAppTool("codesign", "--verify", "--strict", "-R="+requirement, appPath); err != nil {
+			return fmt.Errorf("Developer ID署名要件を満たしません: %w", err)
+		}
+	} else if rec.AdHoc {
+		if fields["Signature"] != "adhoc" || fields["TeamIdentifier"] != "not set" {
+			return errors.New("定義はad-hoc署名ですが実物が一致しません")
+		}
+	} else {
+		return errors.New("署名定義にTeam IDもad-hoc指定もありません")
 	}
 	if rec.SparklePublicKey != "" {
 		requireSignedFeed, _ := info["SURequireSignedFeed"].(bool)
@@ -683,14 +704,47 @@ func verifyAppBundle(appPath string, rec appRecord) error {
 	return nil
 }
 
+func parseCodeSignatureFields(output string) (map[string]string, error) {
+	wanted := map[string]bool{"Identifier": true, "TeamIdentifier": true, "Signature": true}
+	values := make(map[string]string, len(wanted))
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || !wanted[key] {
+			continue
+		}
+		if _, exists := values[key]; exists {
+			return nil, fmt.Errorf("codesign出力の%sが重複しているため拒否します", key)
+		}
+		values[key] = value
+	}
+	for _, key := range []string{"Identifier", "TeamIdentifier"} {
+		if values[key] == "" {
+			return nil, fmt.Errorf("codesign出力に一意な%sがありません", key)
+		}
+	}
+	return values, nil
+}
+
+func hasDuplicates(values []string) bool {
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		if value == "" || seen[value] {
+			return true
+		}
+		seen[value] = true
+	}
+	return false
+}
+
 func validateAppRecord(rec appRecord, roots, dest string) error {
-	if !validName(rec.Name) || rec.Version == "" || rec.BundleVersion == "" || rec.BundleID == "" || !sha256Hex.MatchString(rec.DMGSHA256) || rec.DMGSize <= 0 || !strings.HasPrefix(rec.SourceURL, "https://") {
+	if !validName(rec.Name) || rec.BundleName == "" || filepath.Base(rec.BundleName) != rec.BundleName || !strings.HasSuffix(rec.BundleName, ".app") || rec.Version == "" || rec.BundleVersion == "" || rec.BundleID == "" || !sha256Hex.MatchString(rec.DMGSHA256) || rec.DMGSize <= 0 || !strings.HasPrefix(rec.SourceURL, "https://") {
 		return errors.New("記録の必須値が不正です")
 	}
 	if !filepath.IsAbs(rec.StorePath) || !strings.HasPrefix(filepath.Clean(rec.StorePath), "/nix/store/") {
 		return errors.New("固定DMGのstore pathが不正です")
 	}
-	want := filepath.Join(dest, rec.Name+".app")
+	want := filepath.Join(dest, rec.BundleName)
 	if filepath.Clean(rec.InstalledPath) != want {
 		return errors.New("配置先が管理領域外です")
 	}
@@ -714,7 +768,7 @@ func ensureAppPinned(dir, roots string, rec appRecord) (appRecord, error) {
 	if !errors.Is(err, os.ErrNotExist) && err != nil {
 		return appRecord{}, fmt.Errorf("GC rootを確認できません: %w", err)
 	}
-	d := appDistribution{Name: rec.Name, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, SparklePublicKey: rec.SparklePublicKey, SparkleEd25519: rec.SparkleEd25519, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc}
+	d := appDistribution{Name: rec.Name, BundleName: rec.BundleName, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, SparklePublicKey: rec.SparklePublicKey, SparkleEd25519: rec.SparkleEd25519, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc}
 	return fetchAndPinApp(dir, roots, d)
 }
 

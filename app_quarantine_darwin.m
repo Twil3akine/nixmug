@@ -1,5 +1,7 @@
 #include <Foundation/Foundation.h>
 #include <CoreServices/CoreServices.h>
+#include <errno.h>
+#include <sys/stdio.h>
 
 int nqSetQuarantine(const char *path, const char *sourceURL) {
     @autoreleasepool {
@@ -18,4 +20,9 @@ int nqSetQuarantine(const char *path, const char *sourceURL) {
         }
         return 0;
     }
+}
+
+int nqPublishNoReplace(const char *source, const char *target) {
+    if (renamex_np(source, target, RENAME_EXCL) == 0) return 0;
+    return errno;
 }
