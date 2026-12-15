@@ -13,6 +13,7 @@ const latestNixpkgsRef = "github:NixOS/nixpkgs/nixpkgs-unstable"
 
 func latestRevision() (string, error) {
 	cmd := exec.Command("nix", "flake", "metadata", "--json", "--refresh", latestNixpkgsRef)
+	cmd.Stderr = os.Stderr
 	output, err := cmd.Output()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
