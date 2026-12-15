@@ -1,0 +1,718 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/sha512"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+)
+
+//go:embed apps/catalog.json
+var embeddedAppCatalog embed.FS
+var appCatalogFile string
+var appCommand = exec.Command
+var appToolRunner = func(name string, args ...string) (string, error) {
+	var out, stderr bytes.Buffer
+	cmd := appCommand(name, args...)
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("%s に失敗しました: %w: %s", name, err, strings.TrimSpace(stderr.String()))
+	}
+	if name == "codesign" {
+		return out.String() + stderr.String(), nil
+	}
+	return out.String(), nil
+}
+var appQuarantine = quarantineApp
+var appOS = runtime.GOOS
+var appArch = runtime.GOARCH
+var appHTTPClient = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	return errors.New("DMGの転送先変更は許可されていません")
+}}
+
+type appRecord struct {
+	Name          string   `json:"name"`
+	SourceURL     string   `json:"source_url"`
+	Version       string   `json:"version"`
+	BundleVersion string   `json:"bundle_version"`
+	BundleID      string   `json:"bundle_id"`
+	BundleBuild   string   `json:"bundle_build"`
+	TeamID        string   `json:"team_id,omitempty"`
+	AdHoc         bool     `json:"ad_hoc,omitempty"`
+	MinimumOS     string   `json:"minimum_os"`
+	Architectures []string `json:"architectures"`
+	DMGSHA256     string   `json:"dmg_sha256"`
+	DMGSHA512     string   `json:"dmg_sha512,omitempty"`
+	DMGSize       int64    `json:"dmg_size"`
+	StorePath     string   `json:"store_path"`
+	InstalledPath string   `json:"installed_path"`
+}
+type appState struct {
+	Version int                  `json:"version"`
+	Apps    map[string]appRecord `json:"apps"`
+}
+
+func runAppCommand(args []string) int {
+	if len(args) == 0 || args[0] == "help" {
+		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app sync [NAME]")
+		return 0
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			return usageError("app list に引数は指定できません")
+		}
+		return listApps()
+	case "install":
+		if len(args) != 2 || !validName(args[1]) {
+			return usageError("app install にはアプリ名を1つ指定してください")
+		}
+		return installApp(args[1])
+	case "sync":
+		if len(args) > 2 || len(args) == 2 && !validName(args[1]) {
+			return usageError("app sync の対象は省略またはアプリ名1つです")
+		}
+		name := ""
+		if len(args) == 2 {
+			name = args[1]
+		}
+		return syncApps(name)
+	default:
+		return usageError("app のサブコマンドが分かりません: " + args[0])
+	}
+}
+
+func loadAppCatalog() (map[string]appDistribution, error) {
+	var data []byte
+	var err error
+	if appCatalogFile == "" {
+		data, err = embeddedAppCatalog.ReadFile("apps/catalog.json")
+	} else {
+		data, err = os.ReadFile(appCatalogFile)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("アプリ配布定義を読み込めません: %w", err)
+	}
+	var entries []appDistribution
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, fmt.Errorf("アプリ配布定義を解析できません: %w", err)
+	}
+	out := make(map[string]appDistribution, len(entries))
+	for _, entry := range entries {
+		if _, ok := out[entry.Name]; ok {
+			return nil, fmt.Errorf("アプリ定義が重複しています: %s", entry.Name)
+		}
+		out[entry.Name] = entry
+	}
+	return out, nil
+}
+func listApps() int {
+	catalog, err := loadAppCatalog()
+	if err != nil {
+		printError("アプリ定義を確認できません", err)
+		return 1
+	}
+	names := make([]string, 0, len(catalog))
+	for n := range catalog {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		fmt.Println("利用可能なアプリ定義はありません。公式配布元と取得物を確認後、apps/catalog.json に追加してください。")
+		return 0
+	}
+	for _, n := range names {
+		d := catalog[n]
+		if err := d.validate(); err != nil {
+			fmt.Printf("%s: 未検証 (%v)\n", n, err)
+		} else {
+			fmt.Printf("%s %s: DMG SHA-256定義あり。bundle/署名照合はインストール時に実施します\n", n, d.Version)
+		}
+	}
+	return 0
+}
+
+func appStatePaths() (string, string, string, error) {
+	home := os.Getenv("HOME")
+	if !filepath.IsAbs(home) || home == string(filepath.Separator) {
+		return "", "", "", errors.New("HOMEが不正です")
+	}
+	homeInfo, err := os.Lstat(home)
+	if err != nil || !homeInfo.IsDir() || homeInfo.Mode()&os.ModeSymlink != 0 {
+		return "", "", "", errors.New("HOMEは通常のディレクトリである必要があります")
+	}
+	dir := filepath.Join(home, ".local", "share", "nixmug", "apps")
+	root := filepath.Join(dir, "roots")
+	destination := filepath.Join(home, "Applications", "NixMug")
+	return dir, root, destination, nil
+}
+func lockApps(dir string) (func(), error) {
+	home := os.Getenv("HOME")
+	if err := ensureDirectoryChain(home, dir, 0700); err != nil {
+		return nil, err
+	}
+	if err := verifyManagedDirectory(dir, true); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, errors.New("app管理領域が通常のディレクトリではありません")
+	}
+	lockPath := filepath.Join(dir, "lock")
+	if info, err := os.Lstat(lockPath); err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
+			return nil, errors.New("app操作ロックが安全な通常ファイルではありません")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, errors.New("別のapp操作が実行中です")
+	}
+	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); _ = f.Close() }, nil
+}
+func readAppState(path string) (appState, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return appState{Version: 1, Apps: map[string]appRecord{}}, nil
+	}
+	if err != nil {
+		return appState{}, err
+	}
+	var s appState
+	if err := json.Unmarshal(data, &s); err != nil || s.Version != 1 || s.Apps == nil {
+		return appState{}, errors.New("アプリ管理記録が壊れているか非対応です")
+	}
+	return s, nil
+}
+func writeAppState(path string, s appState) error {
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".apps-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(0600); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Write(append(data, '\n')); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+func installApp(name string) int { return mutateApp(name) }
+func syncApps(name string) int {
+	if appOS != "darwin" || appArch != "arm64" {
+		fmt.Fprintln(os.Stderr, "app管理はApple Silicon macOSでのみ利用できます")
+		return 1
+	}
+	dir, roots, dest, err := appStatePaths()
+	if err != nil {
+		printError("アプリ領域を確認できません", err)
+		return 1
+	}
+	unlock, err := lockApps(dir)
+	if err != nil {
+		printError("アプリ操作を開始できません", err)
+		return 1
+	}
+	defer unlock()
+	state, err := readAppState(filepath.Join(dir, "apps.json"))
+	if err != nil {
+		printError("アプリ記録を確認できません", err)
+		return 1
+	}
+	names := make([]string, 0)
+	if name != "" {
+		names = append(names, name)
+	} else {
+		for n := range state.Apps {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+	}
+	if len(names) == 0 {
+		fmt.Println("復元対象のアプリはありません")
+		return 0
+	}
+	failed := false
+	for _, n := range names {
+		record, ok := state.Apps[n]
+		if !ok {
+			fmt.Fprintf(os.Stderr, "%s: 管理記録がありません\n", n)
+			failed = true
+			continue
+		}
+		if err := validateAppRecord(record, roots, dest); err != nil {
+			fmt.Fprintf(os.Stderr, "%s: 管理記録を検証できません: %v\n", n, err)
+			failed = true
+			continue
+		}
+		pinned, err := ensureAppPinned(dir, roots, record)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%s: 固定DMGを再取得できません: %v\n", n, err)
+			failed = true
+			continue
+		}
+		if pinned.StorePath != record.StorePath {
+			record = pinned
+			state.Apps[n] = record
+			if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
+				fmt.Fprintf(os.Stderr, "%s: 復元記録を更新できません: %v\n", n, err)
+				failed = true
+				continue
+			}
+		}
+		if _, err := os.Lstat(record.InstalledPath); err == nil {
+			fmt.Fprintf(os.Stderr, "%s: 配置先に既存項目があるため上書きしません (%s)\n", n, record.InstalledPath)
+			failed = true
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(os.Stderr, "%s: 配置先を確認できません: %v\n", n, err)
+			failed = true
+			continue
+		}
+		if err := materializeApp(record, roots, dest); err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", n, err)
+			failed = true
+		} else {
+			fmt.Printf("%s: 記録済みDMGから復元しました\n", n)
+		}
+	}
+	if failed {
+		return 1
+	}
+	return 0
+}
+func mutateApp(name string) int {
+	if appOS != "darwin" || appArch != "arm64" {
+		fmt.Fprintln(os.Stderr, "app管理はApple Silicon macOSでのみ利用できます")
+		return 1
+	}
+	catalog, err := loadAppCatalog()
+	if err != nil {
+		printError("アプリ定義を確認できません", err)
+		return 1
+	}
+	d, ok := catalog[name]
+	if !ok {
+		fmt.Fprintf(os.Stderr, "%s: アプリ定義がありません。未検証の配布物は取得しません\n", name)
+		return 1
+	}
+	if err := d.validate(); err != nil {
+		fmt.Fprintf(os.Stderr, "%s: 未検証のため配置しません: %v\n", name, err)
+		return 1
+	}
+	dir, roots, dest, err := appStatePaths()
+	if err != nil {
+		printError("アプリ領域を確認できません", err)
+		return 1
+	}
+	unlock, err := lockApps(dir)
+	if err != nil {
+		printError("アプリ操作を開始できません", err)
+		return 1
+	}
+	defer unlock()
+	state, err := readAppState(filepath.Join(dir, "apps.json"))
+	if err != nil {
+		printError("アプリ記録を確認できません", err)
+		return 1
+	}
+	if rec, exists := state.Apps[name]; exists {
+		if _, err := os.Lstat(rec.InstalledPath); err == nil {
+			fmt.Fprintf(os.Stderr, "%s: 管理対象が既に配置されています。自動上書きはしません\n", name)
+			return 1
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			if err := validateAppRecord(rec, roots, dest); err != nil {
+				printError("管理記録を検証できません", err)
+				return 1
+			}
+			pinned, err := ensureAppPinned(dir, roots, rec)
+			if err != nil {
+				printError("固定DMGを再取得できません", err)
+				return 1
+			}
+			if pinned.StorePath != rec.StorePath {
+				rec = pinned
+				state.Apps[name] = rec
+				if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
+					printError("復元記録を更新できません", err)
+					return 1
+				}
+			}
+			return syncOne(rec, roots, dest)
+		}
+		return 1
+	}
+	if _, err := os.Lstat(filepath.Join(dest, name+".app")); err == nil {
+		fmt.Fprintln(os.Stderr, "配置先に既存項目があるため上書きしません")
+		return 1
+	} else if !errors.Is(err, os.ErrNotExist) {
+		printError("配置先を確認できません", err)
+		return 1
+	}
+	rec, err := fetchAndPinApp(dir, roots, d)
+	if err != nil {
+		printError("アプリDMGを検証・固定できませんでした", err)
+		return 1
+	}
+	rec.InstalledPath = filepath.Join(dest, name+".app")
+	state.Apps[name] = rec
+	if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
+		removeOwnedAppRoot(roots, rec)
+		printError("復元記録を保存できませんでした", err)
+		return 1
+	}
+	if err := materializeApp(rec, roots, dest); err != nil {
+		printError("アプリを配置できませんでした", err)
+		return 1
+	}
+	fmt.Printf("%s %s を %s に配置しました\n", name, d.Version, rec.InstalledPath)
+	return 0
+}
+func syncOne(rec appRecord, roots, dest string) int {
+	if err := materializeApp(rec, roots, dest); err != nil {
+		printError("欠損した管理アプリを復元できませんでした", err)
+		return 1
+	}
+	fmt.Printf("%s: 欠損したアプリを復元しました\n", rec.Name)
+	return 0
+}
+func fetchAndPinApp(dir, roots string, d appDistribution) (appRecord, error) {
+	downloads := filepath.Join(dir, "downloads")
+	if err := ensureDirectoryChain(os.Getenv("HOME"), downloads, 0700); err != nil {
+		return appRecord{}, err
+	}
+	if err := verifyManagedDirectory(downloads, true); err != nil {
+		return appRecord{}, err
+	}
+	download := filepath.Join(dir, "downloads", d.DMGSHA256+".dmg")
+	if _, err := os.Lstat(download); errors.Is(err, os.ErrNotExist) {
+		if err := downloadAppDMG(download, d); err != nil {
+			return appRecord{}, err
+		}
+	} else if err != nil {
+		return appRecord{}, err
+	}
+	if err := verifyDMGIdentity(download, d); err != nil {
+		return appRecord{}, err
+	}
+	storePath, err := runAppTool("nix-store", "--add-fixed", "sha256", download)
+	if err != nil {
+		return appRecord{}, err
+	}
+	storePath = strings.TrimSpace(storePath)
+	if !filepath.IsAbs(storePath) || strings.ContainsAny(storePath, "\r\n\t ") || !strings.HasPrefix(filepath.Clean(storePath), "/nix/store/") {
+		return appRecord{}, errors.New("nix-store が不正なstore pathを返しました")
+	}
+	rootPath := filepath.Join(roots, d.Name+"-"+d.DMGSHA256)
+	rootCommitted := false
+	defer func() {
+		if !rootCommitted {
+			if target, err := os.Readlink(rootPath); err == nil && target == storePath {
+				_ = os.Remove(rootPath)
+			}
+		}
+	}()
+	if err := ensureDirectoryChain(os.Getenv("HOME"), roots, 0700); err != nil {
+		return appRecord{}, err
+	}
+	if err := verifyManagedDirectory(roots, true); err != nil {
+		return appRecord{}, err
+	}
+	if _, err := os.Lstat(rootPath); err == nil {
+		return appRecord{}, errors.New("既存GC rootを確認できないため上書きしません")
+	}
+	if _, err := runAppTool("nix-store", "--add-root", rootPath, "--indirect", "--realise", storePath); err != nil {
+		return appRecord{}, err
+	}
+	rootInfo, err := os.Lstat(rootPath)
+	if err != nil || rootInfo.Mode()&os.ModeSymlink == 0 {
+		return appRecord{}, errors.New("Nix GC rootを確認できません")
+	}
+	target, err := os.Readlink(rootPath)
+	if err != nil || target != storePath {
+		return appRecord{}, errors.New("Nix GC rootが固定DMGと一致しません")
+	}
+	rootCommitted = true
+	return appRecord{Name: d.Name, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, DMGSize: d.DMGSize, StorePath: storePath}, nil
+}
+func downloadAppDMG(path string, d appDistribution) error {
+	req, err := http.NewRequest(http.MethodGet, d.DMGURL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := appHTTPClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("公式配布元がHTTP %sを返しました", resp.Status)
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".dmg-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(0600); err != nil {
+		f.Close()
+		return err
+	}
+	h, h512 := sha256.New(), sha512.New()
+	n, copyErr := io.Copy(io.MultiWriter(f, h, h512), io.LimitReader(resp.Body, d.DMGSize+1))
+	closeErr := f.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if n != d.DMGSize || hex.EncodeToString(h.Sum(nil)) != d.DMGSHA256 {
+		return errors.New("取得したDMGのサイズまたはSHA-256が一致しません")
+	}
+	if d.DMGSHA512 != "" && hex.EncodeToString(h512.Sum(nil)) != d.DMGSHA512 {
+		return errors.New("取得したDMGの公表SHA-512と一致しません")
+	}
+	return os.Rename(tmp, path)
+}
+
+func runAppTool(name string, args ...string) (string, error) { return appToolRunner(name, args...) }
+
+func materializeApp(rec appRecord, roots, dest string) (resultErr error) {
+	if appOS != "darwin" || appArch != "arm64" {
+		return errors.New("隔離属性を維持できるmacOS+cgo環境が必要です")
+	}
+	src := rec.StorePath
+	if !filepath.IsAbs(src) {
+		return errors.New("DMG store pathが不正です")
+	}
+	home := os.Getenv("HOME")
+	if err := ensureDirectoryChain(home, dest, 0700); err != nil {
+		return err
+	}
+	if err := verifyManagedDirectory(dest, false); err != nil {
+		return err
+	}
+	mount, err := os.MkdirTemp("", "nixmug-app-mount-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(mount)
+	if _, err := runAppTool("hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, src); err != nil {
+		return err
+	}
+	mounted := true
+	defer func() {
+		if mounted {
+			if _, err := runAppTool("hdiutil", "detach", mount); err != nil && resultErr == nil {
+				resultErr = fmt.Errorf("DMGをdetachできません: %w", err)
+			}
+		}
+	}()
+	entries, err := os.ReadDir(mount)
+	if err != nil {
+		return err
+	}
+	var appSource string
+	for _, entry := range entries {
+		if strings.HasSuffix(entry.Name(), ".app") {
+			if appSource != "" {
+				return errors.New("DMGに複数の.appがあり対象を一意に選べません")
+			}
+			appSource = filepath.Join(mount, entry.Name())
+		}
+	}
+	if appSource == "" {
+		return errors.New("DMG直下に.appがありません")
+	}
+	if err := verifyAppBundle(appSource, rec); err != nil {
+		return err
+	}
+	if err := rejectEscapingSymlinks(appSource); err != nil {
+		return err
+	}
+	staging, err := os.MkdirTemp(dest, ".nixmug-app-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
+	tempApp := filepath.Join(staging, filepath.Base(appSource))
+	if _, err := runAppTool("ditto", appSource, tempApp); err != nil {
+		return err
+	}
+	if err := appQuarantine(tempApp, rec.SourceURL); err != nil {
+		return fmt.Errorf("quarantineを設定できないため配置しません: %w", err)
+	}
+	if _, err := runAppTool("hdiutil", "detach", mount); err != nil {
+		return fmt.Errorf("DMGをdetachできないため配置しません: %w", err)
+	}
+	mounted = false
+	target := filepath.Join(dest, rec.Name+".app")
+	if err := os.Mkdir(target, 0700); err != nil {
+		return errors.New("配置先に既存項目があるため上書きしません")
+	}
+	if err := os.Rename(tempApp, target); err != nil {
+		_ = os.Remove(target)
+		return err
+	}
+	return nil
+}
+func rejectEscapingSymlinks(root string) error {
+	rootInfo, err := os.Lstat(root)
+	if err != nil {
+		return err
+	}
+	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return errors.New(".app自体が通常のディレクトリではありません")
+	}
+	base, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	return filepath.Walk(root, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if info.Mode()&os.ModeSymlink == 0 {
+			return nil
+		}
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(base, resolved)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("アプリ外を指すsymlinkを拒否します: %s", path)
+		}
+		return nil
+	})
+}
+
+func verifyAppBundle(appPath string, rec appRecord) error {
+	infoPath := filepath.Join(appPath, "Contents", "Info.plist")
+	jsonText, err := runAppTool("plutil", "-convert", "json", "-o", "-", infoPath)
+	if err != nil {
+		return fmt.Errorf("Info.plistを確認できません: %w", err)
+	}
+	var info map[string]any
+	if err := json.Unmarshal([]byte(jsonText), &info); err != nil {
+		return fmt.Errorf("Info.plistのJSONが不正です: %w", err)
+	}
+	str := func(key string) string { value, _ := info[key].(string); return value }
+	if str("CFBundlePackageType") != "APPL" || str("CFBundleIdentifier") != rec.BundleID || str("CFBundleShortVersionString") != rec.BundleVersion || str("CFBundleVersion") != rec.BundleBuild || str("LSMinimumSystemVersion") != rec.MinimumOS {
+		return fmt.Errorf("bundle identity不一致: expected id=%s version=%s build=%s", rec.BundleID, rec.Version, rec.BundleBuild)
+	}
+	binaryName := str("CFBundleExecutable")
+	if binaryName == "" {
+		return errors.New("CFBundleExecutableを確認できません")
+	}
+	archs, err := runAppTool("lipo", "-archs", filepath.Join(appPath, "Contents", "MacOS", binaryName))
+	if err != nil {
+		return fmt.Errorf("アーキテクチャを確認できません: %w", err)
+	}
+	actualArchs := strings.Fields(archs)
+	expectedArchs := append([]string(nil), rec.Architectures...)
+	sort.Strings(actualArchs)
+	sort.Strings(expectedArchs)
+	if strings.Join(actualArchs, " ") != strings.Join(expectedArchs, " ") {
+		return fmt.Errorf("アーキテクチャ不一致: expected=%v actual=%v", expectedArchs, actualArchs)
+	}
+	if !contains(actualArchs, appArch) {
+		return fmt.Errorf("必要なアーキテクチャ %s がありません", appArch)
+	}
+	if _, err := runAppTool("codesign", "--verify", "--deep", "--strict", appPath); err != nil {
+		return fmt.Errorf("コード署名を検証できません: %w", err)
+	}
+	identity, err := runAppTool("codesign", "-dv", "--verbose=4", appPath)
+	if err != nil {
+		return fmt.Errorf("署名情報を読み取れません: %w", err)
+	}
+	if rec.TeamID != "" && !strings.Contains(identity, "TeamIdentifier="+rec.TeamID) {
+		return errors.New("署名Team IDが定義と一致しません")
+	}
+	if !strings.Contains(identity, "Identifier="+rec.BundleID) {
+		return errors.New("codesign bundle identifierが定義と一致しません")
+	}
+	if rec.AdHoc && !strings.Contains(identity, "Signature=adhoc") {
+		return errors.New("定義はad-hoc署名ですが実物が一致しません")
+	}
+	return nil
+}
+
+func validateAppRecord(rec appRecord, roots, dest string) error {
+	if !validName(rec.Name) || rec.Version == "" || rec.BundleVersion == "" || rec.BundleID == "" || !sha256Hex.MatchString(rec.DMGSHA256) || rec.DMGSize <= 0 || !strings.HasPrefix(rec.SourceURL, "https://") {
+		return errors.New("記録の必須値が不正です")
+	}
+	if !filepath.IsAbs(rec.StorePath) || !strings.HasPrefix(filepath.Clean(rec.StorePath), "/nix/store/") {
+		return errors.New("固定DMGのstore pathが不正です")
+	}
+	want := filepath.Join(dest, rec.Name+".app")
+	if filepath.Clean(rec.InstalledPath) != want {
+		return errors.New("配置先が管理領域外です")
+	}
+	return nil
+}
+
+func ensureAppPinned(dir, roots string, rec appRecord) (appRecord, error) {
+	root := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
+	link, err := os.Readlink(root)
+	if err == nil && link == rec.StorePath {
+		if _, statErr := os.Stat(rec.StorePath); statErr == nil {
+			return rec, nil
+		}
+		if removeErr := os.Remove(root); removeErr != nil {
+			return appRecord{}, removeErr
+		}
+	}
+	if err == nil && link != rec.StorePath {
+		return appRecord{}, errors.New("GC rootが管理記録と異なります")
+	}
+	if !errors.Is(err, os.ErrNotExist) && err != nil {
+		return appRecord{}, fmt.Errorf("GC rootを確認できません: %w", err)
+	}
+	d := appDistribution{Name: rec.Name, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc}
+	return fetchAndPinApp(dir, roots, d)
+}
+
+func removeOwnedAppRoot(roots string, rec appRecord) {
+	path := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
+	if target, err := os.Readlink(path); err == nil && target == rec.StorePath {
+		_ = os.Remove(path)
+	}
+}

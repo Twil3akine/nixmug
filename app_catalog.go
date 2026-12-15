@@ -2,13 +2,14 @@ package main
 
 import (
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"regexp"
-	"strings"
 )
 
 // appDistribution binds one named app to one exact upstream DMG and bundle identity.
@@ -34,7 +35,8 @@ var sha512Hex = regexp.MustCompile(`^[0-9a-f]{128}$`)
 var reverseDNS = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 
 func (d appDistribution) validate() error {
-	if !validName(d.Name) || d.Version == "" || !strings.HasPrefix(d.DMGURL, "https://") || d.DMGSize <= 0 || !sha256Hex.MatchString(d.DMGSHA256) {
+	parsedURL, urlErr := url.Parse(d.DMGURL)
+	if !validName(d.Name) || d.Version == "" || urlErr != nil || parsedURL == nil || parsedURL.Scheme != "https" || parsedURL.Hostname() == "" || parsedURL.User != nil || d.DMGSize <= 0 || !sha256Hex.MatchString(d.DMGSHA256) {
 		return errors.New("アプリ名、HTTPS配布URL、サイズ、SHA-256がそろっていません")
 	}
 	if d.DMGSHA512 != "" && !sha512Hex.MatchString(d.DMGSHA512) {
@@ -68,12 +70,16 @@ func verifyDMGIdentity(path string, d appDistribution) error {
 		return fmt.Errorf("DMGサイズ不一致: expected=%d actual=%d", d.DMGSize, info.Size())
 	}
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	h512 := sha512.New()
+	if _, err := io.Copy(io.MultiWriter(h, h512), f); err != nil {
 		return fmt.Errorf("DMGを読み取れません: %w", err)
 	}
 	actual := hex.EncodeToString(h.Sum(nil))
 	if actual != d.DMGSHA256 {
 		return fmt.Errorf("DMG SHA-256不一致: expected=%s actual=%s", d.DMGSHA256, actual)
+	}
+	if d.DMGSHA512 != "" && hex.EncodeToString(h512.Sum(nil)) != d.DMGSHA512 {
+		return errors.New("公表DMG SHA-512と一致しません")
 	}
 	return nil
 }

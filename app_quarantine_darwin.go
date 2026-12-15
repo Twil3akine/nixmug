@@ -1,0 +1,52 @@
+//go:build darwin && cgo
+
+package main
+
+/*
+#include <stdlib.h>
+#cgo LDFLAGS: -framework Foundation -framework CoreServices
+int nqSetQuarantine(const char *path, const char *sourceURL);
+*/
+import "C"
+
+import (
+	"errors"
+	"fmt"
+	"os/exec"
+	"strings"
+	"unsafe"
+)
+
+// quarantineApp records the download origin using Foundation's quarantine
+// resource API and verifies that macOS attached a non-empty quarantine value.
+func quarantineApp(path, sourceURL string) error {
+	if path == "" || sourceURL == "" {
+		return errors.New("quarantine app: path and source URL are required")
+	}
+	// Preserve existing quarantine metadata verbatim; never overwrite it.
+	if value, err := readQuarantine(path); err == nil && value != "" {
+		return nil
+	}
+	cp, cs := C.CString(path), C.CString(sourceURL)
+	defer C.free(unsafe.Pointer(cp))
+	defer C.free(unsafe.Pointer(cs))
+	if rc := C.nqSetQuarantine(cp, cs); rc != 0 {
+		return fmt.Errorf("quarantine app: Foundation could not set quarantine properties (status %d)", int(rc))
+	}
+	value, err := readQuarantine(path)
+	if err != nil {
+		return fmt.Errorf("quarantine app: verify quarantine attribute: %w", err)
+	}
+	if value == "" {
+		return errors.New("quarantine app: macOS did not attach a quarantine attribute")
+	}
+	return nil
+}
+
+func readQuarantine(path string) (string, error) {
+	b, err := exec.Command("/usr/bin/xattr", "-p", "com.apple.quarantine", path).Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}

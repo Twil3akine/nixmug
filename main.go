@@ -23,6 +23,7 @@ const usage = `使い方:
   nixmug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE] [--apply]
   nixmug remove NAME...
   nixmug sync
+  nixmug app list|install NAME|sync [NAME]
   nixmug run NAME [ARGS...]
   nixmug help
 `
@@ -74,6 +75,8 @@ func runCLI(args []string) int {
 			return usageError("sync に引数は指定できません")
 		}
 		return syncPackages()
+	case "app":
+		return runAppCommand(args[1:])
 	case "run":
 		return runPackageCLI(args[1:])
 	default:

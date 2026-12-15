@@ -1,0 +1,194 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestVerifyAppBundleMatchesExactIdentity(t *testing.T) {
+	oldRunner, oldArch := appToolRunner, appArch
+	defer func() { appToolRunner, appArch = oldRunner, oldArch }()
+	appArch = "arm64"
+	appToolRunner = func(name string, args ...string) (string, error) {
+		switch name {
+		case "plutil":
+			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"1.2.3","CFBundleVersion":"17","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`, nil
+		case "lipo":
+			return "arm64", nil
+		case "codesign":
+			if len(args) > 0 && args[0] == "-dv" {
+				return "Identifier=org.example.demo\nTeamIdentifier=ABCDE12345\n", nil
+			}
+			return "", nil
+		default:
+			return "", errors.New("unexpected command")
+		}
+	}
+	rec := appRecord{BundleID: "org.example.demo", Version: "1.2.3", BundleVersion: "1.2.3", BundleBuild: "17", MinimumOS: "13.0", TeamID: "ABCDE12345", Architectures: []string{"arm64"}}
+	if err := verifyAppBundle("/tmp/demo.app", rec); err != nil {
+		t.Fatal(err)
+	}
+	rec.BundleBuild = "18"
+	if err := verifyAppBundle("/tmp/demo.app", rec); err == nil {
+		t.Fatal("expected bundle build mismatch")
+	}
+}
+
+func TestMaterializeAppDoesNotPublishIfQuarantineFails(t *testing.T) {
+	oldOS, oldArch, oldHome, oldTool, oldQ := appOS, appArch, os.Getenv("HOME"), appToolRunner, appQuarantine
+	defer func() {
+		appOS, appArch, appToolRunner, appQuarantine = oldOS, oldArch, oldTool, oldQ
+		_ = os.Setenv("HOME", oldHome)
+	}()
+	home := t.TempDir()
+	_ = os.Setenv("HOME", home)
+	appOS, appArch = "darwin", "arm64"
+	calls := []string{}
+	appToolRunner = func(name string, args ...string) (string, error) {
+		calls = append(calls, name)
+		switch name {
+		case "hdiutil":
+			if args[0] == "attach" {
+				mount := args[5]
+				bundle := filepath.Join(mount, "Demo.app")
+				if err := os.MkdirAll(filepath.Join(bundle, "Contents", "MacOS"), 0700); err != nil {
+					return "", err
+				}
+				return "", nil
+			}
+			return "", nil
+		case "plutil":
+			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"1.2.3","CFBundleVersion":"17","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`, nil
+		case "lipo":
+			return "arm64", nil
+		case "codesign":
+			if len(args) > 0 && args[0] == "-dv" {
+				return "Identifier=org.example.demo\nSignature=adhoc\n", nil
+			}
+			return "", nil
+		case "ditto":
+			return "", copyTree(args[0], args[1])
+		default:
+			return "", errors.New("unexpected command")
+		}
+	}
+	appQuarantine = func(string, string) error { return errors.New("quarantine unavailable") }
+	dest := filepath.Join(home, "Applications", "NixMug")
+	err := materializeApp(appRecord{Name: "demo", SourceURL: "https://example.invalid/demo.dmg", Version: "1.2.3", BundleID: "org.example.demo", BundleVersion: "1.2.3", BundleBuild: "17", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, StorePath: "/nix/store/fake-dmg"}, filepath.Join(home, "roots"), dest)
+	if err == nil || !strings.Contains(err.Error(), "quarantine") {
+		t.Fatalf("expected quarantine failure, got %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(dest, "demo.app")); !os.IsNotExist(err) {
+		t.Fatalf("app was published after quarantine error: %v", err)
+	}
+	if !contains(calls, "hdiutil") {
+		t.Fatal("fake DMG was not mounted")
+	}
+}
+
+func TestRunAppCommandRejectsMissingDefinition(t *testing.T) {
+	old := appCatalogFile
+	defer func() { appCatalogFile = old }()
+	path := filepath.Join(t.TempDir(), "catalog.json")
+	data, _ := json.Marshal([]appDistribution{})
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	appCatalogFile = path
+	if code := runAppCommand([]string{"install", "missing"}); code == 0 {
+		t.Fatal("expected missing definition failure")
+	}
+}
+
+func copyTree(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, e := filepath.Rel(src, path)
+		if e != nil {
+			return e
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			link, e := os.Readlink(path)
+			if e != nil {
+				return e
+			}
+			return os.Symlink(link, target)
+		}
+		data, e := os.ReadFile(path)
+		if e != nil {
+			return e
+		}
+		return os.WriteFile(target, data, info.Mode().Perm())
+	})
+}
+
+func TestFetchAndPinAppUsesFixedHashAndIndirectRoot(t *testing.T) {
+	oldTool, oldClient, oldHome := appToolRunner, appHTTPClient, os.Getenv("HOME")
+	defer func() { appToolRunner, appHTTPClient = oldTool, oldClient; _ = os.Setenv("HOME", oldHome) }()
+	payload := []byte("fake dmg input")
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(payload) }))
+	defer server.Close()
+	appHTTPClient = server.Client()
+	hash := sha256.Sum256(payload)
+	d := appDistribution{Name: "demo", Version: "1.2.3", DMGURL: server.URL, DMGSize: int64(len(payload)), DMGSHA256: hex.EncodeToString(hash[:]), BundleID: "org.example.demo", BundleVersion: "1.2.3", BundleBuild: "17", Architectures: []string{"arm64"}, MinimumOS: "13.0", AdHocSignature: true}
+	home := t.TempDir()
+	_ = os.Setenv("HOME", home)
+	dir, roots := filepath.Join(home, ".local", "share", "nixmug", "apps"), filepath.Join(home, ".local", "share", "nixmug", "apps", "roots")
+	store := "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-fixed-dmg"
+	calls := 0
+	appToolRunner = func(name string, args ...string) (string, error) {
+		calls++
+		if name != "nix-store" {
+			t.Fatalf("unexpected tool %s", name)
+		}
+		if strings.Contains(args[0], "add-fixed") {
+			return store + "\n", nil
+		}
+		if args[0] == "--add-root" {
+			if err := os.MkdirAll(filepath.Dir(args[1]), 0700); err != nil {
+				return "", err
+			}
+			if err := os.Symlink(store, args[1]); err != nil {
+				return "", err
+			}
+			return "", nil
+		}
+		t.Fatalf("unexpected arguments %v", args)
+		return "", nil
+	}
+	rec, err := fetchAndPinApp(dir, roots, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.StorePath != store || calls != 2 {
+		t.Fatalf("record=%+v calls=%d", rec, calls)
+	}
+}
+
+func TestRejectEscapingAndRootSymlinks(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "Demo.app")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
+		t.Fatal(err)
+	}
+	if err := rejectEscapingSymlinks(root); err == nil {
+		t.Fatal("expected escaping symlink rejection")
+	}
+}
