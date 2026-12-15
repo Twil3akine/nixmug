@@ -13,6 +13,7 @@ const usage = `使い方:
   nixmug install NAME...
   nixmug upgrade [NAME... | --all]
   nixmug list
+  nixmug doctor COMMAND
   nixmug remove NAME...
   nixmug sync
   nixmug run NAME [ARGS...]
@@ -42,6 +43,11 @@ func runCLI(args []string) int {
 			return usageError("list に引数は指定できません")
 		}
 		return listPackages()
+	case "doctor":
+		if len(args) != 2 || !validCommand(args[1]) {
+			return usageError("doctor には有効なコマンド名を1つ指定してください")
+		}
+		return doctorCommand(args[1])
 	case "remove":
 		return removePackages(args[1:])
 	case "sync":
@@ -351,6 +357,113 @@ func listPackages() int {
 		}
 	}
 	return 0
+}
+
+func doctorCommand(command string) int {
+	paths, err := pathsForUser()
+	if err != nil {
+		printError("ユーザー状態の場所を確認できません", err)
+		return 1
+	}
+	state, err := loadState(paths)
+	if err != nil {
+		printError("ユーザー状態を読み込めませんでした", err)
+		return 1
+	}
+
+	fmt.Printf("%s の診断\n", command)
+	recordedPackage, recorded := findCommandOwner(state, command)
+	if recorded {
+		record := state.Packages[recordedPackage]
+		fmt.Printf("NixMug管理記録: %s (revision %s)\n", recordedPackage, record.Revision)
+	} else {
+		fmt.Println("NixMug管理記録: なし")
+	}
+
+	candidates := pathCandidates(command)
+	if len(candidates) == 0 {
+		fmt.Println("PATH候補: ありません")
+		fmt.Printf("次の確認: printf '%%s\\n' \"$PATH\"\n")
+		if recorded {
+			fmt.Printf("食い違い: 管理記録 %s に対応するPATH候補がありません\n", recordedPackage)
+			fmt.Printf("次の確認: printf '%%s\\n' \"$PATH\" で優先順を確認し、必要ならシェルのPATH設定を見直してください\n")
+		}
+		return 0
+	}
+
+	selectedOwner := ownerUnknown
+	selectedPackage := ""
+	distinctExecutables := 0
+	for i, candidate := range candidates {
+		selected := "後続候補"
+		if candidate.selected {
+			selected = "選択候補"
+		}
+		fmt.Printf("PATH候補 #%d (%s): %s\n", i+1, selected, candidate.path)
+		switch candidate.state {
+		case pathCandidateUnknown:
+			fmt.Println("  実行可否・実体: 不明")
+		case pathCandidateNonExecutable:
+			fmt.Printf("  実行可否: 実行不可 / 実体: %s\n", candidate.resolvedPath)
+		case pathCandidateExecutable:
+			if candidate.sameAs >= 0 {
+				fmt.Printf("  実体: 同一実体 (#%d)\n", candidate.sameAs+1)
+			} else {
+				distinctExecutables++
+				fmt.Printf("  実体: %s\n", candidate.resolvedPath)
+			}
+		}
+
+		metadata := inspectPathCandidate(paths, state, candidate)
+		version := metadata.Version
+		if version == "" {
+			version = ownerUnknown
+		}
+		packageName := metadata.Package
+		if packageName == "" {
+			packageName = ownerUnknown
+		}
+		fmt.Printf("  導入元: %s / パッケージ: %s / 実バージョン: %s\n", metadata.Owner, packageName, version)
+		fmt.Printf("  根拠: %s\n", metadata.Evidence)
+		fmt.Printf("  次の確認: %s\n", candidateCheckCommand(metadata, candidate))
+		if candidate.selected {
+			selectedOwner = metadata.Owner
+			selectedPackage = metadata.Package
+		}
+	}
+
+	if distinctExecutables > 1 {
+		fmt.Println("競合: 異なる実行ファイルがPATH上に複数あります")
+	}
+	if recorded && (selectedOwner != ownerNixMug || selectedPackage != recordedPackage) {
+		fmt.Printf("食い違い: 管理記録 %s とPATH上で選ばれる候補が一致しません\n", recordedPackage)
+		fmt.Printf("次の確認: printf '%%s\\n' \"$PATH\" で優先順を確認し、必要ならシェルのPATH設定を見直してください\n")
+	}
+	return 0
+}
+
+func candidateCheckCommand(metadata candidateMetadata, candidate pathCandidate) string {
+	switch metadata.Owner {
+	case ownerNixMug:
+		return "mug list"
+	case ownerNixProfile:
+		return "nix profile list"
+	case ownerHomeManager:
+		return "home-manager generations"
+	case ownerHomebrew:
+		if metadata.Package != "" {
+			return "brew list --versions " + shellQuote(metadata.Package)
+		}
+	case ownerNPM:
+		if metadata.Package != "" {
+			return "npm ls -g --depth=0 " + shellQuote(metadata.Package)
+		}
+	}
+	path := candidate.path
+	if !filepath.IsAbs(path) && !strings.HasPrefix(path, "./") {
+		path = filepath.Join(".", path)
+	}
+	return "ls -l " + shellQuote(path)
 }
 
 func removePackages(names []string) int {

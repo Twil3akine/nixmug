@@ -34,6 +34,7 @@ set -gx PATH "$HOME/.local/bin" $PATH
 ```sh
 mug install ripgrep fd
 mug list
+mug doctor codex
 mug upgrade ripgrep
 mug upgrade              # NixMug 管理下の全パッケージ
 mug upgrade --all        # NixMug 管理下の全パッケージ
@@ -43,6 +44,8 @@ mug remove ripgrep fd
 ```
 
 `install` と `remove` は複数のパッケージ名を指定できます。`upgrade` は指定した対象だけを更新し、名前を省略するか `--all` を付けると NixMug 管理下の全パッケージを更新します。既存の `rg` などと競合する場合は、既存コマンドを上書きしたり実行先を自動で切り替えたりしません。
+
+`mug doctor COMMAND` は、管理記録とPATH上の候補を読み取り専用で調べます。候補の優先順、同じ実体を指すリンク、導入元、特定できるバージョン、記録との食い違いを表示し、確認に使えるコマンドを案内します。調査対象のコマンドを起動せず、ユーザー状態も変更しません。特定できない情報は「不明」と表示します。
 
 GitHub APIの利用上限でNixが最新版を取得できなかった場合に限り、Gitがあれば同じ公開リポジトリの `nixpkgs-unstable` ブランチを `git ls-remote` で1回確認します。別チャンネルへは切り替えず、Gitがない場合や確認に失敗した場合はエラーを表示し、パッケージのビルドはNixが行います。
 
