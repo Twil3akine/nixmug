@@ -1,16 +1,20 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
 const usage = `使い方:
+  nixmug setup
   nixmug install NAME... [--as COMMAND]
   nixmug upgrade [NAME... | --all]
   nixmug rollback NAME
@@ -37,6 +41,11 @@ func runCLI(args []string) int {
 	}
 
 	switch args[0] {
+	case "setup":
+		if len(args) != 1 {
+			return usageError("setup に引数は指定できません")
+		}
+		return setupNix()
 	case "install":
 		return install(args[1:])
 	case "upgrade":
@@ -85,8 +94,8 @@ func install(names []string) int {
 	if len(requests) == 0 {
 		return 1
 	}
-	if err := requireNix(); err != nil {
-		printError("Nix が必要です。Nix を導入してから再実行してください。変更は行っていません", err)
+	if err := ensureNixForInstall(); err != nil {
+		printError("Nix を利用できないため install を続行しませんでした", err)
 		return 1
 	}
 	paths, unlock, state, code := beginMutation()
@@ -156,7 +165,12 @@ func install(names []string) int {
 				newRecord, buildErr = buildPackage(paths, name, latest)
 			} else {
 				var resolved resolvedPackageVersion
-				resolved, buildErr = resolvePackageVersion(context.Background(), "nix", latest, condition)
+				binary, binaryErr := locateNixBinary()
+				if binaryErr != nil {
+					buildErr = binaryErr
+				} else {
+					resolved, buildErr = resolvePackageVersion(context.Background(), binary, latest, condition)
+				}
 				if buildErr == nil {
 					newRecord, buildErr = buildResolvedPackage(paths, name, resolved)
 					if buildErr == nil && request.Alias != "" {
@@ -346,7 +360,12 @@ func upgrade(names []string) int {
 			}
 		} else {
 			var resolved resolvedPackageVersion
-			resolved, err = resolvePackageVersion(context.Background(), "nix", latest, condition)
+			binary, binaryErr := locateNixBinary()
+			if binaryErr != nil {
+				err = binaryErr
+			} else {
+				resolved, err = resolvePackageVersion(context.Background(), binary, latest, condition)
+			}
 			if err == nil && condition.Kind == versionConditionMajor && old.ResolvedVersion != "" {
 				var compared int
 				compared, err = compareSemver(resolved.Version, old.ResolvedVersion)
@@ -1008,8 +1027,65 @@ func beginMutation() (userPaths, func(), lockState, int) {
 }
 
 func requireNix() error {
-	if _, err := exec.LookPath("nix"); err != nil {
-		return fmt.Errorf("nix コマンドが見つかりません: %w", err)
+	status := inspectNix()
+	switch status.kind {
+	case nixAvailable:
+		return nil
+	case nixMissing:
+		return errors.New("Nix が見つかりません。初回導入は mug setup を実行してください")
+	case nixPartial, nixUnknown:
+		return fmt.Errorf("%s。mug setup からの再導入は行わず、公式復旧案内を確認してください: https://nix.dev/manual/nix/2.36/installation/uninstall.html", status.detail)
+	default:
+		return errors.New("Nix の状態が不明です")
+	}
+}
+
+func setupNix() int {
+	_, err := ensureNix()
+	if err != nil {
+		printError("Nix の準備を完了できませんでした", err)
+		return 1
+	}
+	fmt.Println("既存の Nix を利用できます")
+	return 0
+}
+
+func ensureNixForInstall() error {
+	_, err := ensureNix()
+	return err
+}
+
+func ensureNix() (string, error) {
+	status := inspectNix()
+	switch status.kind {
+	case nixAvailable:
+		return status.binary, nil
+	case nixPartial, nixUnknown:
+		return "", fmt.Errorf("Nix の状態を安全に判定できません。再導入しないでください。%s\n復旧案内: https://nix.dev/manual/nix/2.36/installation/uninstall.html", status.detail)
+	case nixMissing:
+		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+			return "", errors.New("Nix が見つかりません。この導入経路は Apple Silicon Mac 専用です")
+		}
+		if err := confirmNixInstall(os.Stdin, os.Stdout); err != nil {
+			return "", err
+		}
+		return "", errors.New("同意を確認しました。Nix installer による導入は未完了のため、システム変更は開始していません")
+	default:
+		return "", errors.New("Nix の状態が不明です")
+	}
+}
+
+func confirmNixInstall(input io.Reader, output io.Writer) error {
+	fmt.Fprintln(output, "Nix の未導入を確認しました。公式のマルチユーザー導入では次の変更が発生します:")
+	fmt.Fprintln(output, "  • /nix に APFS ボリュームと Nix store を作成します")
+	fmt.Fprintln(output, "  • /etc/synthetic.conf と /etc/fstab に mount 設定を追加します")
+	fmt.Fprintln(output, "  • Nix build users/group と launchd daemon を設定します")
+	fmt.Fprintln(output, "  • 管理者認証が必要です。NixMug は sudo を代行しません")
+	fmt.Fprintln(output, "詳細: https://nix.dev/manual/nix/2.36/installation/installing-binary")
+	fmt.Fprint(output, "続行するには yes と入力してください: ")
+	line, err := bufio.NewReader(input).ReadString('\n')
+	if err != nil || strings.TrimSpace(line) != "yes" {
+		return errors.New("同意が確認できないため変更していません")
 	}
 	return nil
 }

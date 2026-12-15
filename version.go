@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -483,6 +484,7 @@ func evalNixString(ctx context.Context, nixBinary, revision, attribute, field st
 	}
 	ref := "github:NixOS/nixpkgs/" + revision + "#" + legacyAarch64DarwinPackageSet + "." + attribute + "." + field
 	cmd := exec.CommandContext(ctx, nixBinary, "eval", "--json", ref)
+	cmd.Env = nixProcessEnvironment(os.Environ())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()

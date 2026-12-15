@@ -27,7 +27,7 @@ const (
 var gitRevisionTimeout = 60 * time.Second
 
 func latestRevision() (string, error) {
-	cmd := exec.Command("nix", "flake", "metadata", "--json", "--refresh", latestNixpkgsRef)
+	cmd := nixCommand("flake", "metadata", "--json", "--refresh", latestNixpkgsRef)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
@@ -216,7 +216,7 @@ func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, ex
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return packageRecord{}, fmt.Errorf("GC root を確認できません: %w", err)
 	}
-	cmd := exec.Command("nix", "build", "--out-link", root, "github:NixOS/nixpkgs/"+rev+"#"+attribute)
+	cmd := nixCommand("build", "--out-link", root, "github:NixOS/nixpkgs/"+rev+"#"+attribute)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -599,7 +599,7 @@ func forgetRoot(paths userPaths, rootName, expectedOutput string) error {
 func runPackage(name, rev string, args []string) error {
 	cmdArgs := []string{"run", "github:NixOS/nixpkgs/" + rev + "#" + name, "--"}
 	cmdArgs = append(cmdArgs, args...)
-	cmd := exec.Command("nix", cmdArgs...)
+	cmd := nixCommand(cmdArgs...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
