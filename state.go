@@ -27,10 +27,19 @@ var (
 )
 
 type packageRecord struct {
-	Revision string   `json:"revision"`
-	Root     string   `json:"root"`
-	Output   string   `json:"output"`
-	Commands []string `json:"commands"`
+	Revision  string              `json:"revision"`
+	Root      string              `json:"root"`
+	Output    string              `json:"output"`
+	Commands  []string            `json:"commands"`
+	Migration *npmMigrationBackup `json:"migration,omitempty"`
+}
+
+type npmMigrationBackup struct {
+	Path           string `json:"path"`
+	Target         string `json:"target"`
+	ResolvedTarget string `json:"resolved_target"`
+	Package        string `json:"package"`
+	Version        string `json:"version"`
 }
 
 type lockState struct {
@@ -300,6 +309,12 @@ func validateState(state lockState) error {
 		if record.Output == "" || !filepath.IsAbs(record.Output) {
 			return fmt.Errorf("Nix 出力先が不正です: %q", record.Output)
 		}
+		if record.Migration != nil {
+			migration := record.Migration
+			if !filepath.IsAbs(migration.Path) || filepath.Clean(migration.Path) != migration.Path || filepath.Base(migration.Path) == "" || migration.Target == "" || !filepath.IsAbs(migration.ResolvedTarget) || !validNPMName(migration.Package) || knownVersion(migration.Version) == "" || len(record.Commands) != 1 || filepath.Base(migration.Path) != record.Commands[0] {
+				return fmt.Errorf("npm 移行元の記録が不正です: %q", name)
+			}
+		}
 		commands := append([]string(nil), record.Commands...)
 		sort.Strings(commands)
 		for i, command := range commands {
@@ -334,6 +349,10 @@ func cloneState(state lockState) lockState {
 	copy := lockState{Version: state.Version, Packages: make(map[string]packageRecord, len(state.Packages)+1)}
 	for name, record := range state.Packages {
 		record.Commands = append([]string(nil), record.Commands...)
+		if record.Migration != nil {
+			migration := *record.Migration
+			record.Migration = &migration
+		}
 		copy.Packages[name] = record
 	}
 	return copy

@@ -14,7 +14,7 @@ const usage = `使い方:
   nixmug upgrade [NAME... | --all]
   nixmug list
   nixmug doctor COMMAND
-  nixmug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE]
+  nixmug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE] [--apply]
   nixmug remove NAME...
   nixmug sync
   nixmug run NAME [ARGS...]
@@ -141,10 +141,14 @@ func install(names []string) int {
 				continue
 			}
 		}
+		if exists && old.Migration != nil {
+			newRecord.Migration = old.Migration
+		}
 		commands := newRecord.Commands
 		if !exists {
 			if err := checkPackageConflicts(paths, name, commands, state); err != nil {
 				printError(name+" は登録しませんでした", err)
+				printMigrationHints(paths, state, name, commands)
 				failed = true
 				retryNames = append(retryNames, name)
 				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
@@ -274,9 +278,16 @@ func upgrade(names []string) int {
 			retryNames = append(retryNames, name)
 			continue
 		}
+		newRecord.Migration = old.Migration
 		commands := newRecord.Commands
-		if err := checkPackageConflicts(paths, name, commands, state); err != nil {
-			printError(name+" の更新を中止しました", err)
+		var conflictErr error
+		if old.Migration != nil {
+			conflictErr = checkMigratedPackageUpgrade(paths, name, old, commands, state)
+		} else {
+			conflictErr = checkPackageConflicts(paths, name, commands, state)
+		}
+		if conflictErr != nil {
+			printError(name+" の更新を中止しました", conflictErr)
 			failed = true
 			retryNames = append(retryNames, name)
 			_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
@@ -531,8 +542,24 @@ func removePackages(names []string) int {
 			retryNames = append(retryNames, name)
 			continue
 		}
+		restoredMigrationSource := false
+		if old.Migration != nil {
+			created, err := ensureMigrationSourceRestored(*old.Migration, os.Geteuid())
+			if err != nil {
+				printError(name+" の npm 移行元を安全に復元できません", err)
+				failed = true
+				retryNames = append(retryNames, name)
+				continue
+			}
+			restoredMigrationSource = created
+		}
 		rollback, err := applyPackageLinks(paths, name, &old, packageRecord{}, true)
 		if err != nil {
+			if restoredMigrationSource {
+				if sourceErr := removeMigrationSource(*old.Migration, os.Geteuid()); sourceErr != nil {
+					printError("復元した npm 移行元リンクを戻せませんでした", sourceErr)
+				}
+			}
 			printError(name+" のコマンドを解放できません", err)
 			failed = true
 			retryNames = append(retryNames, name)
@@ -543,6 +570,11 @@ func removePackages(names []string) int {
 		if err := saveState(paths, updated); err != nil {
 			if rollbackErr := rollback(); rollbackErr != nil {
 				printError("コマンド公開のロールバックにも失敗しました", rollbackErr)
+			}
+			if restoredMigrationSource {
+				if sourceErr := removeMigrationSource(*old.Migration, os.Geteuid()); sourceErr != nil {
+					printError("npm 移行元リンクのロールバックにも失敗しました", sourceErr)
+				}
 			}
 			printError("ユーザー状態を保存できませんでした", err)
 			failed = true
@@ -598,6 +630,7 @@ func syncPackages() int {
 			failedPackages = true
 			continue
 		}
+		newRecord.Migration = record.Migration
 		rollback, err := applyPackageLinks(paths, name, &record, newRecord, false)
 		if err != nil {
 			printError(name+" のコマンドを復元できません", err)
@@ -750,6 +783,47 @@ func checkPackageConflicts(paths userPaths, packageName string, commands []strin
 		}
 	}
 	return nil
+}
+
+func checkMigratedPackageUpgrade(paths userPaths, packageName string, old packageRecord, commands []string, state lockState) error {
+	if old.Migration == nil || len(old.Commands) != 1 || len(commands) != 1 || commands[0] != old.Commands[0] || filepath.Base(old.Migration.Path) != commands[0] {
+		return errors.New("移行済みCLIのコマンド構成が変わったため更新しません")
+	}
+	command := commands[0]
+	if command == "mug" || command == "nixmug" {
+		return fmt.Errorf("%s は予約されたコマンド名です", command)
+	}
+	if owner, exists := findCommandOwner(state, command); exists && owner != packageName {
+		return fmt.Errorf("%s はパッケージ %s が管理しています", command, owner)
+	}
+	publicPath := filepath.Join(paths.BinDir, command)
+	current, err := os.Readlink(publicPath)
+	if err != nil || current != commandTarget(paths, packageName, old, command) {
+		return fmt.Errorf("NixMug の公開リンクの所有を確認できません: %s", publicPath)
+	}
+	return nil
+}
+
+func printMigrationHints(paths userPaths, state lockState, nixAttribute string, commands []string) {
+	for _, command := range commands {
+		seen := map[string]bool{}
+		for _, candidate := range pathCandidates(command) {
+			normalized, err := normalizeCandidatePath(candidate)
+			if err != nil {
+				continue
+			}
+			metadata := inspectPathCandidate(paths, state, normalized)
+			if metadata.Owner != ownerNPM {
+				continue
+			}
+			binPath := normalized.path
+			if seen[binPath] {
+				continue
+			}
+			seen[binPath] = true
+			fmt.Fprintf(os.Stderr, "npm CLI の移行プレビュー: mug migrate %s --from %s --to %s\n", shellQuote(command), shellQuote(binPath), shellQuote(nixAttribute))
+		}
+	}
 }
 
 func findCommandOwner(state lockState, command string) (string, bool) {

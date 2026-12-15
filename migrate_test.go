@@ -31,29 +31,63 @@ func addNPMPrefix(t *testing.T, root, packageName, command, version string) (str
 	return bin, executable
 }
 
+func invokeMigrationWithInput(t *testing.T, h *mugHarness, input string, args ...string) (int, string, string) {
+	t.Helper()
+	inputPath := filepath.Join(t.TempDir(), "stdin")
+	if err := os.WriteFile(inputPath, []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Open(inputPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldStdin := os.Stdin
+	os.Stdin = file
+	t.Cleanup(func() {
+		os.Stdin = oldStdin
+		_ = file.Close()
+	})
+	return h.invoke(t, t.TempDir(), args...)
+}
+
 func TestMigratePreviewSelectsOneNPMPrefixWithoutChanges(t *testing.T) {
 	h := newMugHarness(t)
 	first, _ := addNPMPrefix(t, filepath.Join(t.TempDir(), "first"), "@openai/codex", "codex", "0.177.4")
 	second, _ := addNPMPrefix(t, filepath.Join(t.TempDir(), "second"), "@openai/codex", "codex", "0.177.3")
-	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(first), filepath.Dir(second), h.fakeBin}, string(os.PathListSeparator)))
+	firstAlias := filepath.Join(t.TempDir(), "npm-bin-alias")
+	if err := os.Symlink(filepath.Dir(first), firstAlias); err != nil {
+		t.Fatal(err)
+	}
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(first), filepath.Dir(first), firstAlias, filepath.Dir(second), h.fakeBin}, string(os.PathListSeparator)))
 
 	code, stdout, stderr := h.invoke(t, t.TempDir(), "migrate", "codex", "--from", first)
 	if code != 0 {
 		t.Fatalf("migrate preview failed (%d): %s", code, stderr)
 	}
+	canonicalFirst, err := canonicalBinPath(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonicalSecond, err := canonicalBinPath(second)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{
 		"Nix 属性: codex",
-		"npm候補 #1 (選択候補): " + first,
+		"npm候補 #1 (選択候補): " + canonicalFirst,
 		"package: @openai/codex / version: 0.177.4",
-		"npm候補 #2 (移行後も残す候補): " + second,
+		"npm候補 #2 (移行後も残す候補): " + canonicalSecond,
 		"package: @openai/codex / version: 0.177.3",
 		"PATH上で選ばれる予定: " + filepath.Join(h.publicBin, "codex"),
 		"npm package と設定は残し",
-		"--apply（#7 で実行機能を追加予定）",
+		"--apply",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("preview omitted %q:\n%s", want, stdout)
 		}
+	}
+	if strings.Count(stdout, "npm候補 #") != 2 {
+		t.Fatalf("duplicate PATH entries were shown as separate copies:\n%s", stdout)
 	}
 	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
 		t.Fatalf("preview changed state: %v", err)
@@ -66,6 +100,27 @@ func TestMigratePreviewSelectsOneNPMPrefixWithoutChanges(t *testing.T) {
 	}
 }
 
+func TestMigratePreviewCanonicalizesNPMBinParentSymlink(t *testing.T) {
+	h := newMugHarness(t)
+	bin, _ := addNPMPrefix(t, t.TempDir(), "hello", "hello", "1.2.3")
+	alias := filepath.Join(t.TempDir(), "bin-alias")
+	if err := os.Symlink(filepath.Dir(bin), alias); err != nil {
+		t.Fatal(err)
+	}
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, alias}, string(os.PathListSeparator)))
+	code, stdout, stderr := h.invoke(t, t.TempDir(), "migrate", "hello", "--from", filepath.Join(alias, "hello"))
+	if code != 0 {
+		t.Fatalf("migrate preview failed (%d): %s", code, stderr)
+	}
+	canonicalBin, err := canonicalBinPath(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout, "npm候補 #1 (選択候補): "+canonicalBin) || strings.Count(stdout, "npm候補 #") != 1 {
+		t.Fatalf("preview did not canonicalize the parent symlink:\n%s", stdout)
+	}
+}
+
 func TestMigratePreviewRequiresChoiceWhenMultipleNPMCopies(t *testing.T) {
 	h := newMugHarness(t)
 	first, _ := addNPMPrefix(t, filepath.Join(t.TempDir(), "first"), "@openai/codex", "codex", "0.177.4")
@@ -75,7 +130,9 @@ func TestMigratePreviewRequiresChoiceWhenMultipleNPMCopies(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("preview failed (%d): %s", code, stderr)
 	}
-	if !strings.Contains(stdout, "移行対象: 未選択です") || !strings.Contains(stdout, first) || !strings.Contains(stdout, second) {
+	canonicalFirst, _ := canonicalBinPath(first)
+	canonicalSecond, _ := canonicalBinPath(second)
+	if !strings.Contains(stdout, "移行対象: 未選択です") || !strings.Contains(stdout, canonicalFirst) || !strings.Contains(stdout, canonicalSecond) {
 		t.Fatalf("preview did not show both copies and require a choice:\n%s", stdout)
 	}
 	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
@@ -86,14 +143,18 @@ func TestMigratePreviewRequiresChoiceWhenMultipleNPMCopies(t *testing.T) {
 func TestMigratePreviewInfersNPMAttributeAndShowsPathShadow(t *testing.T) {
 	h := newMugHarness(t)
 	npmBin, _ := addNPMPrefix(t, t.TempDir(), "hello", "hello", "1.2.3")
-	shadow := filepath.Join(t.TempDir(), "codex")
+	shadow := filepath.Join(t.TempDir(), "hello")
 	writeAttributionExecutable(t, shadow)
-	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(npmBin)}, string(os.PathListSeparator)))
+	h.setenv(t, "PATH", strings.Join([]string{filepath.Dir(shadow), h.publicBin, filepath.Dir(npmBin)}, string(os.PathListSeparator)))
 	code, stdout, stderr := h.invoke(t, t.TempDir(), "migrate", "hello")
 	if code != 0 {
 		t.Fatalf("migrate preview failed (%d): %s", code, stderr)
 	}
-	if !strings.Contains(stdout, "Nix 属性: hello") || !strings.Contains(stdout, "PATH上で選ばれる予定: "+filepath.Join(h.publicBin, "hello")) {
+	canonicalShadow, err := canonicalBinPath(shadow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout, "Nix 属性: hello") || !strings.Contains(stdout, "PATH上で選ばれる予定: "+canonicalShadow) {
 		t.Fatalf("preview did not infer the attribute and PATH winner:\n%s", stdout)
 	}
 }
@@ -105,11 +166,210 @@ func TestMigratePreviewRejectsInvalidArguments(t *testing.T) {
 		{"migrate", "codex", "--from", "relative/codex"},
 		{"migrate", "codex", "--from", "/tmp/other"},
 		{"migrate", "codex", "--to", "bad/name"},
-		{"migrate", "codex", "--apply"},
+		{"migrate", "codex", "--unknown"},
 	} {
 		code, _, stderr := h.invoke(t, t.TempDir(), args...)
 		if code != 2 || stderr == "" {
 			t.Fatalf("runCLI(%q) = %d, stderr %q", args, code, stderr)
 		}
+	}
+}
+
+func TestMigrateApplyDeclineDoesNotChangeFilesOrState(t *testing.T) {
+	h := newMugHarness(t)
+	bin, target := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+	config := filepath.Join(filepath.Dir(filepath.Dir(bin)), ".npmrc")
+	configData := []byte("prefix=./prefix\n")
+	if err := os.WriteFile(config, configData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, _ := invokeMigrationWithInput(t, h, "no\n", "migrate", "codex", "--from", bin, "--apply")
+	if code != 0 || !strings.Contains(stdout, "変更はありません") {
+		t.Fatalf("declined migration = %d, output %q", code, stdout)
+	}
+	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
+		t.Fatalf("declined migration created state: %v", err)
+	}
+	if _, err := os.Lstat(bin); err != nil {
+		t.Fatalf("declined migration changed npm link: %v", err)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("declined migration changed npm package: %v", err)
+	}
+	if got, err := os.ReadFile(config); err != nil || string(got) != string(configData) {
+		t.Fatalf("declined migration changed npm config: %q, %v", got, err)
+	}
+	if _, err := os.Stat(h.logFile); !os.IsNotExist(err) {
+		t.Fatalf("declined migration invoked Nix: %v", err)
+	}
+}
+
+func TestMigrateApplySwitchesOneNPMEntryAndRemoveRestoresIt(t *testing.T) {
+	h := newMugHarness(t)
+	bin, target := addNPMPrefix(t, t.TempDir(), "@openai/codex", "codex", "0.177.4")
+	otherBin, _ := addNPMPrefix(t, t.TempDir(), "@openai/codex", "codex", "0.177.3")
+	h.setenv(t, "PATH", strings.Join([]string{filepath.Dir(bin), h.publicBin, filepath.Dir(otherBin), h.fakeBin}, string(os.PathListSeparator)))
+	config := filepath.Join(filepath.Dir(filepath.Dir(bin)), ".npmrc")
+	configData := []byte("prefix=/unchanged\n")
+	if err := os.WriteFile(config, configData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
+	if code != 0 {
+		t.Fatalf("migration failed (%d): stdout %s; stderr %s", code, stdout, stderr)
+	}
+	if _, err := os.Lstat(bin); !os.IsNotExist(err) {
+		t.Fatalf("selected npm link still exists: %v", err)
+	}
+	if _, err := os.Lstat(otherBin); err != nil {
+		t.Fatalf("other npm copy was changed: %v", err)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("npm package was removed: %v", err)
+	}
+	if got, err := os.ReadFile(config); err != nil || string(got) != string(configData) {
+		t.Fatalf("npm config changed: %q, %v", got, err)
+	}
+	if output, err := h.runShell(t, t.TempDir(), h.publicBin+string(os.PathListSeparator)+filepath.Dir(otherBin)+string(os.PathListSeparator)+h.fakeBin, "codex"); err != nil || output != "codex 14.1.0" {
+		t.Fatalf("NixMug was not selected: %q, %v", output, err)
+	}
+	state, err := loadState(userPaths{Home: h.home, StateDir: filepath.Dir(h.stateFile), LockFile: h.stateFile, LockPath: filepath.Join(filepath.Dir(h.stateFile), "lock"), BinDir: h.publicBin})
+	if err != nil || state.Packages["codex"].Migration == nil {
+		t.Fatalf("migration backup was not recorded: state %#v, %v", state, err)
+	}
+	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
+	code, _, stderr = h.invoke(t, t.TempDir(), "upgrade", "codex")
+	if code != 0 {
+		t.Fatalf("upgrade migrated package failed (%d): %s", code, stderr)
+	}
+	state, err = loadState(userPaths{Home: h.home, StateDir: filepath.Dir(h.stateFile), LockFile: h.stateFile, LockPath: filepath.Join(filepath.Dir(h.stateFile), "lock"), BinDir: h.publicBin})
+	if err != nil || state.Packages["codex"].Migration == nil {
+		t.Fatalf("upgrade discarded migration backup: state %#v, %v", state, err)
+	}
+	code, _, stderr = h.invoke(t, t.TempDir(), "sync")
+	if code != 0 {
+		t.Fatalf("sync migrated package failed (%d): %s", code, stderr)
+	}
+	state, err = loadState(userPaths{Home: h.home, StateDir: filepath.Dir(h.stateFile), LockFile: h.stateFile, LockPath: filepath.Join(filepath.Dir(h.stateFile), "lock"), BinDir: h.publicBin})
+	if err != nil || state.Packages["codex"].Migration == nil {
+		t.Fatalf("sync discarded migration backup: state %#v, %v", state, err)
+	}
+	foreignEntry := []byte("do not replace\n")
+	if err := os.WriteFile(bin, foreignEntry, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = h.invoke(t, t.TempDir(), "remove", "codex")
+	if code == 0 {
+		t.Fatal("remove overwrote an external npm bin entry")
+	}
+	if got, err := os.ReadFile(bin); err != nil || string(got) != string(foreignEntry) {
+		t.Fatalf("remove changed the occupied npm bin path: %q, %v", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(h.publicBin, "codex")); err != nil {
+		t.Fatalf("failed restoration removed NixMug command: %v", err)
+	}
+	if err := os.Remove(bin); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = h.invoke(t, t.TempDir(), "remove", "codex")
+	if code != 0 {
+		t.Fatalf("remove failed (%d): %s", code, stderr)
+	}
+	if _, err := os.Lstat(bin); err != nil {
+		t.Fatalf("remove did not restore npm link: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(h.publicBin, "codex")); !os.IsNotExist(err) {
+		t.Fatalf("remove left NixMug command link: %v", err)
+	}
+}
+
+func TestMigrateApplyBuildFailureKeepsNPMLink(t *testing.T) {
+	h := newMugHarness(t)
+	bin, _ := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+	h.setenv(t, "NIXMUG_FAIL_REV", revOne)
+	h.setenv(t, "NIXMUG_FAIL_PACKAGE", "codex")
+	code, _, _ := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
+	if code == 0 {
+		t.Fatal("migration unexpectedly succeeded")
+	}
+	if _, err := os.Lstat(bin); err != nil {
+		t.Fatalf("build failure changed npm link: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(h.publicBin, "codex")); !os.IsNotExist(err) {
+		t.Fatalf("build failure left a NixMug public link: %v", err)
+	}
+	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
+		t.Fatalf("build failure committed state: %v", err)
+	}
+}
+
+func TestMigrateApplyStopsWhenAnotherCopyWillRemainSelected(t *testing.T) {
+	h := newMugHarness(t)
+	selected, _ := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")
+	remaining, _ := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.4")
+	h.setenv(t, "PATH", strings.Join([]string{filepath.Dir(remaining), h.publicBin, filepath.Dir(selected), h.fakeBin}, string(os.PathListSeparator)))
+	code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", selected, "--apply")
+	if code == 0 || !strings.Contains(stdout, remaining) || !strings.Contains(stderr, "別の PATH 候補が先に選ばれる") {
+		t.Fatalf("migration did not stop for a remaining PATH winner: code %d, stdout %s, stderr %s", code, stdout, stderr)
+	}
+	for _, path := range []string{selected, remaining} {
+		if _, err := os.Lstat(path); err != nil {
+			t.Fatalf("migration changed npm copy %s: %v", path, err)
+		}
+	}
+	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
+		t.Fatalf("PATH mismatch committed state: %v", err)
+	}
+	if _, err := os.Stat(h.logFile); !os.IsNotExist(err) {
+		t.Fatalf("PATH mismatch unnecessarily invoked Nix: %v", err)
+	}
+}
+
+func TestMigrateApplyRejectsNonSymlinkNPMEntryBeforeNixBuild(t *testing.T) {
+	h := newMugHarness(t)
+	bin, target := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")
+	if err := os.Remove(bin); err != nil {
+		t.Fatal(err)
+	}
+	entry := []byte("#!/bin/sh\nexit 0\n")
+	if err := os.WriteFile(bin, entry, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+	code, stdout, _ := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
+	if code == 0 || !strings.Contains(stdout, "npm グローバル候補: ありません") {
+		t.Fatalf("migration did not reject the unrecognized npm entry: %d, %s", code, stdout)
+	}
+	if _, err := os.Lstat(bin); err != nil {
+		t.Fatalf("migration changed the npm entry: %v", err)
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatalf("migration changed the npm package: %v", err)
+	}
+	if _, err := os.Stat(h.logFile); !os.IsNotExist(err) {
+		t.Fatalf("unsupported entry unnecessarily invoked Nix: %v", err)
+	}
+}
+
+func TestInstallConflictSuggestsNPMMigrationPreview(t *testing.T) {
+	h := newMugHarness(t)
+	bin, _ := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+	code, _, stderr := h.invoke(t, t.TempDir(), "install", "codex")
+	canonicalBin, err := canonicalBinPath(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "mug migrate 'codex' --from '" + canonicalBin + "' --to 'codex'"
+	if code == 0 || !strings.Contains(stderr, want) {
+		t.Fatalf("install conflict did not suggest migration preview: code %d, stderr %s", code, stderr)
+	}
+	if _, err := os.Lstat(bin); err != nil {
+		t.Fatalf("install conflict changed npm link: %v", err)
+	}
+	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
+		t.Fatalf("install conflict committed state: %v", err)
 	}
 }
