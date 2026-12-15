@@ -71,4 +71,37 @@ func TestLockVersionsRejectUnsupportedOldAndFuture(t *testing.T) {
 	if supportedLockVersion(legacyLockVersion) != true || supportedLockVersion(lockVersion) != true {
 		t.Fatal("current and legacy locks must be accepted")
 	}
+	if !supportedLockVersion(previousLockVersion) {
+		t.Fatal("immediately previous lock format must remain readable")
+	}
+}
+
+func TestCurrentLockRejectsUnknownFieldsButPreviousLockRemainsReadable(t *testing.T) {
+	root := t.TempDir()
+	stateDir := filepath.Join(root, ".local", "share", stateDirName)
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	paths := userPaths{Home: root, StateDir: stateDir, LockFile: filepath.Join(stateDir, "nixmug.lock")}
+	tests := []struct {
+		name    string
+		data    string
+		wantErr bool
+	}{
+		{name: "previous root field", data: `{"version":2,"packages":{},"future_field":true}`},
+		{name: "current root field", data: `{"version":3,"packages":{},"future_field":true}`, wantErr: true},
+		{name: "current record field", data: `{"version":3,"packages":{"tool":{"revision":"` + revOne + `","root":"tool-` + revOne + `","output":"/nix/store/tool","commands":["tool"],"future_field":true}}}`, wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			data := []byte(test.data)
+			if err := os.WriteFile(paths.LockFile, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := loadState(paths)
+			if (err != nil) != test.wantErr {
+				t.Errorf("load error = %v, wantErr=%t", err, test.wantErr)
+			}
+		})
+	}
 }

@@ -27,6 +27,11 @@ type packageVersionCondition struct {
 	Major     string
 }
 
+type installRequest struct {
+	Condition packageVersionCondition
+	Alias     string
+}
+
 type resolvedPackageVersion struct {
 	Attribute   string
 	Revision    string
@@ -51,11 +56,22 @@ func packageAttribute(name string, record packageRecord) string {
 	return name
 }
 
+func packageRecordPackageName(name string, record packageRecord) string {
+	if record.PackageName != "" {
+		return record.PackageName
+	}
+	return name
+}
+
 func packageRecordCondition(name string, record packageRecord) (packageVersionCondition, error) {
 	if record.VersionSpec == "" {
 		return packageVersionCondition{Name: name}, nil
 	}
-	return parsePackageVersionCondition(name + record.VersionSpec)
+	packageName := record.PackageName
+	if packageName == "" {
+		packageName = name
+	}
+	return parsePackageVersionCondition(packageName + record.VersionSpec)
 }
 
 var (
@@ -165,6 +181,84 @@ func parsePackageVersionInputs(inputs []string) ([]packageVersionCondition, []er
 		}
 	}
 	return filtered, failures
+}
+
+func parseInstallRequests(args []string) ([]installRequest, []error) {
+	requests := make([]installRequest, 0, len(args))
+	failures := make([]error, 0)
+	invalid := make(map[int]bool)
+	fatalParse := false
+	lastRequest := -1
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--as" {
+			if lastRequest < 0 || i+1 >= len(args) || requests[lastRequest].Alias != "" {
+				failures = append(failures, errors.New("--as NAME は直前のパッケージ指定に1回だけ指定できます"))
+				fatalParse = true
+				lastRequest = -1
+				continue
+			}
+			i++
+			alias := args[i]
+			if !validName(alias) || alias == "mug" || alias == "nixmug" {
+				failures = append(failures, fmt.Errorf("別名が不正または予約されています: %q", alias))
+				invalid[lastRequest] = true
+				lastRequest = -1
+				continue
+			}
+			requests[lastRequest].Alias = alias
+			lastRequest = -1
+			continue
+		}
+		condition, err := parsePackageVersionCondition(arg)
+		if err != nil {
+			failures = append(failures, err)
+			lastRequest = -1
+			continue
+		}
+		requests = append(requests, installRequest{Condition: condition})
+		lastRequest = len(requests) - 1
+	}
+	if fatalParse {
+		return nil, failures
+	}
+
+	filtered := make([]installRequest, 0, len(requests))
+	seen := make(map[string]installRequest)
+	conflicts := make(map[string]bool)
+	for index, request := range requests {
+		if invalid[index] {
+			continue
+		}
+		condition := request.Condition
+		if request.Alias != "" && condition.Kind == versionConditionNone {
+			failures = append(failures, fmt.Errorf("別名はバージョン指定と一緒に使ってください: %s", condition.Name))
+			conflicts[installIdentity(request)] = true
+			continue
+		}
+		identity := installIdentity(request)
+		if previous, exists := seen[identity]; exists {
+			if previous.Condition.Name != condition.Name || previous.Condition.Requested != condition.Requested || previous.Alias != request.Alias {
+				if !conflicts[identity] {
+					failures = append(failures, fmt.Errorf("同じ管理名に異なる指定があります: %s", identity))
+				}
+				conflicts[identity] = true
+			}
+			continue
+		}
+		seen[identity] = request
+		filtered = append(filtered, request)
+	}
+	if len(conflicts) == 0 {
+		return filtered, failures
+	}
+	result := filtered[:0]
+	for _, request := range filtered {
+		if !conflicts[installIdentity(request)] {
+			result = append(result, request)
+		}
+	}
+	return result, failures
 }
 
 // resolvePackageVersion is read-only: callers should update state only after it

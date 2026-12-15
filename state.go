@@ -15,10 +15,11 @@ import (
 )
 
 const (
-	stateDirName      = "nixmug"
-	binDirName        = "bin"
-	lockVersion       = 2
-	legacyLockVersion = 1
+	stateDirName        = "nixmug"
+	binDirName          = "bin"
+	lockVersion         = 3
+	legacyLockVersion   = 1
+	previousLockVersion = 2
 )
 
 var (
@@ -36,6 +37,8 @@ type packageRecord struct {
 	VersionSpec     string              `json:"version_spec,omitempty"`
 	ResolvedVersion string              `json:"resolved_version,omitempty"`
 	MainProgram     string              `json:"main_program,omitempty"`
+	PackageName     string              `json:"package_name,omitempty"`
+	Alias           string              `json:"alias,omitempty"`
 	Migration       *npmMigrationBackup `json:"migration,omitempty"`
 }
 
@@ -218,8 +221,17 @@ func loadState(paths userPaths) (lockState, error) {
 	if err != nil {
 		return lockState{}, fmt.Errorf("ユーザー状態を読み込めません: %w", err)
 	}
+	var header struct {
+		Version int `json:"version"`
+	}
+	if err := json.Unmarshal(data, &header); err != nil {
+		return lockState{}, fmt.Errorf("nixmug.lockのJSONが不正です: %w", err)
+	}
 	var state lockState
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	if header.Version == lockVersion {
+		decoder.DisallowUnknownFields()
+	}
 	if err := decoder.Decode(&state); err != nil {
 		return lockState{}, fmt.Errorf("nixmug.lockのJSONが不正です: %w", err)
 	}
@@ -319,7 +331,11 @@ func validateState(state lockState) error {
 			return fmt.Errorf("nixpkgs 属性名が不正です: %q", record.Attribute)
 		}
 		if record.VersionSpec != "" {
-			condition, err := parsePackageVersionCondition(name + record.VersionSpec)
+			requestedPackage := record.PackageName
+			if requestedPackage == "" {
+				requestedPackage = name
+			}
+			condition, err := parsePackageVersionCondition(requestedPackage + record.VersionSpec)
 			if err != nil || condition.Kind == versionConditionNone || record.Attribute == "" || !condition.matches(record.ResolvedVersion) {
 				return fmt.Errorf("バージョン指定の記録が不正です: %q", name)
 			}
@@ -328,6 +344,13 @@ func validateState(state lockState) error {
 		}
 		if record.MainProgram != "" && !validCommand(record.MainProgram) {
 			return fmt.Errorf("主コマンド名が不正です: %q", record.MainProgram)
+		}
+		if record.Alias != "" {
+			if name != record.Alias || !validName(record.Alias) || record.Alias == "mug" || record.Alias == "nixmug" || !validName(record.PackageName) || record.VersionSpec == "" || record.MainProgram == "" || record.MainProgram == "mug" || record.MainProgram == "nixmug" || len(record.Commands) != 1 || record.Commands[0] != record.Alias {
+				return fmt.Errorf("別名の記録が不正です: %q", name)
+			}
+		} else if record.PackageName != "" {
+			return fmt.Errorf("別名の元パッケージ名がありません: %q", name)
 		}
 		if record.Migration != nil {
 			migration := record.Migration
@@ -354,7 +377,7 @@ func validateState(state lockState) error {
 }
 
 func supportedLockVersion(version int) bool {
-	return version == legacyLockVersion || version == lockVersion
+	return version == legacyLockVersion || version == previousLockVersion || version == lockVersion
 }
 
 func validName(name string) bool {

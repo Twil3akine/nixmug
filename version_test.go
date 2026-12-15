@@ -96,6 +96,24 @@ func TestParsePackageVersionConditionRejectsMalformedInput(t *testing.T) {
 	}
 }
 
+func TestParseInstallRequestsAssociatesAndValidatesAliases(t *testing.T) {
+	requests, failures := parseInstallRequests([]string{"nodejs@22", "--as", "node22", "nodejs@22.1.0", "--as", "node2210"})
+	if len(failures) != 0 || len(requests) != 2 || requests[0].Alias != "node22" || requests[1].Alias != "node2210" {
+		t.Fatalf("parsed alias installs = %#v, failures=%v", requests, failures)
+	}
+	for _, args := range [][]string{
+		{"nodejs", "--as", "node"},
+		{"nodejs@22", "--as", "mug"},
+		{"--as", "node22", "nodejs@22"},
+		{"nodejs@22", "--as", "one", "hello@2.12.1", "--as", "one"},
+	} {
+		requests, failures = parseInstallRequests(args)
+		if len(failures) == 0 || len(requests) != 0 {
+			t.Errorf("parseInstallRequests(%v) = %#v, %v; want rejected", args, requests, failures)
+		}
+	}
+}
+
 func TestUnversionedConditionDoesNotEvaluateNix(t *testing.T) {
 	bin, log := newVersionFakeNix(t, nil)
 	condition, err := parsePackageVersionCondition("ripgrep")
@@ -362,6 +380,172 @@ func TestVersionedInstallStoresRequestedAndResolvedVersions(t *testing.T) {
 		t.Fatalf("upgraded record = %#v, %v", state.Packages["nodejs"], err)
 	}
 	assertFakeNixOnly(t, h)
+}
+
+func TestAliasInstallPublishesOnlyMainProgramAndPreservesDefaultPATHCommands(t *testing.T) {
+	h := newMugHarness(t)
+	project, _ := newProjectDirs(t)
+	defaults := filepath.Join(t.TempDir(), "existing-bin")
+	if err := os.MkdirAll(defaults, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"node", "npm", "npx"} {
+		path := filepath.Join(defaults, command)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\necho existing-"+command+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.setenv(t, "PATH", strings.Join([]string{defaults, h.fakeBin}, string(os.PathListSeparator)))
+	code, _, stderr := h.invoke(t, project, "install", "nodejs@22", "--as", "node22", "nodejs@22.1.0", "--as", "node2210")
+	if code != 0 {
+		t.Fatalf("alias install failed (%d): %s", code, stderr)
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, exists := state.Packages["node22"]
+	if !exists || record.PackageName != "nodejs" || record.Alias != "node22" || record.MainProgram != "node" || record.VersionSpec != "@22" || record.ResolvedVersion != "22.24.0" || len(record.Commands) != 1 || record.Commands[0] != "node22" {
+		t.Fatalf("alias lock record = %#v, exists=%t", record, exists)
+	}
+	pinned := state.Packages["node2210"]
+	if pinned.PackageName != "nodejs" || pinned.Alias != "node2210" || pinned.VersionSpec != "@22.1.0" || pinned.ResolvedVersion != "22.1.0" || pinned.Revision != knownNodejs221Revision || len(pinned.Commands) != 1 || pinned.Commands[0] != "node2210" {
+		t.Fatalf("pinned alias lock record = %#v", pinned)
+	}
+	publicAlias := filepath.Join(h.publicBin, "node22")
+	link, err := os.Readlink(publicAlias)
+	if err != nil || !strings.HasSuffix(link, string(filepath.Separator)+"bin"+string(filepath.Separator)+"node") {
+		t.Fatalf("alias link target = %q, %v", link, err)
+	}
+	for _, command := range []string{"node", "npm", "npx"} {
+		if _, err := os.Lstat(filepath.Join(h.publicBin, command)); !os.IsNotExist(err) {
+			t.Fatalf("install created a NixMug %s command: %v", command, err)
+		}
+	}
+	output, err := h.runShell(t, project, h.publicBin+string(os.PathListSeparator)+defaults+string(os.PathListSeparator)+h.fakeBin, "node; npm; npx; node22")
+	if err != nil || output != "existing-node\nexisting-npm\nexisting-npx\nnode 22.24.0" {
+		t.Fatalf("default commands or alias ran unexpectedly: %q, %v", output, err)
+	}
+	pinnedOutput, err := h.runShell(t, project, h.publicBin+string(os.PathListSeparator)+defaults+string(os.PathListSeparator)+h.fakeBin, "node2210")
+	if err != nil || pinnedOutput != "node 22.1.0" {
+		t.Fatalf("fixed alias ran unexpectedly: %q, %v", pinnedOutput, err)
+	}
+	assertFakeNixOnly(t, h)
+}
+
+func TestAliasCollisionLeavesPATHCandidateUntouched(t *testing.T) {
+	h := newMugHarness(t)
+	project, _ := newProjectDirs(t)
+	foreign := filepath.Join(t.TempDir(), "foreign-bin")
+	if err := os.MkdirAll(foreign, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	foreignPath := filepath.Join(foreign, "node22")
+	content := []byte("#!/bin/sh\necho foreign\n")
+	if err := os.WriteFile(foreignPath, content, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.setenv(t, "PATH", strings.Join([]string{foreign, h.fakeBin}, string(os.PathListSeparator)))
+	code, _, _ := h.invoke(t, project, "install", "nodejs@22", "--as", "node22")
+	if code == 0 {
+		t.Fatal("alias colliding with a PATH entry was installed")
+	}
+	if got, err := os.ReadFile(foreignPath); err != nil || string(got) != string(content) {
+		t.Fatalf("foreign PATH command changed: %q, %v", got, err)
+	}
+	if _, err := os.Lstat(filepath.Join(h.publicBin, "node22")); !os.IsNotExist(err) {
+		t.Fatalf("colliding alias was published: %v", err)
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil || len(state.Packages) != 0 {
+		t.Fatalf("collision changed lock state: %#v, %v", state, err)
+	}
+}
+
+func TestAliasRejectsUnknownMainProgramWithoutPublishing(t *testing.T) {
+	h := newMugHarness(t)
+	project, _ := newProjectDirs(t)
+	h.setenv(t, "NIXMUG_TEST_MAIN_PROGRAM", "missing-command")
+	code, _, _ := h.invoke(t, project, "install", "nodejs@22", "--as", "node22")
+	if code == 0 {
+		t.Fatal("alias with a missing main program was installed")
+	}
+	if _, err := os.Lstat(filepath.Join(h.publicBin, "node22")); !os.IsNotExist(err) {
+		t.Fatalf("unknown main program alias was published: %v", err)
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil || len(state.Packages) != 0 {
+		t.Fatalf("unknown main program changed lock state: %#v, %v", state, err)
+	}
+}
+
+func TestAliasCollisionLeavesPublicFileUntouched(t *testing.T) {
+	h := newMugHarness(t)
+	project, _ := newProjectDirs(t)
+	foreignPath := filepath.Join(h.publicBin, "node22")
+	if err := os.MkdirAll(h.publicBin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("foreign managed-bin entry\n")
+	if err := os.WriteFile(foreignPath, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ := h.invoke(t, project, "install", "nodejs@22", "--as", "node22")
+	if code == 0 {
+		t.Fatal("alias replaced an existing public file")
+	}
+	if got, err := os.ReadFile(foreignPath); err != nil || string(got) != string(content) {
+		t.Fatalf("public file changed: %q, %v", got, err)
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil || len(state.Packages) != 0 {
+		t.Fatalf("public file collision changed lock state: %#v, %v", state, err)
+	}
+}
+
+func TestAliasCannotReplaceAnExistingManagedAlias(t *testing.T) {
+	h := newMugHarness(t)
+	project, _ := newProjectDirs(t)
+	code, _, stderr := h.invoke(t, project, "install", "nodejs@22", "--as", "node22")
+	if code != 0 {
+		t.Fatalf("initial alias install failed (%d): %s", code, stderr)
+	}
+	publicAlias := filepath.Join(h.publicBin, "node22")
+	originalTarget, err := os.Readlink(publicAlias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ = h.invoke(t, project, "install", "hello@2.12.1", "--as", "node22")
+	if code == 0 {
+		t.Fatal("a second package replaced an existing alias")
+	}
+	if target, err := os.Readlink(publicAlias); err != nil || target != originalTarget {
+		t.Fatalf("existing alias changed: %q, %v", target, err)
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil || len(state.Packages) != 1 || state.Packages["node22"].PackageName != "nodejs" {
+		t.Fatalf("managed alias record changed: %#v, %v", state, err)
+	}
 }
 
 func TestExactVersionUsesCatalogAndUpgradeSkipsPin(t *testing.T) {

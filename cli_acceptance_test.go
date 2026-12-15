@@ -40,7 +40,7 @@ func newMugHarness(t *testing.T) *mugHarness {
 		oldEnv:    make(map[string]string),
 		oldEnvSet: make(map[string]bool),
 	}
-	for _, key := range []string{"HOME", "PATH", "NIXMUG_TEST_REV", "NIXMUG_FAIL_REV", "NIXMUG_FAIL_PACKAGE", "NIXMUG_TEST_STORE", "NIXMUG_FAKE_NIX_LOG"} {
+	for _, key := range []string{"HOME", "PATH", "NIXMUG_TEST_REV", "NIXMUG_FAIL_REV", "NIXMUG_FAIL_PACKAGE", "NIXMUG_TEST_MAIN_PROGRAM", "NIXMUG_TEST_STORE", "NIXMUG_FAKE_NIX_LOG"} {
 		value, ok := os.LookupEnv(key)
 		h.oldEnv[key] = value
 		h.oldEnvSet[key] = ok
@@ -65,13 +65,14 @@ func newMugHarness(t *testing.T) *mugHarness {
 		t.Fatal(err)
 	}
 	for key, value := range map[string]string{
-		"HOME":                h.home,
-		"PATH":                h.fakeBin,
-		"NIXMUG_TEST_REV":     revOne,
-		"NIXMUG_FAIL_REV":     "",
-		"NIXMUG_FAIL_PACKAGE": "",
-		"NIXMUG_TEST_STORE":   h.store,
-		"NIXMUG_FAKE_NIX_LOG": h.logFile,
+		"HOME":                     h.home,
+		"PATH":                     h.fakeBin,
+		"NIXMUG_TEST_REV":          revOne,
+		"NIXMUG_FAIL_REV":          "",
+		"NIXMUG_FAIL_PACKAGE":      "",
+		"NIXMUG_TEST_MAIN_PROGRAM": "",
+		"NIXMUG_TEST_STORE":        h.store,
+		"NIXMUG_FAKE_NIX_LOG":      h.logFile,
 	} {
 		if err := os.Setenv(key, value); err != nil {
 			t.Fatal(err)
@@ -497,6 +498,10 @@ case "$1" in
     field=${ref##*.}
     attrpart=${ref#*legacyPackages.aarch64-darwin.}
     case "$attrpart" in *.*) attr=${attrpart%%.*} ;; *) attr=$attrpart ;; esac
+    if [ "$field" = mainProgram ] && [ -n "${NIXMUG_TEST_MAIN_PROGRAM:-}" ]; then
+      printf '"%s"\n' "$NIXMUG_TEST_MAIN_PROGRAM"
+      exit 0
+    fi
     case "$rev:$attr:$field" in
       8a9a1e6369d83265d9a21dc62ced894b3e08edb4:nodejs_22:version) printf '"22.1.0"\n' ;;
       8a9a1e6369d83265d9a21dc62ced894b3e08edb4:nodejs_22:mainProgram) printf '"node"\n' ;;
@@ -544,8 +549,16 @@ case "$1" in
       1111111111111111111111111111111111111111) version=14.1.0 ;;
       2222222222222222222222222222222222222222) version=14.1.1 ;;
       3333333333333333333333333333333333333333) version=14.1.2 ;;
+      8a9a1e6369d83265d9a21dc62ced894b3e08edb4) version=22.1.0 ;;
+      72a34294124e3cd4456561593ca31c92dfe2faa2) version=22.24.0 ;;
       *) version=$rev ;;
     esac
+    if [ "$pkg" = nodejs_22 ] || [ "$pkg" = nodejs ]; then
+      [ "$rev" = 8a9a1e6369d83265d9a21dc62ced894b3e08edb4 ] && version=22.1.0
+      [ "$rev" = 72a34294124e3cd4456561593ca31c92dfe2faa2 ] && version=22.24.0
+      [ "$rev" = 1111111111111111111111111111111111111111 ] && version=22.24.0
+      [ "$rev" = 2222222222222222222222222222222222222222 ] && version=22.24.0
+    fi
     command=$pkg
     [ "$pkg" = ripgrep ] && command=rg
     [ "$pkg" = rgcopy ] && command=rg

@@ -158,7 +158,11 @@ func buildPackageForState(paths userPaths, name string, record packageRecord) (p
 		if err != nil {
 			return packageRecord{}, err
 		}
-		record.Commands = commands
+		if record.Alias == "" {
+			record.Commands = commands
+		} else if !contains(commands, record.MainProgram) {
+			return packageRecord{}, errors.New("別名の主コマンドが GC root にありません")
+		}
 		return record, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return packageRecord{}, fmt.Errorf("GC root を確認できません: %w", err)
@@ -171,6 +175,11 @@ func buildPackageForState(paths userPaths, name string, record packageRecord) (p
 	newRecord.VersionSpec = record.VersionSpec
 	newRecord.ResolvedVersion = record.ResolvedVersion
 	newRecord.MainProgram = record.MainProgram
+	newRecord.PackageName = record.PackageName
+	newRecord.Alias = record.Alias
+	if record.Alias != "" {
+		newRecord.Commands = append([]string(nil), record.Commands...)
+	}
 	newRecord.Migration = record.Migration
 	return newRecord, nil
 }
@@ -330,7 +339,11 @@ func packageCommands(root string) ([]string, error) {
 }
 
 func commandTarget(paths userPaths, name string, record packageRecord, command string) string {
-	return filepath.Join(packageRootForRecord(paths, record), "bin", command)
+	packageCommand := command
+	if record.Alias != "" && command == record.Alias {
+		packageCommand = record.MainProgram
+	}
+	return filepath.Join(packageRootForRecord(paths, record), "bin", packageCommand)
 }
 
 // applyPackageLinks updates a package's complete command set and returns a
