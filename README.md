@@ -33,6 +33,8 @@ set -gx PATH "$HOME/.local/bin" $PATH
 
 ```sh
 mug install ripgrep fd
+mug install nodejs@22       # 22 系の範囲で更新
+mug install nodejs@22.1.0   # 22.1.0 に固定
 mug list
 mug doctor codex
 mug migrate codex
@@ -49,13 +51,15 @@ mug remove ripgrep fd
 
 `mug doctor COMMAND` は、管理記録とPATH上の候補を読み取り専用で調べます。候補の優先順、同じ実体を指すリンク、導入元、特定できるバージョン、記録との食い違いを表示し、確認に使えるコマンドを案内します。別名を管理記録から特定できない場合は「不明」と表示し、対象コマンドの登録がない場合とは区別します。調査対象のコマンドを起動せず、ユーザー状態も変更しません。
 
-`mug migrate COMMAND` は、PATH上で見つかったnpmグローバル候補から移行元を選ぶ読み取り専用プレビューです。候補が複数ある場合は `--from` に候補のbin絶対パスを指定してください。Nix属性はコマンド名と同じものを使い、異なる場合は `--to ATTRIBUTE` で指定します（例: `@openai/codex` の `codex`、`hello` の `hello`）。プレビューは候補のprefix・npmパッケージ名・バージョン、移行後も残す候補、PATH上で選ばれる予定のパス、実行と復旧の注意を表示します。対象コマンドやnpmは起動せず、ファイル・設定・管理状態を変更しません。npm package自体は残し、切り替えるのはコマンド入口だけです。実際の切替には `--apply` と対話での `yes` が必要です。拒否または入力がない場合は変更しません。移行したパッケージを `mug remove` すると、元のnpm binリンクとpackageの所有を確認し、元パスが空いている場合にリンクを復元します。元パスに別の項目がある場合は上書きせず、removeを中止します。`mug install` でnpm候補と衝突した場合は、候補を選ぶ `mug migrate` の実行例を表示します。Nix build 完了後、状態を保存する前に強制終了すると、管理記録に未登録の GC root が残る場合があります。
+`mug migrate COMMAND` は、PATH上で見つかったnpmグローバル候補から移行元を選ぶ読み取り専用プレビューです。候補が複数ある場合は `--from` に候補のbin絶対パスを指定してください。Nix属性はコマンド名と同じものを使い、異なる場合は `--to ATTRIBUTE` で指定します（例: `@openai/codex` の `codex`、`hello` の `hello`）。プレビューは候補のprefix・npmパッケージ名・バージョン、移行後も残す候補、PATH上で選ばれる予定のパス、実行と復旧の注意を表示します。Nixで準備した実際の版とnpmの版を表示し、比較可能な安定した数値版ではNix側が古い場合に切替前の再確認を求めます。比較できない場合は「不明」と表示します。対象コマンドやnpmは起動せず、ファイル・設定・管理状態を変更しません。npm package自体は残し、切り替えるのはコマンド入口だけです。実際の切替には `--apply` と対話での `yes` が必要です。拒否または入力がない場合は変更しません。移行したパッケージを `mug remove` すると、元のnpm binリンクとpackageの所有を確認し、元パスが空いている場合にリンクを復元します。元パスに別の項目がある場合は上書きせず、removeを中止します。`mug install` でnpm候補と衝突した場合は、候補を選ぶ `mug migrate` の実行例を表示します。Nix build 完了後、状態を保存する前に強制終了すると、管理記録に未登録の GC root が残る場合があります。
 
 `mug list` は記録した nixpkgs revision と、PATH上で選ばれる候補の実バージョンを分けて表示します。`mug upgrade` は更新後と最新版だった場合の両方でPATHを再確認します。管理記録と選択候補が異なる場合は `mug doctor COMMAND` とPATHの確認方法を案内します。
 
+`name@22` は指定したメジャー系列で導入し、`upgrade` では系列内の版を使います。`name@22.1.0` は完全一致で固定され、更新対象から除外します。現行 nixpkgs で版を確認できる属性に加え、固定版は確認済みの公開カタログから選びます。カタログ未収録の過去版や、版を確認できない属性は導入せず、既存の状態を保ちます。固定版カタログには [nodejs 22.1.0](https://github.com/NixOS/nixpkgs/blob/8a9a1e6369d83265d9a21dc62ced894b3e08edb4/pkgs/development/web/nodejs/v22.nix)、[nodejs 22.24.0](https://github.com/NixOS/nixpkgs/blob/72a34294124e3cd4456561593ca31c92dfe2faa2/pkgs/development/web/nodejs/v22.nix)、[ripgrep 14.1.1](https://github.com/NixOS/nixpkgs/blob/50ab793786d9de88ee30ec4e4c24fb4236fc2674/pkgs/by-name/ri/ripgrep/package.nix)、[hello 2.12.1](https://github.com/NixOS/nixpkgs/blob/50ab793786d9de88ee30ec4e4c24fb4236fc2674/pkgs/by-name/he/hello/package.nix) を収録しています。
+
 GitHub APIの利用上限でNixが最新版を取得できなかった場合に限り、Gitがあれば同じ公開リポジトリの `nixpkgs-unstable` ブランチを `git ls-remote` で1回確認します。別チャンネルへは切り替えず、Gitがない場合や確認に失敗した場合はエラーを表示し、パッケージのビルドはNixが行います。
 
-状態はユーザー単位です。ロックファイルは `$HOME/.local/share/nixmug/nixmug.lock` にあります。GC ルートも同じデータ領域で管理します。旧試作の `nixbrew.lock` と `.nixbrew/` は新しい状態に移行せず、別の状態として残します。
+状態はユーザー単位です。ロックファイルは `$HOME/.local/share/nixmug/nixmug.lock` にあります。GC ルートも同じデータ領域で管理します。旧試作の `nixbrew.lock` と `.nixbrew/` は新しい状態に移行せず、別の状態として残します。以前のv0.1ロックは読み込めますが、次の正常な保存時に形式を更新します。更新後のロックは古いCLIでは読めないため、同じロックを使うCLIを旧版へ戻さないでください。
 
 ## OrbStackでのLinux arm64確認
 

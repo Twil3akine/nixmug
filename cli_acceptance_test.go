@@ -189,6 +189,9 @@ func TestMugInstallRipgrepRunsInAnotherDirectory(t *testing.T) {
 	if got := h.lock(t)["ripgrep"]; got != revOne {
 		t.Fatalf("lock revision = %q, want %q", got, revOne)
 	}
+	if log, err := os.ReadFile(h.logFile); err != nil || strings.Contains(string(log), "eval ") {
+		t.Fatalf("unversioned install should not run Nix version eval: %q, %v", log, err)
+	}
 	if got, err := h.runRG(t, secondDir, h.publicBin+string(os.PathListSeparator)+h.fakeBin); err != nil || got != "ripgrep 14.1.0" {
 		t.Fatalf("rg from a fresh shell in another directory = %q, %v", got, err)
 	}
@@ -479,7 +482,7 @@ func assertFakeNixOnly(t *testing.T, h *mugHarness) {
 		t.Fatalf("fake nix was not invoked: %v", err)
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if !strings.HasPrefix(line, "flake metadata ") && !strings.HasPrefix(line, "build ") {
+		if !strings.HasPrefix(line, "flake metadata ") && !strings.HasPrefix(line, "build ") && !strings.HasPrefix(line, "eval ") {
 			t.Fatalf("unexpected nix command: %s", line)
 		}
 	}
@@ -488,6 +491,32 @@ func assertFakeNixOnly(t *testing.T, h *mugHarness) {
 const fakeNixScript = `#!/bin/sh
 printf '%s\n' "$*" >> "$NIXMUG_FAKE_NIX_LOG"
 case "$1" in
+  eval)
+    ref=${3#*nixpkgs/}
+    rev=${ref%%#*}
+    field=${ref##*.}
+    attrpart=${ref#*legacyPackages.aarch64-darwin.}
+    case "$attrpart" in *.*) attr=${attrpart%%.*} ;; *) attr=$attrpart ;; esac
+    case "$rev:$attr:$field" in
+      8a9a1e6369d83265d9a21dc62ced894b3e08edb4:nodejs_22:version) printf '"22.1.0"\n' ;;
+      8a9a1e6369d83265d9a21dc62ced894b3e08edb4:nodejs_22:mainProgram) printf '"node"\n' ;;
+      72a34294124e3cd4456561593ca31c92dfe2faa2:nodejs_22:version) printf '"22.24.0"\n' ;;
+      72a34294124e3cd4456561593ca31c92dfe2faa2:nodejs_22:mainProgram) printf '"node"\n' ;;
+      50ab793786d9de88ee30ec4e4c24fb4236fc2674:ripgrep:version) printf '"14.1.1"\n' ;;
+      50ab793786d9de88ee30ec4e4c24fb4236fc2674:ripgrep:mainProgram) printf '"rg"\n' ;;
+      50ab793786d9de88ee30ec4e4c24fb4236fc2674:hello:version) printf '"2.12.1"\n' ;;
+      50ab793786d9de88ee30ec4e4c24fb4236fc2674:hello:mainProgram) printf '"hello"\n' ;;
+      *:nodejs_22:version) printf '"22.24.0"\n' ;;
+      *:nodejs_22:mainProgram) printf '"node"\n' ;;
+      *:nodejs:version) printf '"22.24.0"\n' ;;
+      *:nodejs:mainProgram) printf '"node"\n' ;;
+      *:ripgrep_14:version) printf '"14.1.0"\n' ;;
+      *:ripgrep_14:mainProgram) printf '"rg"\n' ;;
+      *:ripgrep:version) printf '"14.1.0"\n' ;;
+      *:ripgrep:mainProgram) printf '"rg"\n' ;;
+      *) printf 'error: attribute not found\n' >&2; exit 1 ;;
+    esac
+    ;;
   flake)
     printf '{"locked":{"rev":"%s"}}\n' "$NIXMUG_TEST_REV"
     ;;
@@ -527,6 +556,11 @@ case "$1" in
     elif [ "$command" = rg ]; then
       printf '#!/bin/sh\necho "ripgrep %s"\n' "$version" > "$root/bin/$command"
       /bin/chmod 755 "$root/bin/$command" || exit 32
+    elif [ "$pkg" = nodejs_22 ] || [ "$pkg" = nodejs ]; then
+      for command in node npm npx; do
+        printf '#!/bin/sh\necho "%s %s"\n' "$command" "$version" > "$root/bin/$command"
+        /bin/chmod 755 "$root/bin/$command" || exit 32
+      done
     else
       printf '#!/bin/sh\necho "%s %s"\n' "$pkg" "$version" > "$root/bin/$command"
       /bin/chmod 755 "$root/bin/$command" || exit 32

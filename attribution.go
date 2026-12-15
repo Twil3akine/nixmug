@@ -84,7 +84,10 @@ func nixMugMetadata(paths userPaths, state lockState, command string, candidate 
 			return candidateMetadata{}, false
 		}
 		metadata := candidateMetadata{Owner: ownerNixMug, Package: name, Evidence: "NixMug の lock と公開リンクが同じ実体を指しています"}
-		metadata.Version = nixOutputVersion(name, resolved)
+		metadata.Version = record.ResolvedVersion
+		if metadata.Version == "" {
+			metadata.Version = nixOutputVersion(name, resolved)
+		}
 		found, matched = metadata, true
 	}
 	return found, matched

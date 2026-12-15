@@ -141,7 +141,7 @@ func gitRevisionEnvironment(source []string) []string {
 }
 
 func buildPackage(paths userPaths, name, rev string) (packageRecord, error) {
-	return buildPackageAt(paths, name, rev, name+"-"+rev, "")
+	return buildPackageAtAttribute(paths, name, name, rev, name+"-"+rev, "")
 }
 
 func buildPackageForState(paths userPaths, name string, record packageRecord) (packageRecord, error) {
@@ -163,10 +163,23 @@ func buildPackageForState(paths userPaths, name string, record packageRecord) (p
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return packageRecord{}, fmt.Errorf("GC root を確認できません: %w", err)
 	}
-	return buildPackageAt(paths, name, record.Revision, record.Root, record.Output)
+	newRecord, err := buildPackageAtAttribute(paths, name, packageAttribute(name, record), record.Revision, record.Root, record.Output)
+	if err != nil {
+		return packageRecord{}, err
+	}
+	newRecord.Attribute = record.Attribute
+	newRecord.VersionSpec = record.VersionSpec
+	newRecord.ResolvedVersion = record.ResolvedVersion
+	newRecord.MainProgram = record.MainProgram
+	newRecord.Migration = record.Migration
+	return newRecord, nil
 }
 
 func buildPackageAt(paths userPaths, name, rev, rootName, expectedOutput string) (packageRecord, error) {
+	return buildPackageAtAttribute(paths, name, name, rev, rootName, expectedOutput)
+}
+
+func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, expectedOutput string) (packageRecord, error) {
 	if !validName(name) || !validRevision(rev) {
 		return packageRecord{}, errors.New("パッケージ名または revision が不正です")
 	}
@@ -194,7 +207,7 @@ func buildPackageAt(paths userPaths, name, rev, rootName, expectedOutput string)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return packageRecord{}, fmt.Errorf("GC root を確認できません: %w", err)
 	}
-	cmd := exec.Command("nix", "build", "--out-link", root, "github:NixOS/nixpkgs/"+rev+"#"+name)
+	cmd := exec.Command("nix", "build", "--out-link", root, "github:NixOS/nixpkgs/"+rev+"#"+attribute)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -225,6 +238,23 @@ func buildPackageAt(paths userPaths, name, rev, rootName, expectedOutput string)
 		return packageRecord{}, err
 	}
 	return packageRecord{Revision: rev, Root: rootName, Output: actualOutput, Commands: commands}, nil
+}
+
+func buildResolvedPackage(paths userPaths, name string, resolved resolvedPackageVersion) (packageRecord, error) {
+	condition, err := parsePackageVersionCondition(name + resolved.Requested)
+	if !validRevision(resolved.Revision) || !validNixAttribute(resolved.Attribute) || err != nil || condition.Kind == versionConditionNone || !condition.matches(resolved.Version) {
+		return packageRecord{}, errors.New("解決済みパッケージ情報が不正です")
+	}
+	rootName := name + "-" + resolved.Revision + "-" + resolved.Attribute
+	record, err := buildPackageAtAttribute(paths, name, resolved.Attribute, resolved.Revision, rootName, "")
+	if err != nil {
+		return packageRecord{}, err
+	}
+	record.Attribute = resolved.Attribute
+	record.VersionSpec = resolved.Requested
+	record.ResolvedVersion = resolved.Version
+	record.MainProgram = resolved.MainProgram
+	return record, nil
 }
 
 func uniqueRootName(paths userPaths, name, rev string) (string, error) {

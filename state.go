@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	stateDirName = "nixmug"
-	binDirName   = "bin"
-	lockVersion  = 1
+	stateDirName      = "nixmug"
+	binDirName        = "bin"
+	lockVersion       = 2
+	legacyLockVersion = 1
 )
 
 var (
@@ -27,11 +28,15 @@ var (
 )
 
 type packageRecord struct {
-	Revision  string              `json:"revision"`
-	Root      string              `json:"root"`
-	Output    string              `json:"output"`
-	Commands  []string            `json:"commands"`
-	Migration *npmMigrationBackup `json:"migration,omitempty"`
+	Revision        string              `json:"revision"`
+	Root            string              `json:"root"`
+	Output          string              `json:"output"`
+	Commands        []string            `json:"commands"`
+	Attribute       string              `json:"attribute,omitempty"`
+	VersionSpec     string              `json:"version_spec,omitempty"`
+	ResolvedVersion string              `json:"resolved_version,omitempty"`
+	MainProgram     string              `json:"main_program,omitempty"`
+	Migration       *npmMigrationBackup `json:"migration,omitempty"`
 }
 
 type npmMigrationBackup struct {
@@ -225,7 +230,7 @@ func loadState(paths userPaths) (lockState, error) {
 		}
 		return lockState{}, fmt.Errorf("nixmug.lockのJSONが不正です: %w", err)
 	}
-	if state.Version != lockVersion || state.Packages == nil {
+	if !supportedLockVersion(state.Version) || state.Packages == nil {
 		return lockState{}, errors.New("nixmug.lockの形式またはバージョンが不正です")
 	}
 	if err := validateState(state); err != nil {
@@ -235,6 +240,7 @@ func loadState(paths userPaths) (lockState, error) {
 }
 
 func saveState(paths userPaths, state lockState) error {
+	state.Version = lockVersion
 	if err := ensureUserDirs(paths); err != nil {
 		return err
 	}
@@ -292,7 +298,7 @@ func verifyManagedFileOwner(info os.FileInfo, path string) error {
 }
 
 func validateState(state lockState) error {
-	if state.Version != lockVersion || state.Packages == nil {
+	if !supportedLockVersion(state.Version) || state.Packages == nil {
 		return errors.New("ユーザー状態の形式が不正です")
 	}
 	owned := map[string]string{}
@@ -308,6 +314,20 @@ func validateState(state lockState) error {
 		}
 		if record.Output == "" || !filepath.IsAbs(record.Output) {
 			return fmt.Errorf("Nix 出力先が不正です: %q", record.Output)
+		}
+		if record.Attribute != "" && !validNixAttribute(record.Attribute) {
+			return fmt.Errorf("nixpkgs 属性名が不正です: %q", record.Attribute)
+		}
+		if record.VersionSpec != "" {
+			condition, err := parsePackageVersionCondition(name + record.VersionSpec)
+			if err != nil || condition.Kind == versionConditionNone || record.Attribute == "" || !condition.matches(record.ResolvedVersion) {
+				return fmt.Errorf("バージョン指定の記録が不正です: %q", name)
+			}
+		} else if record.ResolvedVersion != "" {
+			return fmt.Errorf("解決済みバージョンに指定条件がありません: %q", name)
+		}
+		if record.MainProgram != "" && !validCommand(record.MainProgram) {
+			return fmt.Errorf("主コマンド名が不正です: %q", record.MainProgram)
 		}
 		if record.Migration != nil {
 			migration := record.Migration
@@ -331,6 +351,10 @@ func validateState(state lockState) error {
 		}
 	}
 	return nil
+}
+
+func supportedLockVersion(version int) bool {
+	return version == legacyLockVersion || version == lockVersion
 }
 
 func validName(name string) bool {

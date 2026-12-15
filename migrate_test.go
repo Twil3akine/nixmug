@@ -241,6 +241,14 @@ func TestMigrateApplySwitchesOneNPMEntryAndRemoveRestoresIt(t *testing.T) {
 	if err != nil || state.Packages["codex"].Migration == nil {
 		t.Fatalf("migration backup was not recorded: state %#v, %v", state, err)
 	}
+	code, _, stderr = h.invoke(t, t.TempDir(), "install", "codex")
+	if code != 0 {
+		t.Fatalf("repeated install of migrated package failed (%d): %s", code, stderr)
+	}
+	state, err = loadState(userPaths{Home: h.home, StateDir: filepath.Dir(h.stateFile), LockFile: h.stateFile, LockPath: filepath.Join(filepath.Dir(h.stateFile), "lock"), BinDir: h.publicBin})
+	if err != nil || state.Packages["codex"].Migration == nil {
+		t.Fatalf("install discarded migration backup: state %#v, %v", state, err)
+	}
 	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
 	code, _, stderr = h.invoke(t, t.TempDir(), "upgrade", "codex")
 	if code != 0 {

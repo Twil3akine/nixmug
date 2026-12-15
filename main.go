@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -69,9 +70,13 @@ func install(names []string) int {
 	if len(names) == 0 {
 		return usageError("install にはパッケージ名が必要です")
 	}
-	valid, failed := uniqueValidNames(names)
+	requests, parseFailures := parsePackageVersionInputs(names)
+	failed := len(parseFailures) != 0
+	for _, parseErr := range parseFailures {
+		fmt.Fprintf(os.Stderr, "%v\n", parseErr)
+	}
 	retryNames := make([]string, 0)
-	if len(valid) == 0 {
+	if len(requests) == 0 {
 		return 1
 	}
 	if err := requireNix(); err != nil {
@@ -85,8 +90,8 @@ func install(names []string) int {
 	defer unlock()
 
 	needLatest := false
-	for _, name := range valid {
-		if _, exists := state.Packages[name]; !exists {
+	for _, request := range requests {
+		if _, exists := state.Packages[request.Name]; !exists {
 			needLatest = true
 		}
 	}
@@ -100,9 +105,16 @@ func install(names []string) int {
 		}
 	}
 
-	for _, name := range valid {
+	for _, request := range requests {
+		name := request.Name
 		old, exists := state.Packages[name]
 		if exists {
+			if old.VersionSpec != request.Requested {
+				printError(name+" は異なる条件で管理済みのため導入しませんでした", errors.New("既存の記録と指定条件が異なります。現在の対象を削除してから再実行してください"))
+				failed = true
+				retryNames = append(retryNames, name)
+				continue
+			}
 			if err := verifyPackageRoot(paths, name, old); err != nil {
 				printError(name+" の GC root を確認できません", err)
 				failed = true
@@ -133,9 +145,17 @@ func install(names []string) int {
 			}
 		} else {
 			var buildErr error
-			newRecord, buildErr = buildPackage(paths, name, latest)
+			if request.Kind == versionConditionNone {
+				newRecord, buildErr = buildPackage(paths, name, latest)
+			} else {
+				var resolved resolvedPackageVersion
+				resolved, buildErr = resolvePackageVersion(context.Background(), "nix", latest, request)
+				if buildErr == nil {
+					newRecord, buildErr = buildResolvedPackage(paths, name, resolved)
+				}
+			}
 			if buildErr != nil {
-				printError(name+" のビルドに失敗しました", buildErr)
+				printError(name+" の導入に失敗しました", buildErr)
 				failed = true
 				retryNames = append(retryNames, name)
 				continue
@@ -213,10 +233,6 @@ func upgrade(names []string) int {
 	if all {
 		valid = nil
 	}
-	if err := requireNix(); err != nil {
-		printError("Nix が必要です。Nix を導入してから再実行してください。変更は行っていません", err)
-		return 1
-	}
 	paths, unlock, state, code := beginMutation()
 	if code != 0 {
 		return code
@@ -227,30 +243,48 @@ func upgrade(names []string) int {
 		targets = sortedNames(state.Packages)
 	}
 	known := make([]string, 0, len(targets))
+	updateTargets := make([]string, 0, len(targets))
 	for _, name := range targets {
-		if _, exists := state.Packages[name]; !exists {
+		record, exists := state.Packages[name]
+		if !exists {
 			fmt.Fprintf(os.Stderr, "未登録のパッケージです: %s\n", name)
 			failed = true
 			continue
 		}
 		known = append(known, name)
+		condition, err := packageRecordCondition(name, record)
+		if err != nil {
+			printError(name+" のバージョン指定を読み取れません", err)
+			failed = true
+			retryNames = append(retryNames, name)
+			continue
+		}
+		if condition.Kind == versionConditionExact {
+			fmt.Printf("%s は固定バージョン %s のため更新をスキップしました\n", name, record.ResolvedVersion)
+			continue
+		}
+		updateTargets = append(updateTargets, name)
 	}
-	if len(known) == 0 {
+	if len(updateTargets) == 0 {
 		if !failed && all {
 			fmt.Println("更新するパッケージはありません")
 		}
 		return exitCode(failed)
 	}
+	if err := requireNix(); err != nil {
+		printError("Nix が必要です。Nix を導入してから再実行してください。変更は行っていません", err)
+		return 1
+	}
 	latest, err := latestRevision()
 	if err != nil {
 		printError("最新の nixpkgs を取得できませんでした", err)
-		reportRetry("upgrade", known)
-		for _, name := range known {
+		reportRetry("upgrade", updateTargets)
+		for _, name := range updateTargets {
 			printManagedPackagePathStatus(paths, state, name)
 		}
 		return 1
 	}
-	for _, name := range known {
+	for _, name := range updateTargets {
 		old := state.Packages[name]
 		if err := verifyPackageRoot(paths, name, old); err != nil {
 			printError(name+" の GC root を確認できません", err)
@@ -271,7 +305,23 @@ func upgrade(names []string) int {
 			fmt.Printf("%s は最新です (%s)\n", name, shortRevision(old.Revision))
 			continue
 		}
-		newRecord, err := buildPackage(paths, name, latest)
+		condition, err := packageRecordCondition(name, old)
+		if err != nil {
+			printError(name+" のバージョン指定を読み取れません", err)
+			failed = true
+			retryNames = append(retryNames, name)
+			continue
+		}
+		var newRecord packageRecord
+		if condition.Kind == versionConditionNone {
+			newRecord, err = buildPackage(paths, name, latest)
+		} else {
+			var resolved resolvedPackageVersion
+			resolved, err = resolvePackageVersion(context.Background(), "nix", latest, condition)
+			if err == nil {
+				newRecord, err = buildResolvedPackage(paths, name, resolved)
+			}
+		}
 		if err != nil {
 			printError(name+" の更新に失敗しました", err)
 			failed = true
@@ -279,6 +329,12 @@ func upgrade(names []string) int {
 			continue
 		}
 		newRecord.Migration = old.Migration
+		if condition.Kind == versionConditionNone {
+			newRecord.Attribute = old.Attribute
+			newRecord.VersionSpec = old.VersionSpec
+			newRecord.ResolvedVersion = old.ResolvedVersion
+			newRecord.MainProgram = old.MainProgram
+		}
 		commands := newRecord.Commands
 		var conflictErr error
 		if old.Migration != nil {
@@ -344,7 +400,11 @@ func listPackages() int {
 	}
 	for _, name := range names {
 		record := state.Packages[name]
-		fmt.Printf("%s\t管理記録 revision: %s\t%s\n", name, record.Revision, strings.Join(record.Commands, ","))
+		fmt.Printf("%s\t管理記録 revision: %s\t%s", name, record.Revision, strings.Join(record.Commands, ","))
+		if record.VersionSpec != "" {
+			fmt.Printf("\t指定条件: %s\t実バージョン: %s\t属性: %s", record.VersionSpec, record.ResolvedVersion, record.Attribute)
+		}
+		fmt.Println()
 		printManagedPackagePathStatus(paths, state, name)
 	}
 	return 0
@@ -422,7 +482,11 @@ func doctorCommand(command string) int {
 	aliasStatus := "不明（対象コマンドの管理記録なし）"
 	if recorded {
 		record := state.Packages[recordedPackage]
-		fmt.Printf("NixMug管理記録: %s (revision %s / 別名: 不明)\n", recordedPackage, record.Revision)
+		if record.VersionSpec != "" {
+			fmt.Printf("NixMug管理記録: %s (条件 %s / 実バージョン %s / 属性 %s / revision %s / 別名: 不明)\n", recordedPackage, record.VersionSpec, record.ResolvedVersion, record.Attribute, record.Revision)
+		} else {
+			fmt.Printf("NixMug管理記録: %s (revision %s / 別名: 不明)\n", recordedPackage, record.Revision)
+		}
 		aliasStatus = "不明（管理記録に別名情報なし）"
 	} else {
 		fmt.Println("NixMug管理記録: なし（対象コマンドの登録なし）")
@@ -611,13 +675,17 @@ func syncPackages() int {
 			failedPackages = true
 			continue
 		}
-		newRecord, err := buildPackageAt(paths, name, record.Revision, rootName, record.Output)
+		newRecord, err := buildPackageAtAttribute(paths, name, packageAttribute(name, record), record.Revision, rootName, record.Output)
 		if err != nil {
 			printError(name+" のビルドに失敗しました", err)
 			failed = true
 			failedPackages = true
 			continue
 		}
+		newRecord.Attribute = record.Attribute
+		newRecord.VersionSpec = record.VersionSpec
+		newRecord.ResolvedVersion = record.ResolvedVersion
+		newRecord.MainProgram = record.MainProgram
 		newRecord.Migration = record.Migration
 		rollback, err := applyPackageLinks(paths, name, &record, newRecord, false)
 		if err != nil {
@@ -679,7 +747,7 @@ func runPackageCLI(args []string) int {
 		fmt.Fprintf(os.Stderr, "未登録のパッケージです: %s\n", name)
 		return 1
 	}
-	if err := runPackage(name, record.Revision, args[1:]); err != nil {
+	if err := runPackage(packageAttribute(name, record), record.Revision, args[1:]); err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			if exitErr.ExitCode() < 0 {
