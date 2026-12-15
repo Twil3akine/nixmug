@@ -34,6 +34,8 @@ var (
 	npmUnscopedName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 	npmScopedName   = regexp.MustCompile(`^@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
 	semverPattern   = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+	nixStoreHash    = regexp.MustCompile(`^[0123456789abcdfghijklmnpqrsvwxyz]{32}$`)
+	nixPackageName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*$`)
 )
 
 // inspectPathCandidate makes a read-only, evidence-based attribution. It never
@@ -89,8 +91,8 @@ func nixMugMetadata(paths userPaths, state lockState, command string, candidate 
 }
 
 func nixOutputVersion(name, executable string) string {
-	// The output directory name is useful only when its package prefix and
-	// complete semantic version are both unambiguous.
+	// NixMug has already proven the exact output through its lock and GC root;
+	// retain its existing output-name check independently of external profiles.
 	for dir := filepath.Dir(executable); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
 		if filepath.Base(dir) != "bin" {
 			continue
@@ -99,12 +101,69 @@ func nixOutputVersion(name, executable string) string {
 		prefix := "-" + name + "-"
 		if index := strings.LastIndex(outputName, prefix); index >= 0 {
 			version := outputName[index+len(prefix):]
-			if semverPattern.MatchString(version) {
+			if knownNixVersion(version) {
 				return version
 			}
 		}
 	}
 	return ""
+}
+
+type nixStoreItem struct {
+	Root    string
+	Name    string
+	Package string
+	Version string
+}
+
+// nixStoreName accepts only canonical Nix store item basenames: a 32-character
+// Nix base32 hash, a dash, and the item name.
+func nixStoreName(root string) (string, bool) {
+	if filepath.Base(filepath.Dir(root)) != "store" || filepath.Base(filepath.Dir(filepath.Dir(root))) != "nix" {
+		return "", false
+	}
+	base := filepath.Base(root)
+	if len(base) < 34 || base[32] != '-' || !nixStoreHash.MatchString(base[:32]) {
+		return "", false
+	}
+	return base[33:], true
+}
+
+func nixStoreExecutable(executable string) (nixStoreItem, bool) {
+	if filepath.Base(filepath.Dir(executable)) != "bin" {
+		return nixStoreItem{}, false
+	}
+	root := filepath.Dir(filepath.Dir(executable))
+	name, ok := nixStoreName(root)
+	if !ok {
+		return nixStoreItem{}, false
+	}
+	packageName, version, ok := splitNixPackageVersion(name)
+	if !ok {
+		return nixStoreItem{}, false
+	}
+	return nixStoreItem{Root: root, Name: name, Package: packageName, Version: version}, true
+}
+
+func splitNixPackageVersion(name string) (string, string, bool) {
+	var packageName, version string
+	matches := 0
+	for i := 1; i < len(name); i++ {
+		if name[i] != '-' {
+			continue
+		}
+		candidatePackage, candidateVersion := name[:i], name[i+1:]
+		if !nixPackageName.MatchString(candidatePackage) || !knownNixVersion(candidateVersion) {
+			continue
+		}
+		packageName, version = candidatePackage, candidateVersion
+		matches++
+	}
+	return packageName, version, matches == 1
+}
+
+func knownNixVersion(version string) bool {
+	return knownVersion(version) != ""
 }
 
 func homebrewMetadata(executable string) (candidateMetadata, bool) {
@@ -307,10 +366,16 @@ func nixProfileMetadata(paths userPaths, candidate pathCandidate) (candidateMeta
 		return candidateMetadata{}, false
 	}
 	owner := ownerNixProfile
-	if hasHomeManagerProfile(path) || strings.HasPrefix(filepath.Base(resolvedProfile), "home-manager-path-") || strings.HasPrefix(filepath.Base(resolvedProfile), "home-manager-generation-") {
+	profileName, _ := nixStoreName(resolvedProfile)
+	if hasHomeManagerProfile(path) || strings.HasPrefix(profileName, "home-manager-path") || strings.HasPrefix(profileName, "home-manager-generation") {
 		owner = ownerHomeManager
 	}
-	return candidateMetadata{Owner: owner, Evidence: "PATH 候補は Nix profile の bin 内で実体は Nix store にあります"}, true
+	metadata := candidateMetadata{Owner: owner, Evidence: "PATH の profile が Nix store を指し、候補の実体を確認しました"}
+	if item, ok := nixStoreExecutable(candidate.resolvedPath); ok && filepath.Clean(item.Root) != filepath.Clean(resolvedProfile) {
+		metadata.Package = item.Package
+		metadata.Version = item.Version
+	}
+	return metadata, true
 }
 
 func hasHomeManagerProfile(path string) bool {
@@ -328,7 +393,7 @@ func hasHomeManagerProfile(path string) bool {
 
 func isInsideNixStore(path string) bool {
 	for dir := filepath.Clean(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-		if filepath.Base(dir) == "store" {
+		if filepath.Base(dir) == "store" && filepath.Base(filepath.Dir(dir)) == "nix" {
 			return true
 		}
 	}

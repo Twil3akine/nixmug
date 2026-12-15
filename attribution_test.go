@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+const testNixStoreHash = "0123456789abcdfghijklmnpqrsvwxyz"
+
 func executableCandidate(t *testing.T, path string) pathCandidate {
 	t.Helper()
 	resolved, err := filepath.EvalSymlinks(path)
@@ -32,7 +34,7 @@ func writeAttributionExecutable(t *testing.T, path string) {
 func TestInspectPathCandidateNixMugUsesOutputVersionNotRevision(t *testing.T) {
 	home := t.TempDir()
 	paths := userPaths{Home: home, StateDir: filepath.Join(home, ".local", "share", "nixmug"), BinDir: filepath.Join(home, ".local", "bin")}
-	output := filepath.Join(t.TempDir(), "nix-store", "hash-ripgrep-14.1.0")
+	output := filepath.Join(t.TempDir(), "nix", "store", testNixStoreHash+"-ripgrep-14.1.0")
 	target := filepath.Join(output, "bin", "rg")
 	writeAttributionExecutable(t, target)
 	if err := os.MkdirAll(paths.StateDir, 0o700); err != nil {
@@ -61,7 +63,7 @@ func TestInspectPathCandidateNixMugUsesOutputVersionNotRevision(t *testing.T) {
 func TestInspectPathCandidateNixMugUnknownVersionWhenOutputIsAmbiguous(t *testing.T) {
 	home := t.TempDir()
 	paths := userPaths{Home: home, StateDir: filepath.Join(home, "state"), BinDir: filepath.Join(home, "bin")}
-	output := filepath.Join(t.TempDir(), "nix-store", "hash-ripgrep-custom")
+	output := filepath.Join(t.TempDir(), "nix", "store", testNixStoreHash+"-ripgrep-custom")
 	target := filepath.Join(output, "bin", "rg")
 	writeAttributionExecutable(t, target)
 	if err := os.MkdirAll(paths.StateDir, 0o700); err != nil {
@@ -211,7 +213,7 @@ func TestInspectPathCandidateNPMUsesEachCandidatePrefixAndValidatesBin(t *testin
 
 func TestInspectPathCandidateNixProfileRequiresProfileAndStoreEvidence(t *testing.T) {
 	home := t.TempDir()
-	storeRoot := filepath.Join(t.TempDir(), "nix", "store", "hash-tool-1.2.3")
+	storeRoot := filepath.Join(t.TempDir(), "nix", "store", testNixStoreHash+"-tool-1.2.3")
 	storeBin := filepath.Join(storeRoot, "bin")
 	executable := filepath.Join(storeBin, "tool")
 	writeAttributionExecutable(t, executable)
@@ -235,7 +237,7 @@ func TestInspectPathCandidateNixProfileRequiresProfileAndStoreEvidence(t *testin
 		t.Fatalf("direct store path metadata = %#v, want unknown owner/version", got)
 	}
 
-	hmRoot := filepath.Join(t.TempDir(), "nix", "store", "hash-home-manager-path-1.0.0")
+	hmRoot := filepath.Join(t.TempDir(), "nix", "store", testNixStoreHash+"-home-manager-path-1.0.0")
 	hmExecutable := filepath.Join(hmRoot, "bin", "tool")
 	writeAttributionExecutable(t, hmExecutable)
 	if err := os.MkdirAll(filepath.Join(home, ".local", "state", "nix", "profiles"), 0o700); err != nil {
@@ -248,5 +250,84 @@ func TestInspectPathCandidateNixProfileRequiresProfileAndStoreEvidence(t *testin
 	got = inspectPathCandidate(userPaths{Home: home}, lockState{}, executableCandidate(t, hmPath))
 	if got.Owner != ownerHomeManager {
 		t.Fatalf("Home Manager profile metadata = %#v, want Home Manager", got)
+	}
+}
+
+func TestInspectPathCandidateReadsNixStorePackageAndVersion(t *testing.T) {
+	home := t.TempDir()
+	store := filepath.Join(t.TempDir(), "nix", "store")
+	profileRoot := filepath.Join(store, testNixStoreHash+"-profile")
+	pkgRoot := filepath.Join(store, testNixStoreHash+"-ripgrep-16.0.0")
+	writeAttributionExecutable(t, filepath.Join(profileRoot, "bin", "unused"))
+	rg := filepath.Join(pkgRoot, "bin", "rg")
+	writeAttributionExecutable(t, rg)
+	if err := os.Symlink(profileRoot, filepath.Join(home, ".nix-profile")); err != nil {
+		t.Fatal(err)
+	}
+	public := filepath.Join(home, ".nix-profile", "bin", "rg")
+	if err := os.Symlink(rg, public); err != nil {
+		t.Fatal(err)
+	}
+	got := inspectPathCandidate(userPaths{Home: home}, lockState{}, executableCandidate(t, public))
+	if got.Owner != ownerNixProfile || got.Package != "ripgrep" || got.Version != "16.0.0" {
+		t.Fatalf("metadata = %#v, want Nix profile ripgrep 16.0.0", got)
+	}
+}
+
+func TestInspectPathCandidateDoesNotConfuseProfileOutputsOrAppBundles(t *testing.T) {
+	home := t.TempDir()
+	store := filepath.Join(t.TempDir(), "nix", "store")
+	profileRoot := filepath.Join(store, testNixStoreHash+"-home-manager-path")
+	writeAttributionExecutable(t, filepath.Join(profileRoot, "bin", "wrapped"))
+	codex := filepath.Join(store, testNixStoreHash+"-codex-0.175.0", "bin", "codex")
+	writeAttributionExecutable(t, codex)
+	if err := os.MkdirAll(filepath.Join(home, ".local", "state", "nix", "profiles"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(profileRoot, filepath.Join(home, ".local", "state", "nix", "profiles", "home-manager-path")); err != nil {
+		t.Fatal(err)
+	}
+	profileCommand := filepath.Join(home, ".local", "state", "nix", "profiles", "home-manager-path", "bin", "wrapped")
+	got := inspectPathCandidate(userPaths{Home: home}, lockState{}, executableCandidate(t, profileCommand))
+	if got.Owner != ownerHomeManager || got.Package != "" || got.Version != "" {
+		t.Fatalf("profile output metadata = %#v, want Home Manager with unknown package/version", got)
+	}
+	hmCodex := filepath.Join(home, ".local", "state", "nix", "profiles", "home-manager-path", "bin", "codex")
+	if err := os.Symlink(codex, hmCodex); err != nil {
+		t.Fatal(err)
+	}
+	got = inspectPathCandidate(userPaths{Home: home}, lockState{}, executableCandidate(t, hmCodex))
+	if got.Owner != ownerHomeManager || got.Package != "codex" || got.Version != "0.175.0" {
+		t.Fatalf("Home Manager package metadata = %#v, want codex 0.175.0", got)
+	}
+
+	appCommand := filepath.Join(profileRoot, "Applications", "Codex.app", "Contents", "Resources", "rg")
+	writeAttributionExecutable(t, appCommand)
+	appPublic := filepath.Join(home, ".local", "state", "nix", "profiles", "home-manager-path", "bin", "rg")
+	if err := os.Symlink(appCommand, appPublic); err != nil {
+		t.Fatal(err)
+	}
+	got = inspectPathCandidate(userPaths{Home: home}, lockState{}, executableCandidate(t, appPublic))
+	if got.Owner != ownerHomeManager || got.Package != "" || got.Version != "" {
+		t.Fatalf("app bundle command metadata = %#v, want owner only", got)
+	}
+}
+
+func TestNixStorePackageVersionRequiresCanonicalUniqueName(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		want bool
+	}{
+		{testNixStoreHash + "-foo-bar-1.2.3", true},
+		{"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee-ripgrep-16.0.0", false},
+		{testNixStoreHash + "-foo-1.2.3-4.5.6", false},
+	} {
+		root := filepath.Join(t.TempDir(), "nix", "store", test.name)
+		executable := filepath.Join(root, "bin", "cmd")
+		writeAttributionExecutable(t, executable)
+		_, ok := nixStoreExecutable(executable)
+		if ok != test.want {
+			t.Errorf("nixStoreExecutable(%q) ok = %v, want %v", test.name, ok, test.want)
+		}
 	}
 }
