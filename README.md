@@ -44,6 +44,8 @@ mug remove ripgrep fd
 
 `install` と `remove` は複数のパッケージ名を指定できます。`upgrade` は指定した対象だけを更新し、名前を省略するか `--all` を付けると NixMug 管理下の全パッケージを更新します。既存の `rg` などと競合する場合は、既存コマンドを上書きしたり実行先を自動で切り替えたりしません。
 
+GitHub APIの利用上限でNixが最新版を取得できなかった場合に限り、Gitがあれば同じ公開リポジトリの `nixpkgs-unstable` ブランチを `git ls-remote` で1回確認します。別チャンネルへは切り替えず、Gitがない場合や確認に失敗した場合はエラーを表示し、パッケージのビルドはNixが行います。
+
 状態はユーザー単位です。ロックファイルは `$HOME/.local/share/nixmug/nixmug.lock` にあります。GC ルートも同じデータ領域で管理します。旧試作の `nixbrew.lock` と `.nixbrew/` は新しい状態に移行せず、別の状態として残します。
 
 ## OrbStackでのLinux arm64確認

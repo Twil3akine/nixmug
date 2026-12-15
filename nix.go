@@ -1,28 +1,53 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
+	"time"
 )
 
 const latestNixpkgsRef = "github:NixOS/nixpkgs/nixpkgs-unstable"
 
+const (
+	gitNixpkgsURL      = "https://github.com/NixOS/nixpkgs.git"
+	gitNixpkgsRef      = "refs/heads/nixpkgs-unstable"
+	apiRateLimitMarker = "API rate limit exceeded"
+)
+
+var gitRevisionTimeout = 60 * time.Second
+
 func latestRevision() (string, error) {
 	cmd := exec.Command("nix", "flake", "metadata", "--json", "--refresh", latestNixpkgsRef)
-	cmd.Stderr = os.Stderr
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	output, err := cmd.Output()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			return "", fmt.Errorf("nix コマンドが見つかりません: %w", err)
 		}
+		if isGitHubRateLimit(stderr.String()) {
+			rev, fallbackErr := latestRevisionFromGit()
+			if fallbackErr == nil {
+				fmt.Fprintln(os.Stderr, "GitHub API の制限により git ls-remote で nixpkgs-unstable の revision を取得しました")
+				return rev, nil
+			}
+			_, _ = io.WriteString(os.Stderr, stderr.String())
+			return "", fmt.Errorf("nix flake metadata に失敗しました: %w; git fallback にも失敗しました: %v", err, fallbackErr)
+		}
+		_, _ = io.WriteString(os.Stderr, stderr.String())
 		return "", fmt.Errorf("nix flake metadata に失敗しました: %w", err)
 	}
+	_, _ = io.WriteString(os.Stderr, stderr.String())
 	var metadata struct {
 		Locked struct {
 			Rev string `json:"rev"`
@@ -35,6 +60,84 @@ func latestRevision() (string, error) {
 		return "", errors.New("nix flake metadata が有効な revision を返しませんでした")
 	}
 	return metadata.Locked.Rev, nil
+}
+
+func isGitHubRateLimit(diagnostic string) bool {
+	normalized := strings.ToLower(diagnostic)
+	return strings.Contains(normalized, strings.ToLower(apiRateLimitMarker)) &&
+		strings.Contains(normalized, "api.github.com")
+}
+
+func latestRevisionFromGit() (string, error) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		return "", fmt.Errorf("git コマンドが見つかりません: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), gitRevisionTimeout)
+	defer cancel()
+	workDir, err := os.MkdirTemp("", "nixmug-git-")
+	if err != nil {
+		return "", fmt.Errorf("git 用の一時ディレクトリを作成できません: %w", err)
+	}
+	defer os.Remove(workDir)
+	cmd := exec.CommandContext(ctx, git, "ls-remote", "--exit-code", "--refs", gitNixpkgsURL, gitNixpkgsRef)
+	cmd.Dir = workDir
+	cmd.Env = gitRevisionEnvironment(os.Environ())
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return os.ErrProcessDone
+		}
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+	cmd.WaitDelay = 250 * time.Millisecond
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", fmt.Errorf("git ls-remote が %s 以内に終了しませんでした", gitRevisionTimeout)
+		}
+		return "", fmt.Errorf("git ls-remote に失敗しました: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	line := strings.TrimSuffix(stdout.String(), "\n")
+	if line == "" || strings.ContainsAny(line, "\r\n") {
+		return "", errors.New("git ls-remote の出力が単一行ではありません")
+	}
+	fields := strings.Split(line, "\t")
+	if len(fields) != 2 || fields[1] != gitNixpkgsRef || !validRevision(fields[0]) {
+		return "", errors.New("git ls-remote の出力に有効な revision と対象 ref がありません")
+	}
+	return fields[0], nil
+}
+
+func gitRevisionEnvironment(source []string) []string {
+	keep := map[string]bool{
+		"PATH": true, "HTTP_PROXY": true, "HTTPS_PROXY": true, "ALL_PROXY": true,
+		"http_proxy": true, "https_proxy": true, "all_proxy": true,
+		"NO_PROXY": true, "no_proxy": true, "SSL_CERT_FILE": true,
+		"SSL_CERT_DIR": true, "CURL_CA_BUNDLE": true,
+	}
+	env := make([]string, 0, len(keep)+5)
+	for _, entry := range source {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok && keep[key] {
+			env = append(env, entry)
+		}
+	}
+	env = append(env,
+		"HOME="+os.TempDir(),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_SYSTEM="+os.DevNull,
+		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_TERMINAL_PROMPT=0",
+		"GCM_INTERACTIVE=never",
+	)
+	return env
 }
 
 func buildPackage(paths userPaths, name, rev string) (packageRecord, error) {
