@@ -620,6 +620,7 @@ func listPackages() int {
 	names := sortedNames(state.Packages)
 	if len(names) == 0 {
 		fmt.Println("インストール済みのパッケージはありません")
+		auditManagedApps()
 		return 0
 	}
 	for _, name := range names {
@@ -631,6 +632,7 @@ func listPackages() int {
 		fmt.Println()
 		printManagedPackagePathStatus(paths, state, name)
 	}
+	auditManagedApps()
 	return 0
 }
 
@@ -881,6 +883,7 @@ func removePackages(names []string) int {
 }
 
 func syncPackages() int {
+	auditManagedApps()
 	if err := requireNix(); err != nil {
 		printError("Nix が必要です。Nix を導入してから再実行してください。変更は行っていません", err)
 		return 1

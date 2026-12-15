@@ -40,6 +40,7 @@ var appToolRunner = func(name string, args ...string) (string, error) {
 var appQuarantine = quarantineApp
 var appOS = runtime.GOOS
 var appArch = runtime.GOARCH
+var appRunningCode = runningAppCode
 var appHTTPClient = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	return errors.New("DMGの転送先変更は許可されていません")
 }}
@@ -63,6 +64,7 @@ type appRecord struct {
 	DMGSize          int64    `json:"dmg_size"`
 	StorePath        string   `json:"store_path"`
 	InstalledPath    string   `json:"installed_path"`
+	BundleCDHash     string   `json:"bundle_cdhash,omitempty"`
 }
 type appState struct {
 	Version int                  `json:"version"`
@@ -134,6 +136,7 @@ func listApps() int {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	auditManagedApps()
 	if len(names) == 0 {
 		fmt.Println("利用可能なアプリ定義はありません。公式配布元と取得物を確認後、apps/catalog.json に追加してください。")
 		return 0
@@ -270,6 +273,7 @@ func syncApps(name string) int {
 		fmt.Println("復元対象のアプリはありません")
 		return 0
 	}
+	auditManagedApps()
 	failed := false
 	for _, n := range names {
 		record, ok := state.Apps[n]
@@ -280,6 +284,25 @@ func syncApps(name string) int {
 		}
 		if err := validateAppRecord(record, roots, dest); err != nil {
 			fmt.Fprintf(os.Stderr, "%s: 管理記録を検証できません: %v\n", n, err)
+			failed = true
+			continue
+		}
+		if _, err := os.Lstat(record.InstalledPath); err == nil {
+			fmt.Fprintf(os.Stderr, "%s: 管理アプリが既に存在するため、起動中・ディスク版の確認結果を保ち自動置換しません\n", n)
+			failed = true
+			continue
+		} else if !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(os.Stderr, "%s: 配置先を確認できません: %v\n", n, err)
+			failed = true
+			continue
+		}
+		running, runErr := appRunningCode(record.BundleID)
+		if runErr != nil || running.Found {
+			if runErr != nil {
+				fmt.Fprintf(os.Stderr, "%s: 起動状態を確認できないため復元を保留します: %v\n", n, runErr)
+			} else {
+				fmt.Fprintf(os.Stderr, "%s: 実行中プロセスがあるため復元を保留します (PID %d)\n", n, running.PID)
+			}
 			failed = true
 			continue
 		}
@@ -298,19 +321,20 @@ func syncApps(name string) int {
 				continue
 			}
 		}
-		if _, err := os.Lstat(record.InstalledPath); err == nil {
-			fmt.Fprintf(os.Stderr, "%s: 配置先に既存項目があるため上書きしません (%s)\n", n, record.InstalledPath)
-			failed = true
-			continue
-		} else if !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "%s: 配置先を確認できません: %v\n", n, err)
-			failed = true
-			continue
-		}
 		if err := materializeApp(record, roots, dest); err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", n, err)
 			failed = true
+		} else if hash, hashErr := verifiedInstalledCDHash(record); hashErr != nil {
+			fmt.Fprintf(os.Stderr, "%s: 配置しましたが実行版照合用CDHashを記録できません。状態は未検証です: %v\n", n, hashErr)
+			failed = true
 		} else {
+			record.BundleCDHash = hash
+			state.Apps[n] = record
+			if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
+				fmt.Fprintf(os.Stderr, "%s: CDHash記録を保存できません: %v\n", n, err)
+				failed = true
+				continue
+			}
 			fmt.Printf("%s: 記録済みDMGから復元しました\n", n)
 		}
 	}
@@ -377,7 +401,21 @@ func mutateApp(name string) int {
 					return 1
 				}
 			}
-			return syncOne(rec, roots, dest)
+			if code := syncOne(rec, roots, dest); code != 0 {
+				return code
+			}
+			hash, err := verifiedInstalledCDHash(rec)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "%s: 復元しましたがCDHashを記録できません。状態は未検証です: %v\n", name, err)
+				return 1
+			}
+			rec.BundleCDHash = hash
+			state.Apps[name] = rec
+			if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
+				printError("CDHash記録を保存できません", err)
+				return 1
+			}
+			return 0
 		}
 		return 1
 	}
@@ -402,6 +440,17 @@ func mutateApp(name string) int {
 	}
 	if err := materializeApp(rec, roots, dest); err != nil {
 		printError("アプリを配置できませんでした", err)
+		return 1
+	}
+	hash, err := verifiedInstalledCDHash(rec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: アプリは配置されましたがCDHashを記録できず、復元版は未検証です: %v\n", rec.Name, err)
+		return 1
+	}
+	rec.BundleCDHash = hash
+	state.Apps[rec.Name] = rec
+	if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
+		printError("CDHash記録を保存できませんでした", err)
 		return 1
 	}
 	fmt.Printf("%s %s を %s に配置しました\n", name, d.Version, rec.InstalledPath)
@@ -695,6 +744,15 @@ func verifyAppBundle(appPath string, rec appRecord) error {
 	} else {
 		return errors.New("署名定義にTeam IDもad-hoc指定もありません")
 	}
+	if rec.BundleCDHash != "" {
+		actual, err := bundleCDHash(appPath)
+		if err != nil {
+			return fmt.Errorf("CDHashを確認できません: %w", err)
+		}
+		if !strings.EqualFold(actual, rec.BundleCDHash) {
+			return errors.New("署名済みbundleのCDHashがNix記録と一致しません")
+		}
+	}
 	if rec.SparklePublicKey != "" {
 		requireSignedFeed, _ := info["SURequireSignedFeed"].(bool)
 		if str("SUPublicEDKey") != rec.SparklePublicKey || !requireSignedFeed {
@@ -702,6 +760,13 @@ func verifyAppBundle(appPath string, rec appRecord) error {
 		}
 	}
 	return nil
+}
+
+func verifiedInstalledCDHash(rec appRecord) (string, error) {
+	if err := verifyAppBundle(rec.InstalledPath, rec); err != nil {
+		return "", err
+	}
+	return bundleCDHash(rec.InstalledPath)
 }
 
 func parseCodeSignatureFields(output string) (map[string]string, error) {

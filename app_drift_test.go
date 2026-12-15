@@ -1,0 +1,208 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const oldTestCDHash = "1111111111111111111111111111111111111111"
+const diskTestCDHash = "2222222222222222222222222222222222222222"
+
+func TestInspectDiskAppDistinguishesVerifiedNixAndUpdatedDisk(t *testing.T) {
+	oldOS, oldArch, oldRunner := appOS, appArch, appToolRunner
+	defer func() { appOS, appArch, appToolRunner = oldOS, oldArch, oldRunner }()
+	appOS, appArch = "darwin", "arm64"
+	path := filepath.Join(t.TempDir(), "Demo.app")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	appToolRunner = func(name string, args ...string) (string, error) {
+		switch name {
+		case "plutil":
+			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"2.0","CFBundleVersion":"20","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`, nil
+		case "lipo":
+			return "arm64", nil
+		case "codesign":
+			if len(args) > 0 && args[0] == "-dv" {
+				return "Identifier=org.example.demo\nTeamIdentifier=not set\nSignature=adhoc\nCDHash=" + diskTestCDHash + "\n", nil
+			}
+			return "", nil
+		default:
+			t.Fatalf("unexpected tool %s", name)
+			return "", nil
+		}
+	}
+	rec := appRecord{Name: "demo", BundleName: "Demo.app", BundleID: "org.example.demo", Version: "1.0", BundleVersion: "1.0", BundleBuild: "10", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, BundleCDHash: oldTestCDHash}
+	identity, status := inspectDiskApp(path, rec)
+	if identity.Version != "2.0" || identity.Build != "20" {
+		t.Fatalf("disk identity = %+v", identity)
+	}
+	if !strings.Contains(status, "未検証の差分あり") || !strings.Contains(status, "Nix復元=1.0") {
+		t.Fatalf("status = %q", status)
+	}
+}
+
+func TestInspectDiskAppKeepsLegacyRecordUnverified(t *testing.T) {
+	oldOS, oldArch, oldRunner := appOS, appArch, appToolRunner
+	defer func() { appOS, appArch, appToolRunner = oldOS, oldArch, oldRunner }()
+	appOS, appArch = "darwin", "arm64"
+	path := filepath.Join(t.TempDir(), "Demo.app")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	appToolRunner = func(name string, args ...string) (string, error) {
+		switch name {
+		case "plutil":
+			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"1.0","CFBundleVersion":"10","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`, nil
+		case "lipo":
+			return "arm64", nil
+		case "codesign":
+			if args[0] == "-dv" {
+				return "Identifier=org.example.demo\nTeamIdentifier=not set\nSignature=adhoc\nCDHash=" + diskTestCDHash + "\n", nil
+			}
+			return "", nil
+		default:
+			t.Fatalf("unexpected tool %s", name)
+			return "", nil
+		}
+	}
+	rec := appRecord{BundleID: "org.example.demo", Version: "1.0", BundleVersion: "1.0", BundleBuild: "10", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}}
+	_, status := inspectDiskApp(path, rec)
+	if !strings.Contains(status, "未検証") || !strings.Contains(status, "CDHashなし") {
+		t.Fatalf("status = %q", status)
+	}
+}
+
+func TestAuditManagedAppsReportsRunningAndDiskVersionsWithoutChangingRecord(t *testing.T) {
+	oldOS, oldArch, oldHome, oldRunner, oldRunning := appOS, appArch, os.Getenv("HOME"), appToolRunner, appRunningCode
+	defer func() {
+		appOS, appArch, appToolRunner, appRunningCode = oldOS, oldArch, oldRunner, oldRunning
+		_ = os.Setenv("HOME", oldHome)
+	}()
+	home := t.TempDir()
+	_ = os.Setenv("HOME", home)
+	appOS, appArch = "darwin", "arm64"
+	dir := filepath.Join(home, ".local", "share", "nixmug", "apps")
+	dest := filepath.Join(home, "Applications", "NixMug")
+	path := filepath.Join(dest, "Demo.app")
+	if err := os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	rec := appRecord{Name: "demo", BundleName: "Demo.app", SourceURL: "https://example.invalid/demo.dmg", Version: "1.0", BundleVersion: "1.0", BundleBuild: "10", BundleID: "org.example.demo", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("a", 64), DMGSize: 1, StorePath: "/nix/store/fake", InstalledPath: path, BundleCDHash: oldTestCDHash}
+	statePath := filepath.Join(dir, "apps.json")
+	if err := os.MkdirAll(filepath.Dir(statePath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAppState(statePath, appState{Version: 1, Apps: map[string]appRecord{"demo": rec}}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appToolRunner = func(name string, args ...string) (string, error) {
+		switch name {
+		case "plutil":
+			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"2.0","CFBundleVersion":"20","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`, nil
+		case "lipo":
+			return "arm64", nil
+		case "codesign":
+			if args[0] == "-dv" {
+				return "Identifier=org.example.demo\nTeamIdentifier=not set\nSignature=adhoc\nCDHash=" + diskTestCDHash + "\n", nil
+			}
+			return "", nil
+		default:
+			t.Fatalf("unexpected tool %s", name)
+			return "", nil
+		}
+	}
+	appRunningCode = func(id string) (runningCode, error) {
+		return runningCode{Found: true, PID: 42, BundlePath: path, ExecutablePath: filepath.Join(path, "Contents", "MacOS", "demo"), Identifier: id, CDHash: oldTestCDHash}, nil
+	}
+	oldOut := os.Stdout
+	rd, wr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = wr
+	auditManagedApps()
+	_ = wr.Close()
+	os.Stdout = oldOut
+	var out bytes.Buffer
+	_, _ = io.Copy(&out, rd)
+	_ = rd.Close()
+	if !strings.Contains(out.String(), "起動中=Nix記録と一致") || !strings.Contains(out.String(), "ディスク=未検証の差分あり") || !strings.Contains(out.String(), "Nix復元=1.0 build 10") {
+		t.Fatalf("audit output: %s", out.String())
+	}
+	after, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("read-only audit changed app record")
+	}
+}
+
+func TestSyncAppsLeavesExistingDriftedAppAndRecordUntouched(t *testing.T) {
+	oldOS, oldArch, oldHome, oldRunner, oldRunning := appOS, appArch, os.Getenv("HOME"), appToolRunner, appRunningCode
+	defer func() {
+		appOS, appArch, appToolRunner, appRunningCode = oldOS, oldArch, oldRunner, oldRunning
+		_ = os.Setenv("HOME", oldHome)
+	}()
+	home := t.TempDir()
+	_ = os.Setenv("HOME", home)
+	appOS, appArch = "darwin", "arm64"
+	dir := filepath.Join(home, ".local", "share", "nixmug", "apps")
+	dest := filepath.Join(home, "Applications", "NixMug")
+	path := filepath.Join(dest, "Demo.app")
+	if err := os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	rec := appRecord{Name: "demo", BundleName: "Demo.app", SourceURL: "https://example.invalid/demo.dmg", Version: "1.0", BundleVersion: "1.0", BundleBuild: "10", BundleID: "org.example.demo", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("a", 64), DMGSize: 1, StorePath: "/nix/store/fake", InstalledPath: path, BundleCDHash: oldTestCDHash}
+	statePath := filepath.Join(dir, "apps.json")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	state := appState{Version: 1, Apps: map[string]appRecord{"demo": rec}}
+	if err := writeAppState(statePath, state); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appToolRunner = func(name string, args ...string) (string, error) {
+		switch name {
+		case "plutil":
+			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"2.0","CFBundleVersion":"20","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`, nil
+		case "lipo":
+			return "arm64", nil
+		case "codesign":
+			if args[0] == "-dv" {
+				return "Identifier=org.example.demo\nTeamIdentifier=not set\nSignature=adhoc\nCDHash=" + diskTestCDHash + "\n", nil
+			}
+			return "", nil
+		default:
+			t.Fatalf("sync unexpectedly invoked %s", name)
+			return "", nil
+		}
+	}
+	appRunningCode = func(string) (runningCode, error) { return runningCode{}, nil }
+	if code := syncApps(""); code == 0 {
+		t.Fatal("expected sync to preserve and report existing app")
+	}
+	after, err := os.ReadFile(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("sync changed the Nix record for the existing app")
+	}
+	if _, err := os.Stat(filepath.Join(path, "Contents")); !os.IsNotExist(err) {
+		t.Fatalf("test bundle contents were modified: %v", err)
+	}
+}
