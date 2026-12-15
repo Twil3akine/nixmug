@@ -59,6 +59,8 @@ mug remove ripgrep fd
 
 `mug list` は記録した nixpkgs revision と、PATH上で選ばれる候補の実バージョンを分けて表示します。`mug upgrade` は更新後と最新版だった場合の両方でPATHを再確認します。管理記録と選択候補が異なる場合は `mug doctor COMMAND` とPATHの確認方法を案内します。
 
+管理名ごとに、現在版と異なる版へ更新が成功した場合だけ、直前の異なる版を1つ保持します。GC root はロックファイルとは別に保持し、次の異なる版への更新成功時に古い履歴rootを整理します。`sync`、失敗した更新、同じ版の再構築では履歴を変更しません。`remove` は現在版と履歴版のrootを整理します。状態を保存した後のroot整理に失敗した場合は状態更新を維持し、残ったパスを案内します。Nix store全体のGCは自動実行せず、rootがなくなった出力はNix側のGC対象になります。
+
 `name@22` は指定したメジャー系列で導入し、`upgrade` では系列内の版を使います。`name@22.1.0` は完全一致で固定され、更新対象から除外します。現行 nixpkgs で版を確認できる属性に加え、固定版は確認済みの公開カタログから選びます。カタログ未収録の過去版や、版を確認できない属性は導入せず、既存の状態を保ちます。固定版カタログには [nodejs 22.1.0](https://github.com/NixOS/nixpkgs/blob/8a9a1e6369d83265d9a21dc62ced894b3e08edb4/pkgs/development/web/nodejs/v22.nix)、[nodejs 22.24.0](https://github.com/NixOS/nixpkgs/blob/72a34294124e3cd4456561593ca31c92dfe2faa2/pkgs/development/web/nodejs/v22.nix)、[ripgrep 14.1.1](https://github.com/NixOS/nixpkgs/blob/50ab793786d9de88ee30ec4e4c24fb4236fc2674/pkgs/by-name/ri/ripgrep/package.nix)、[hello 2.12.1](https://github.com/NixOS/nixpkgs/blob/50ab793786d9de88ee30ec4e4c24fb4236fc2674/pkgs/by-name/he/hello/package.nix) を収録しています。
 
 GitHub APIの利用上限でNixが最新版を取得できなかった場合に限り、Gitがあれば同じ公開リポジトリの `nixpkgs-unstable` ブランチを `git ls-remote` で1回確認します。別チャンネルへは切り替えず、Gitがない場合や確認に失敗した場合はエラーを表示し、パッケージのビルドはNixが行います。

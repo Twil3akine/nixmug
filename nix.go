@@ -254,7 +254,10 @@ func buildResolvedPackage(paths userPaths, name string, resolved resolvedPackage
 	if !validRevision(resolved.Revision) || !validNixAttribute(resolved.Attribute) || err != nil || condition.Kind == versionConditionNone || !condition.matches(resolved.Version) {
 		return packageRecord{}, errors.New("解決済みパッケージ情報が不正です")
 	}
-	rootName := name + "-" + resolved.Revision + "-" + resolved.Attribute
+	rootName, err := uniqueRootName(paths, name, resolved.Revision)
+	if err != nil {
+		return packageRecord{}, err
+	}
 	record, err := buildPackageAtAttribute(paths, name, resolved.Attribute, resolved.Revision, rootName, "")
 	if err != nil {
 		return packageRecord{}, err

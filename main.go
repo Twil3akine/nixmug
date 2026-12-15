@@ -332,7 +332,12 @@ func upgrade(names []string) int {
 		}
 		var newRecord packageRecord
 		if condition.Kind == versionConditionNone {
-			newRecord, err = buildPackage(paths, name, latest)
+			rootName, rootErr := uniqueRootName(paths, name, latest)
+			if rootErr != nil {
+				err = rootErr
+			} else {
+				newRecord, err = buildPackageAt(paths, name, latest, rootName, "")
+			}
 		} else {
 			var resolved resolvedPackageVersion
 			resolved, err = resolvePackageVersion(context.Background(), "nix", latest, condition)
@@ -372,6 +377,11 @@ func upgrade(names []string) int {
 			newRecord.ResolvedVersion = old.ResolvedVersion
 			newRecord.MainProgram = old.MainProgram
 		}
+		sameVersion := samePackageVersion(old, newRecord)
+		newRecord.Previous = old.Previous
+		if !sameVersion {
+			newRecord.Previous = versionRecordFrom(old)
+		}
 		commands := newRecord.Commands
 		var conflictErr error
 		if old.Migration != nil {
@@ -407,9 +417,17 @@ func upgrade(names []string) int {
 		}
 		state = updated
 		fmt.Printf("%s を更新しました (%s)\n", name, shortRevision(latest))
-		if err := forgetRoot(paths, old.Root, old.Output); err != nil {
-			reportRootCleanupFailure(paths, name, old, err)
-			failed = true
+		if sameVersion {
+			if err := forgetRoot(paths, old.Root, old.Output); err != nil {
+				reportRootCleanupFailure(paths, name, old, err)
+				failed = true
+			}
+		} else if old.Previous != nil {
+			obsolete := packageRecordFromVersion(old, *old.Previous)
+			if err := forgetRoot(paths, obsolete.Root, obsolete.Output); err != nil {
+				reportRootCleanupFailure(paths, name, obsolete, err)
+				failed = true
+			}
 		}
 	}
 	reportRetry("upgrade", retryNames)
@@ -417,6 +435,27 @@ func upgrade(names []string) int {
 		printManagedPackagePathStatus(paths, state, name)
 	}
 	return exitCode(failed)
+}
+
+func versionRecordFrom(record packageRecord) *packageVersionRecord {
+	return &packageVersionRecord{Revision: record.Revision, Root: record.Root, Output: record.Output,
+		Commands: append([]string(nil), record.Commands...), Attribute: record.Attribute,
+		VersionSpec: record.VersionSpec, ResolvedVersion: record.ResolvedVersion, MainProgram: record.MainProgram}
+}
+
+func packageRecordFromVersion(current packageRecord, version packageVersionRecord) packageRecord {
+	current.Revision, current.Root, current.Output = version.Revision, version.Root, version.Output
+	current.Commands = append([]string(nil), version.Commands...)
+	current.Attribute, current.VersionSpec = version.Attribute, version.VersionSpec
+	current.ResolvedVersion, current.MainProgram = version.ResolvedVersion, version.MainProgram
+	return current
+}
+
+func samePackageVersion(a, b packageRecord) bool {
+	if a.ResolvedVersion != "" && b.ResolvedVersion != "" {
+		return a.ResolvedVersion == b.ResolvedVersion && a.Attribute == b.Attribute
+	}
+	return a.Output == b.Output
 }
 
 func listPackages() int {
@@ -671,12 +710,23 @@ func removePackages(names []string) int {
 			continue
 		}
 		state = updated
+		cleanupFailed := false
 		if err := forgetRoot(paths, old.Root, old.Output); err != nil {
 			reportRootCleanupFailure(paths, name, old, err)
 			failed = true
-			continue
+			cleanupFailed = true
 		}
-		fmt.Printf("%s を削除しました\n", name)
+		if old.Previous != nil {
+			previous := packageRecordFromVersion(old, *old.Previous)
+			if err := forgetRoot(paths, previous.Root, previous.Output); err != nil {
+				reportRootCleanupFailure(paths, name, previous, err)
+				failed = true
+				cleanupFailed = true
+			}
+		}
+		if !cleanupFailed {
+			fmt.Printf("%s を削除しました\n", name)
+		}
 	}
 	reportRetry("remove", retryNames)
 	return exitCode(failed)
@@ -723,6 +773,7 @@ func syncPackages() int {
 		newRecord.VersionSpec = record.VersionSpec
 		newRecord.ResolvedVersion = record.ResolvedVersion
 		newRecord.MainProgram = record.MainProgram
+		newRecord.Previous = record.Previous
 		newRecord.PackageName = record.PackageName
 		newRecord.Alias = record.Alias
 		if record.Alias != "" {

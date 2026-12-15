@@ -29,17 +29,31 @@ var (
 )
 
 type packageRecord struct {
-	Revision        string              `json:"revision"`
-	Root            string              `json:"root"`
-	Output          string              `json:"output"`
-	Commands        []string            `json:"commands"`
-	Attribute       string              `json:"attribute,omitempty"`
-	VersionSpec     string              `json:"version_spec,omitempty"`
-	ResolvedVersion string              `json:"resolved_version,omitempty"`
-	MainProgram     string              `json:"main_program,omitempty"`
-	PackageName     string              `json:"package_name,omitempty"`
-	Alias           string              `json:"alias,omitempty"`
-	Migration       *npmMigrationBackup `json:"migration,omitempty"`
+	Revision        string                `json:"revision"`
+	Root            string                `json:"root"`
+	Output          string                `json:"output"`
+	Commands        []string              `json:"commands"`
+	Attribute       string                `json:"attribute,omitempty"`
+	VersionSpec     string                `json:"version_spec,omitempty"`
+	ResolvedVersion string                `json:"resolved_version,omitempty"`
+	MainProgram     string                `json:"main_program,omitempty"`
+	PackageName     string                `json:"package_name,omitempty"`
+	Alias           string                `json:"alias,omitempty"`
+	Migration       *npmMigrationBackup   `json:"migration,omitempty"`
+	Previous        *packageVersionRecord `json:"previous,omitempty"`
+}
+
+// packageVersionRecord retains one successful version without copying package
+// identity or migration data, which belong to the managed name itself.
+type packageVersionRecord struct {
+	Revision        string   `json:"revision"`
+	Root            string   `json:"root"`
+	Output          string   `json:"output"`
+	Commands        []string `json:"commands"`
+	Attribute       string   `json:"attribute,omitempty"`
+	VersionSpec     string   `json:"version_spec,omitempty"`
+	ResolvedVersion string   `json:"resolved_version,omitempty"`
+	MainProgram     string   `json:"main_program,omitempty"`
 }
 
 type npmMigrationBackup struct {
@@ -314,6 +328,7 @@ func validateState(state lockState) error {
 		return errors.New("ユーザー状態の形式が不正です")
 	}
 	owned := map[string]string{}
+	roots := map[string]string{}
 	for name, record := range state.Packages {
 		if !validName(name) {
 			return fmt.Errorf("パッケージ名が不正です: %q", name)
@@ -326,6 +341,45 @@ func validateState(state lockState) error {
 		}
 		if record.Output == "" || !filepath.IsAbs(record.Output) {
 			return fmt.Errorf("Nix 出力先が不正です: %q", record.Output)
+		}
+		if owner, exists := roots[record.Root]; exists {
+			return fmt.Errorf("GC root %q は %s と %s で重複しています", record.Root, owner, name)
+		}
+		roots[record.Root] = name
+		if record.Previous != nil {
+			previous := record.Previous
+			if !validRevision(previous.Revision) || previous.Root == "" || filepath.Base(previous.Root) != previous.Root || previous.Root == "." || previous.Root == ".." || !strings.HasPrefix(previous.Root, name+"-"+previous.Revision) || previous.Output == "" || !filepath.IsAbs(previous.Output) {
+				return fmt.Errorf("以前の版の記録が不正です: %q", name)
+			}
+			if owner, exists := roots[previous.Root]; exists {
+				return fmt.Errorf("GC root %q は %s と %s の間で重複しています", previous.Root, owner, name)
+			}
+			roots[previous.Root] = name
+			if previous.Attribute != "" && !validNixAttribute(previous.Attribute) || previous.MainProgram != "" && !validCommand(previous.MainProgram) {
+				return fmt.Errorf("以前の版のNix属性または主コマンドが不正です: %q", name)
+			}
+			if previous.VersionSpec != "" {
+				requestedPackage := record.PackageName
+				if requestedPackage == "" {
+					requestedPackage = name
+				}
+				condition, err := parsePackageVersionCondition(requestedPackage + previous.VersionSpec)
+				if err != nil || condition.Kind == versionConditionNone || previous.Attribute == "" || !condition.matches(previous.ResolvedVersion) {
+					return fmt.Errorf("以前の版のバージョン指定が不正です: %q", name)
+				}
+			} else if previous.ResolvedVersion != "" {
+				return fmt.Errorf("以前の版の解決済みバージョンに指定条件がありません: %q", name)
+			}
+			if len(previous.Commands) == 0 {
+				return fmt.Errorf("以前の版のコマンド一覧が空です: %q", name)
+			}
+			seen := map[string]bool{}
+			for _, command := range previous.Commands {
+				if !validCommand(command) || command == "mug" || command == "nixmug" || seen[command] {
+					return fmt.Errorf("以前の版のコマンド一覧が不正です: %q", name)
+				}
+				seen[command] = true
+			}
 		}
 		if record.Attribute != "" && !validNixAttribute(record.Attribute) {
 			return fmt.Errorf("nixpkgs 属性名が不正です: %q", record.Attribute)
@@ -396,6 +450,11 @@ func cloneState(state lockState) lockState {
 	copy := lockState{Version: state.Version, Packages: make(map[string]packageRecord, len(state.Packages)+1)}
 	for name, record := range state.Packages {
 		record.Commands = append([]string(nil), record.Commands...)
+		if record.Previous != nil {
+			previous := *record.Previous
+			previous.Commands = append([]string(nil), previous.Commands...)
+			record.Previous = &previous
+		}
 		if record.Migration != nil {
 			migration := *record.Migration
 			record.Migration = &migration

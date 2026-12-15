@@ -215,6 +215,22 @@ func TestMugUpgradeFailurePreservesCommandAndSyncRepairsLink(t *testing.T) {
 	if got := h.lock(t)["ripgrep"]; got != revTwo {
 		t.Fatalf("upgraded lock revision = %q, want %q", got, revTwo)
 	}
+	var history struct {
+		Packages map[string]struct {
+			Previous *struct {
+				Revision string `json:"revision"`
+				Root     string `json:"root"`
+			} `json:"previous"`
+		} `json:"packages"`
+	}
+	lockData, err := os.ReadFile(h.stateFile)
+	if err != nil || json.Unmarshal(lockData, &history) != nil || history.Packages["ripgrep"].Previous == nil || history.Packages["ripgrep"].Previous.Revision != revOne {
+		t.Fatalf("upgrade did not retain previous revision: %s, %v", lockData, err)
+	}
+	previousRoot := history.Packages["ripgrep"].Previous.Root
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(h.stateFile), previousRoot)); err != nil {
+		t.Fatalf("previous GC root was not retained: %v", err)
+	}
 	if got, err := h.runRG(t, firstDir, h.publicBin+string(os.PathListSeparator)+h.fakeBin); err != nil || got != "ripgrep 14.1.1" {
 		t.Fatalf("upgraded rg = %q, %v", got, err)
 	}
@@ -227,6 +243,17 @@ func TestMugUpgradeFailurePreservesCommandAndSyncRepairsLink(t *testing.T) {
 	}
 	if got := h.lock(t)["ripgrep"]; got != revTwo {
 		t.Fatalf("failed upgrade changed lock to %q, want retained %q", got, revTwo)
+	}
+	lockData, err = os.ReadFile(h.stateFile)
+	var afterFailure struct {
+		Packages map[string]struct {
+			Previous *struct {
+				Revision string `json:"revision"`
+			} `json:"previous"`
+		} `json:"packages"`
+	}
+	if err != nil || json.Unmarshal(lockData, &afterFailure) != nil || afterFailure.Packages["ripgrep"].Previous == nil || afterFailure.Packages["ripgrep"].Previous.Revision != revOne {
+		t.Fatalf("failed upgrade changed history: %s, %v", lockData, err)
 	}
 	if got, err := h.runRG(t, secondDir, h.publicBin+string(os.PathListSeparator)+h.fakeBin); err != nil || got != "ripgrep 14.1.1" {
 		t.Fatalf("failed upgrade replaced working rg = %q, %v", got, err)
@@ -250,6 +277,17 @@ func TestMugUpgradeFailurePreservesCommandAndSyncRepairsLink(t *testing.T) {
 	}
 	if got, err := h.runRG(t, firstDir, h.publicBin+string(os.PathListSeparator)+h.fakeBin); err != nil || got != "ripgrep 14.1.1" {
 		t.Fatalf("sync-restored rg = %q, %v", got, err)
+	}
+	lockData, err = os.ReadFile(h.stateFile)
+	var afterSync struct {
+		Packages map[string]struct {
+			Previous *struct {
+				Revision string `json:"revision"`
+			} `json:"previous"`
+		} `json:"packages"`
+	}
+	if err != nil || json.Unmarshal(lockData, &afterSync) != nil || afterSync.Packages["ripgrep"].Previous == nil || afterSync.Packages["ripgrep"].Previous.Revision != revOne {
+		t.Fatalf("sync changed history: %s, %v", lockData, err)
 	}
 	assertFakeNixOnly(t, h)
 }
