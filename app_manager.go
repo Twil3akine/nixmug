@@ -41,9 +41,11 @@ var appQuarantine = quarantineApp
 var appOS = runtime.GOOS
 var appArch = runtime.GOARCH
 var appRunningCode = runningAppCode
-var appHTTPClient = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-	return errors.New("DMGの転送先変更は許可されていません")
-}}
+
+const kagaminaHostDMGURL = "https://github.com/Twil3akine/Kagamina/releases/download/v1.2.0/KagaminaHost-v1.2.0-arm64.dmg"
+const githubReleaseAssetsHost = "release-assets.githubusercontent.com"
+
+var appHTTPClient = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: checkAppDMGRedirect}
 
 type appRecord struct {
 	Name             string   `json:"name"`
@@ -523,6 +525,20 @@ func fetchAndPinApp(dir, roots string, d appDistribution) (appRecord, error) {
 	rootCommitted = true
 	return appRecord{Name: d.Name, BundleName: d.BundleName, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: storePath}, nil
 }
+func checkAppDMGRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) != 1 || via[0].URL == nil || via[0].URL.String() != kagaminaHostDMGURL {
+		return errors.New("このDMGのリダイレクトは許可されていません")
+	}
+	target := req.URL
+	if target == nil || target.Scheme != "https" || target.Hostname() != githubReleaseAssetsHost || target.User != nil || target.Fragment != "" || target.Opaque != "" || (target.Port() != "" && target.Port() != "443") {
+		return errors.New("GitHub release-assets以外へのリダイレクトは許可されていません")
+	}
+	if target.Host != githubReleaseAssetsHost && target.Host != githubReleaseAssetsHost+":443" {
+		return errors.New("GitHub release-assets以外へのリダイレクトは許可されていません")
+	}
+	return nil
+}
+
 func downloadAppDMG(path string, d appDistribution) error {
 	req, err := http.NewRequest(http.MethodGet, d.DMGURL, nil)
 	if err != nil {
@@ -530,7 +546,8 @@ func downloadAppDMG(path string, d appDistribution) error {
 	}
 	resp, err := appHTTPClient.Do(req)
 	if err != nil {
-		return err
+		// net/http errors include the final URL, which may contain a signed CDN token.
+		return errors.New("公式DMG配布元への要求に失敗しました")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
