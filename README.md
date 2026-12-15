@@ -65,6 +65,8 @@ mug remove ripgrep fd
 
 `mug app list` はアプリ別DMG定義を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。Sparkle配布物はさらにDMG署名を照合し、アプリ内公開鍵との一致を確認します。DMGはNixの固定SHA-256入力としてstoreに保持し、間接GC rootとユーザー別記録を残します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。既存アプリは上書きしません。標準アプリやHomebrew、Home Managerの対象は変更しません。通常のGatekeeper確認に必要なquarantine情報を設定・読み戻せない場合、アプリは公開配置しません。例: `mug app list` で `nani`、`paco`、`kagamina-host` を確認し、`mug app install NAME` で管理します。配布情報の出典と検証範囲は[アプリ配布調査](docs/apps.md)を参照してください。
 
+Kagamina ClientはmacOS向けsource targetを確認しましたが、公式の独立配布物は確認できていません。調査根拠と未確認事項は[アプリ配布調査](docs/apps.md#kagamina-client)に記載しています。
+
 バージョン指定に `--as COMMAND` を付けると、Nix の主コマンドだけを別名で公開します。たとえば `mug install nodejs@22 --as node22` は `node22` を追加し、通常の `node`、`npm`、`npx` やPATH上の候補を変更しません。別名の管理単位はパッケージ名と独立し、別名の競合、予約名、不明または実行できない主コマンド、公開先やPATH上の既存コマンドとの衝突があれば、既存の項目と実行先を残して失敗します。
 
 別名は `list`、`doctor`、`run`、`upgrade`、`sync`、`remove` で管理名として指定できます。`upgrade node22` と `upgrade --all` は指定系列内の版へ更新します。完全一致の固定版は個別・一括のどちらでも更新をスキップし、`sync` は各別名の記録版を再構築します。`remove node22` はその別名だけを削除し、他の別名や通常コマンドの実行先は変えません。

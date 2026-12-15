@@ -33,3 +33,9 @@ DMGは一度だけ `/tmp` に取得し、サイズ・SHA-256・Sparkle Ed25519�
 - 署名: ad hoc署名（Team IDなし）。ReleaseはDeveloper IDでnotarizeしていないと説明しています。公開SHA-256は取得物の同一性を照合しますが、開発元の署名や配布者の身元を証明しません。
 
 Release本文・asset情報はGitHub APIで再確認しました。bundleと署名の値は前回の担当が取得済み実物で検証した結果に基づきます。今回、DMGは再取得していません。アプリ内更新の有無・方式、所有元の扱い、NixMugへの取り込み時期は未決です。カタログ登録はこれらの運用方針を決定しません。
+
+## Kagamina Client
+
+- 公式リポジトリの[project.yml](https://github.com/Twil3akine/Kagamina/blob/main/project.yml)にはmacOS `KagaminaClient` targetがあり、`MacClient` sourceを使います。[MacClient/Info.plist](https://github.com/Twil3akine/Kagamina/blob/main/MacClient/Info.plist)と[Config.xcconfig](https://github.com/Twil3akine/Kagamina/blob/main/Config.xcconfig)から、bundle ID設定値 `org.kagamina.client`、version/build `1.3.0`/`4`、最低OS 14.0を確認できます。これはソース内に別アプリのtargetがある根拠です。
+- [公開Release一覧](https://api.github.com/repos/Twil3akine/Kagamina/releases)で確認できるv1.0.0〜v1.2.0の添付物はHost用DMGだけです。[公式README](https://github.com/Twil3akine/Kagamina/blob/main/README.md)の利用手順もmacOS HostのビルドとiOS ClientのXcode実行を案内し、MacClientの独立配布方法は記載していません。
+- そのため、ClientのmacOS targetの存在は確認できますが、利用者向けの公式独立配布物や取得手段、取得物のハッシュ・署名・bundle内容は未確認です。独立した`.app`として配布・取得できる根拠が確認できるまで、NixMugのアプリ定義には追加しません。NixMugによる再配布も前提にしません。
