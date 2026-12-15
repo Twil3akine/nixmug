@@ -1,0 +1,336 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+)
+
+// candidateMetadata describes only facts that can be tied to the executable
+// selected from PATH. Empty package/version fields mean that fact is unknown.
+type candidateMetadata struct {
+	Owner    string
+	Package  string
+	Version  string
+	Evidence string
+}
+
+const (
+	ownerUnknown     = "不明"
+	ownerNixMug      = "NixMug"
+	ownerNixProfile  = "Nix profile"
+	ownerHomeManager = "Home Manager"
+	ownerHomebrew    = "Homebrew"
+	ownerNPM         = "npm"
+	maxPackageJSON   = 1 << 20
+)
+
+var (
+	npmUnscopedName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+	npmScopedName   = regexp.MustCompile(`^@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
+	semverPattern   = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
+)
+
+// inspectPathCandidate makes a read-only, evidence-based attribution. It never
+// executes the candidate or any package manager.
+func inspectPathCandidate(paths userPaths, state lockState, candidate pathCandidate) candidateMetadata {
+	unknown := candidateMetadata{Owner: ownerUnknown, Evidence: "管理元を特定できません"}
+	if candidate.state != pathCandidateExecutable || candidate.path == "" || candidate.resolvedPath == "" {
+		return unknown
+	}
+	command := filepath.Base(candidate.path)
+	if metadata, ok := nixMugMetadata(paths, state, command, candidate); ok {
+		return metadata
+	}
+	if metadata, ok := homebrewMetadata(candidate.resolvedPath); ok {
+		return metadata
+	}
+	if metadata, ok := npmMetadata(command, candidate); ok {
+		return metadata
+	}
+	if metadata, ok := nixProfileMetadata(paths, candidate); ok {
+		return metadata
+	}
+	return unknown
+}
+
+func nixMugMetadata(paths userPaths, state lockState, command string, candidate pathCandidate) (candidateMetadata, bool) {
+	if paths.BinDir == "" || filepath.Clean(candidate.path) != filepath.Join(paths.BinDir, command) {
+		return candidateMetadata{}, false
+	}
+	var found candidateMetadata
+	matched := false
+	for name, record := range state.Packages {
+		if !contains(record.Commands, command) || record.Root == "" || filepath.Base(record.Root) != record.Root {
+			continue
+		}
+		root := packageRootForRecord(paths, record)
+		link, err := os.Readlink(root)
+		if err != nil || link != record.Output {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(commandTarget(paths, name, record, command))
+		if err != nil || filepath.Clean(resolved) != filepath.Clean(candidate.resolvedPath) {
+			continue
+		}
+		if matched {
+			return candidateMetadata{}, false
+		}
+		metadata := candidateMetadata{Owner: ownerNixMug, Package: name, Evidence: "NixMug の lock と公開リンクが同じ実体を指しています"}
+		metadata.Version = nixOutputVersion(name, resolved)
+		found, matched = metadata, true
+	}
+	return found, matched
+}
+
+func nixOutputVersion(name, executable string) string {
+	// The output directory name is useful only when its package prefix and
+	// complete semantic version are both unambiguous.
+	for dir := filepath.Dir(executable); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) != "bin" {
+			continue
+		}
+		outputName := filepath.Base(filepath.Dir(dir))
+		prefix := "-" + name + "-"
+		if index := strings.LastIndex(outputName, prefix); index >= 0 {
+			version := outputName[index+len(prefix):]
+			if semverPattern.MatchString(version) {
+				return version
+			}
+		}
+	}
+	return ""
+}
+
+func homebrewMetadata(executable string) (candidateMetadata, bool) {
+	parts := splitPath(executable)
+	for i := 0; i+4 < len(parts); i++ {
+		if parts[i] != "Cellar" || parts[i+1] == "" || parts[i+3] != "bin" {
+			continue
+		}
+		return candidateMetadata{
+			Owner: ownerHomebrew, Package: parts[i+1], Version: knownVersion(parts[i+2]),
+			Evidence: "Homebrew Cellar の formula/version/bin 内の実行ファイルです",
+		}, true
+	}
+	return candidateMetadata{}, false
+}
+
+func splitPath(path string) []string {
+	clean := filepath.Clean(path)
+	parts := strings.Split(clean, string(filepath.Separator))
+	if len(parts) > 0 && parts[0] == "" {
+		return parts[1:]
+	}
+	return parts
+}
+
+func npmMetadata(command string, candidate pathCandidate) (candidateMetadata, bool) {
+	if command == "" || filepath.Base(command) != command {
+		return candidateMetadata{}, false
+	}
+	binDir := filepath.Dir(candidate.path)
+	if filepath.Base(binDir) != "bin" || !filepath.IsAbs(binDir) {
+		return candidateMetadata{}, false
+	}
+	prefix := filepath.Dir(binDir)
+	resolved, err := filepath.Abs(candidate.resolvedPath)
+	if err != nil {
+		return candidateMetadata{}, false
+	}
+	for _, modules := range []string{filepath.Join(prefix, "lib", "node_modules"), filepath.Join(prefix, "node_modules")} {
+		resolvedModules, err := filepath.EvalSymlinks(modules)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(resolvedModules, resolved)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+			continue
+		}
+		parts := strings.Split(rel, string(filepath.Separator))
+		packageParts := 1
+		if strings.HasPrefix(parts[0], "@") {
+			packageParts = 2
+		}
+		if len(parts) <= packageParts || (packageParts == 2 && len(parts[0]) == 1) {
+			continue
+		}
+		packageName := strings.Join(parts[:packageParts], "/")
+		if !validNPMName(packageName) {
+			continue
+		}
+		packageRoot := filepath.Join(resolvedModules, filepath.Join(parts[:packageParts]...))
+		if filepath.Clean(filepath.Join(packageRoot, filepath.Join(parts[packageParts:]...))) != filepath.Clean(resolved) {
+			continue
+		}
+		metadata, ok := inspectNPMManifest(packageRoot, packageName, command, resolved)
+		if ok {
+			return metadata, true
+		}
+	}
+	return candidateMetadata{}, false
+}
+
+func inspectNPMManifest(root, expectedName, command, executable string) (candidateMetadata, bool) {
+	info, err := os.Lstat(root)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return candidateMetadata{}, false
+	}
+	manifest := filepath.Join(root, "package.json")
+	info, err = os.Lstat(manifest)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > maxPackageJSON {
+		return candidateMetadata{}, false
+	}
+	file, err := os.OpenFile(manifest, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return candidateMetadata{}, false
+	}
+	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil || !openedInfo.Mode().IsRegular() {
+		return candidateMetadata{}, false
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxPackageJSON+1))
+	if err != nil || len(data) > maxPackageJSON {
+		return candidateMetadata{}, false
+	}
+	var pkg struct {
+		Name    string          `json:"name"`
+		Version string          `json:"version"`
+		Bin     json.RawMessage `json:"bin"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	if decoder.Decode(&pkg) != nil || pkg.Name != expectedName || !validNPMName(pkg.Name) {
+		return candidateMetadata{}, false
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return candidateMetadata{}, false
+	}
+	var target string
+	if err := json.Unmarshal(pkg.Bin, &target); err == nil {
+		leaf := pkg.Name[strings.LastIndex(pkg.Name, "/")+1:]
+		if command != leaf {
+			return candidateMetadata{}, false
+		}
+	} else {
+		var bins map[string]string
+		if json.Unmarshal(pkg.Bin, &bins) != nil || len(bins) == 0 {
+			return candidateMetadata{}, false
+		}
+		var exists bool
+		target, exists = bins[command]
+		if !exists {
+			return candidateMetadata{}, false
+		}
+	}
+	if target == "" || filepath.IsAbs(target) || filepath.Clean(target) == "." || filepath.IsLocal(target) == false {
+		return candidateMetadata{}, false
+	}
+	targetPath := filepath.Join(root, filepath.Clean(target))
+	if !withinDirectory(root, targetPath) {
+		return candidateMetadata{}, false
+	}
+	resolvedTarget, err := filepath.EvalSymlinks(targetPath)
+	if err != nil || filepath.Clean(resolvedTarget) != filepath.Clean(executable) {
+		return candidateMetadata{}, false
+	}
+	return candidateMetadata{Owner: ownerNPM, Package: pkg.Name, Version: knownVersion(pkg.Version), Evidence: "npm global bin のリンク先と package.json の name/version/bin が一致しています"}, true
+}
+
+func knownVersion(version string) string {
+	if !semverPattern.MatchString(version) {
+		return ""
+	}
+	core := strings.SplitN(version, "+", 2)[0]
+	parts := strings.SplitN(core, "-", 2)
+	if len(parts) == 2 {
+		for _, identifier := range strings.Split(parts[1], ".") {
+			if len(identifier) > 1 && identifier[0] == '0' {
+				numeric := true
+				for _, char := range identifier {
+					if char < '0' || char > '9' {
+						numeric = false
+						break
+					}
+				}
+				if numeric {
+					return ""
+				}
+			}
+		}
+	}
+	return version
+}
+
+func validNPMName(name string) bool {
+	if strings.HasPrefix(name, "@") {
+		return npmScopedName.MatchString(name)
+	}
+	return npmUnscopedName.MatchString(name)
+}
+
+func nixProfileMetadata(paths userPaths, candidate pathCandidate) (candidateMetadata, bool) {
+	path := filepath.Clean(candidate.path)
+	var profileRoot string
+	if paths.Home != "" {
+		for _, root := range []string{
+			filepath.Join(paths.Home, ".nix-profile"),
+			filepath.Join(paths.Home, ".local", "state", "nix", "profiles", "profile"),
+		} {
+			if path == filepath.Join(root, "bin", filepath.Base(path)) {
+				profileRoot = root
+				break
+			}
+		}
+	}
+	if profileRoot == "" {
+		parts := splitPath(path)
+		if len(parts) >= 3 && contains(parts[:len(parts)-2], "profiles") && filepath.Base(filepath.Dir(path)) == "bin" {
+			profileRoot = filepath.Dir(filepath.Dir(path))
+		}
+	}
+	if profileRoot == "" || filepath.Dir(path) != filepath.Join(profileRoot, "bin") {
+		return candidateMetadata{}, false
+	}
+	resolvedProfile, err := filepath.EvalSymlinks(profileRoot)
+	if err != nil || !isInsideNixStore(resolvedProfile) {
+		return candidateMetadata{}, false
+	}
+	profileInfo, err := os.Stat(resolvedProfile)
+	if err != nil || !profileInfo.IsDir() {
+		return candidateMetadata{}, false
+	}
+	owner := ownerNixProfile
+	if hasHomeManagerProfile(path) || strings.HasPrefix(filepath.Base(resolvedProfile), "home-manager-path-") || strings.HasPrefix(filepath.Base(resolvedProfile), "home-manager-generation-") {
+		owner = ownerHomeManager
+	}
+	return candidateMetadata{Owner: owner, Evidence: "PATH 候補は Nix profile の bin 内で実体は Nix store にあります"}, true
+}
+
+func hasHomeManagerProfile(path string) bool {
+	parts := splitPath(path)
+	for i, part := range parts {
+		if part != "home-manager" && part != "home-manager-path" {
+			continue
+		}
+		if i > 0 && parts[i-1] == "profiles" {
+			return true
+		}
+	}
+	return false
+}
+
+func isInsideNixStore(path string) bool {
+	for dir := filepath.Clean(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+		if filepath.Base(dir) == "store" {
+			return true
+		}
+	}
+	return false
+}
