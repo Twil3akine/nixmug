@@ -45,21 +45,23 @@ var appHTTPClient = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(r
 }}
 
 type appRecord struct {
-	Name          string   `json:"name"`
-	SourceURL     string   `json:"source_url"`
-	Version       string   `json:"version"`
-	BundleVersion string   `json:"bundle_version"`
-	BundleID      string   `json:"bundle_id"`
-	BundleBuild   string   `json:"bundle_build"`
-	TeamID        string   `json:"team_id,omitempty"`
-	AdHoc         bool     `json:"ad_hoc,omitempty"`
-	MinimumOS     string   `json:"minimum_os"`
-	Architectures []string `json:"architectures"`
-	DMGSHA256     string   `json:"dmg_sha256"`
-	DMGSHA512     string   `json:"dmg_sha512,omitempty"`
-	DMGSize       int64    `json:"dmg_size"`
-	StorePath     string   `json:"store_path"`
-	InstalledPath string   `json:"installed_path"`
+	Name             string   `json:"name"`
+	SourceURL        string   `json:"source_url"`
+	Version          string   `json:"version"`
+	BundleVersion    string   `json:"bundle_version"`
+	BundleID         string   `json:"bundle_id"`
+	BundleBuild      string   `json:"bundle_build"`
+	TeamID           string   `json:"team_id,omitempty"`
+	AdHoc            bool     `json:"ad_hoc,omitempty"`
+	MinimumOS        string   `json:"minimum_os"`
+	Architectures    []string `json:"architectures"`
+	DMGSHA256        string   `json:"dmg_sha256"`
+	DMGSHA512        string   `json:"dmg_sha512,omitempty"`
+	SparklePublicKey string   `json:"sparkle_public_key,omitempty"`
+	SparkleEd25519   string   `json:"sparkle_ed25519,omitempty"`
+	DMGSize          int64    `json:"dmg_size"`
+	StorePath        string   `json:"store_path"`
+	InstalledPath    string   `json:"installed_path"`
 }
 type appState struct {
 	Version int                  `json:"version"`
@@ -469,7 +471,7 @@ func fetchAndPinApp(dir, roots string, d appDistribution) (appRecord, error) {
 		return appRecord{}, errors.New("Nix GC rootが固定DMGと一致しません")
 	}
 	rootCommitted = true
-	return appRecord{Name: d.Name, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, DMGSize: d.DMGSize, StorePath: storePath}, nil
+	return appRecord{Name: d.Name, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: storePath}, nil
 }
 func downloadAppDMG(path string, d appDistribution) error {
 	req, err := http.NewRequest(http.MethodGet, d.DMGURL, nil)
@@ -672,6 +674,12 @@ func verifyAppBundle(appPath string, rec appRecord) error {
 	if rec.AdHoc && !strings.Contains(identity, "Signature=adhoc") {
 		return errors.New("定義はad-hoc署名ですが実物が一致しません")
 	}
+	if rec.SparklePublicKey != "" {
+		requireSignedFeed, _ := info["SURequireSignedFeed"].(bool)
+		if str("SUPublicEDKey") != rec.SparklePublicKey || !requireSignedFeed {
+			return errors.New("アプリ内Sparkle公開鍵または署名済み更新フィードが定義と一致しません")
+		}
+	}
 	return nil
 }
 
@@ -706,7 +714,7 @@ func ensureAppPinned(dir, roots string, rec appRecord) (appRecord, error) {
 	if !errors.Is(err, os.ErrNotExist) && err != nil {
 		return appRecord{}, fmt.Errorf("GC rootを確認できません: %w", err)
 	}
-	d := appDistribution{Name: rec.Name, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc}
+	d := appDistribution{Name: rec.Name, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, SparklePublicKey: rec.SparklePublicKey, SparkleEd25519: rec.SparkleEd25519, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc}
 	return fetchAndPinApp(dir, roots, d)
 }
 

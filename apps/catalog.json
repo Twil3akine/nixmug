@@ -12,5 +12,20 @@
     "architectures": ["arm64"],
     "minimum_os": "12.0",
     "signature_team_id": "564X7RU5D4"
+  },
+  {
+    "name": "paco",
+    "version": "1.0.2",
+    "dmg_url": "https://paco-assets.kiok.jp/releases/Paco-1.0.2-12.dmg",
+    "dmg_size": 11384985,
+    "dmg_sha256": "d9822b3cde61cd4dcf9ff024f66eaee516241d90374def2ad858f30d18afe293",
+    "bundle_id": "jp.kiok.paco",
+    "bundle_version": "1.0.2",
+    "bundle_build": "12",
+    "architectures": ["arm64"],
+    "minimum_os": "26.0",
+    "signature_team_id": "564X7RU5D4",
+    "sparkle_public_key": "gABUgWAiCcWXCCAkCLki6BLgiwdyDd6Xv+Y5jHySufI=",
+    "sparkle_ed25519": "+2OokDPWy1mvCIFwl3+Vh6bpn1ugLVDOM9VDGl1MfCeOD8utqK78fZJ61wDGROi8vMGbe0XhECaRZYqi0lU0Dg=="
   }
 ]

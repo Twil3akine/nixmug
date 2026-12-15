@@ -1,8 +1,10 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/sha512"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -14,20 +16,21 @@ import (
 
 // appDistribution binds one named app to one exact upstream DMG and bundle identity.
 type appDistribution struct {
-	Name            string   `json:"name"`
-	Version         string   `json:"version"`
-	DMGURL          string   `json:"dmg_url"`
-	DMGSize         int64    `json:"dmg_size"`
-	DMGSHA256       string   `json:"dmg_sha256"`
-	DMGSHA512       string   `json:"dmg_sha512,omitempty"`
-	BundleID        string   `json:"bundle_id"`
-	BundleVersion   string   `json:"bundle_version"`
-	BundleBuild     string   `json:"bundle_build"`
-	Architectures   []string `json:"architectures"`
-	MinimumOS       string   `json:"minimum_os"`
-	SignatureTeamID string   `json:"signature_team_id,omitempty"`
-	AdHocSignature  bool     `json:"ad_hoc_signature,omitempty"`
-	SparkleEd25519  string   `json:"sparkle_ed25519,omitempty"`
+	Name             string   `json:"name"`
+	Version          string   `json:"version"`
+	DMGURL           string   `json:"dmg_url"`
+	DMGSize          int64    `json:"dmg_size"`
+	DMGSHA256        string   `json:"dmg_sha256"`
+	DMGSHA512        string   `json:"dmg_sha512,omitempty"`
+	BundleID         string   `json:"bundle_id"`
+	BundleVersion    string   `json:"bundle_version"`
+	BundleBuild      string   `json:"bundle_build"`
+	Architectures    []string `json:"architectures"`
+	MinimumOS        string   `json:"minimum_os"`
+	SignatureTeamID  string   `json:"signature_team_id,omitempty"`
+	AdHocSignature   bool     `json:"ad_hoc_signature,omitempty"`
+	SparklePublicKey string   `json:"sparkle_public_key,omitempty"`
+	SparkleEd25519   string   `json:"sparkle_ed25519,omitempty"`
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -41,6 +44,16 @@ func (d appDistribution) validate() error {
 	}
 	if d.DMGSHA512 != "" && !sha512Hex.MatchString(d.DMGSHA512) {
 		return errors.New("公表SHA-512の形式が不正です")
+	}
+	if (d.SparklePublicKey == "") != (d.SparkleEd25519 == "") {
+		return errors.New("Sparkle公開鍵とDMG署名は両方指定してください")
+	}
+	if d.SparklePublicKey != "" {
+		key, keyErr := base64.StdEncoding.DecodeString(d.SparklePublicKey)
+		signature, signatureErr := base64.StdEncoding.DecodeString(d.SparkleEd25519)
+		if keyErr != nil || len(key) != ed25519.PublicKeySize || signatureErr != nil || len(signature) != ed25519.SignatureSize {
+			return errors.New("Sparkle Ed25519公開鍵または署名の形式が不正です")
+		}
 	}
 	if !reverseDNS.MatchString(d.BundleID) || d.BundleVersion == "" || d.BundleBuild == "" || d.MinimumOS == "" || len(d.Architectures) == 0 {
 		return errors.New("bundle ID、version/build、対応OS、アーキテクチャがそろっていません")
@@ -80,6 +93,17 @@ func verifyDMGIdentity(path string, d appDistribution) error {
 	}
 	if d.DMGSHA512 != "" && hex.EncodeToString(h512.Sum(nil)) != d.DMGSHA512 {
 		return errors.New("公表DMG SHA-512と一致しません")
+	}
+	if d.SparklePublicKey != "" {
+		key, _ := base64.StdEncoding.DecodeString(d.SparklePublicKey)
+		signature, _ := base64.StdEncoding.DecodeString(d.SparkleEd25519)
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return fmt.Errorf("Sparkle署名対象を読み戻せません: %w", err)
+		}
+		message, err := io.ReadAll(f)
+		if err != nil || !ed25519.Verify(ed25519.PublicKey(key), message, signature) {
+			return errors.New("Sparkle Ed25519署名がDMGと一致しません")
+		}
 	}
 	return nil
 }

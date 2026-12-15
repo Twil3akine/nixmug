@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -21,6 +23,44 @@ func TestAppDistributionRequiresVerifiableSourceAndIdentity(t *testing.T) {
 	d.AdHocSignature = false
 	if err := d.validate(); err == nil {
 		t.Fatal("expected missing signature identity rejection")
+	}
+}
+
+func TestPacoCatalogDistributionAndSparkleSignature(t *testing.T) {
+	catalog, err := loadAppCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, ok := catalog["paco"]
+	if !ok {
+		t.Fatal("Paco distribution is missing")
+	}
+	if err := d.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if d.Version != "1.0.2" || d.BundleID != "jp.kiok.paco" || d.BundleBuild != "12" || d.MinimumOS != "26.0" || d.DMGSize != 11384985 || d.DMGSHA256 != "d9822b3cde61cd4dcf9ff024f66eaee516241d90374def2ad858f30d18afe293" {
+		t.Fatalf("unexpected Paco distribution: %+v", d)
+	}
+	data := []byte("signed fixture")
+	publicKey, privateKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	d.DMGSize = int64(len(data))
+	d.DMGSHA256 = hex.EncodeToString(sum[:])
+	d.SparklePublicKey = base64.StdEncoding.EncodeToString(publicKey)
+	d.SparkleEd25519 = base64.StdEncoding.EncodeToString(ed25519.Sign(privateKey, data))
+	path := filepath.Join(t.TempDir(), "signed.dmg")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyDMGIdentity(path, d); err != nil {
+		t.Fatal(err)
+	}
+	d.SparkleEd25519 = base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize))
+	if err := verifyDMGIdentity(path, d); err == nil {
+		t.Fatal("expected bad Sparkle signature rejection")
 	}
 }
 
