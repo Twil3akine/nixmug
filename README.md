@@ -35,6 +35,8 @@ set -gx PATH "$HOME/.local/bin" $PATH
 mug install ripgrep fd
 mug list
 mug doctor codex
+mug migrate codex
+mug migrate codex --from /opt/homebrew/bin/codex --to codex
 mug upgrade ripgrep
 mug upgrade              # NixMug 管理下の全パッケージ
 mug upgrade --all        # NixMug 管理下の全パッケージ
@@ -46,6 +48,8 @@ mug remove ripgrep fd
 `install` と `remove` は複数のパッケージ名を指定できます。`upgrade` は指定した対象だけを更新し、名前を省略するか `--all` を付けると NixMug 管理下の全パッケージを更新します。既存の `rg` などと競合する場合は、既存コマンドを上書きしたり実行先を自動で切り替えたりしません。
 
 `mug doctor COMMAND` は、管理記録とPATH上の候補を読み取り専用で調べます。候補の優先順、同じ実体を指すリンク、導入元、特定できるバージョン、記録との食い違いを表示し、確認に使えるコマンドを案内します。別名を管理記録から特定できない場合は「不明」と表示し、対象コマンドの登録がない場合とは区別します。調査対象のコマンドを起動せず、ユーザー状態も変更しません。
+
+`mug migrate COMMAND` は、PATH上で見つかったnpmグローバル候補から移行元を選ぶ読み取り専用プレビューです。候補が複数ある場合は `--from` に候補のbin絶対パスを指定してください。Nix属性はコマンド名と同じものを使い、異なる場合は `--to ATTRIBUTE` で指定します（例: `@openai/codex` の `codex`、`hello` の `hello`）。プレビューは候補のprefix・npmパッケージ名・バージョン、移行後も残す候補、PATH上で選ばれる予定のパス、実行と復旧の注意を表示します。対象コマンドやnpmは起動せず、ファイル・設定・管理状態を変更しません。npm package自体は残し、切り替えるのはコマンド入口だけです。実際の切替は `--apply` を明示した場合に限ります。
 
 `mug list` は記録した nixpkgs revision と、PATH上で選ばれる候補の実バージョンを分けて表示します。`mug upgrade` は更新後と最新版だった場合の両方でPATHを再確認します。管理記録と選択候補が異なる場合は `mug doctor COMMAND` とPATHの確認方法を案内します。
 

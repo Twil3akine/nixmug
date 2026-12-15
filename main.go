@@ -14,6 +14,7 @@ const usage = `使い方:
   nixmug upgrade [NAME... | --all]
   nixmug list
   nixmug doctor COMMAND
+  nixmug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE]
   nixmug remove NAME...
   nixmug sync
   nixmug run NAME [ARGS...]
@@ -48,6 +49,8 @@ func runCLI(args []string) int {
 			return usageError("doctor には有効なコマンド名を1つ指定してください")
 		}
 		return doctorCommand(args[1])
+	case "migrate":
+		return migrateCommand(args[1:])
 	case "remove":
 		return removePackages(args[1:])
 	case "sync":
