@@ -1066,10 +1066,17 @@ func ensureNix() (string, error) {
 		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 			return "", errors.New("Nix が見つかりません。この導入経路は Apple Silicon Mac 専用です")
 		}
-		if err := confirmNixInstall(os.Stdin, os.Stdout); err != nil {
+		if err := installNixAfterConsent(os.Stdin, os.Stdout); err != nil {
 			return "", err
 		}
-		return "", errors.New("同意を確認しました。Nix installer による導入は未完了のため、システム変更は開始していません")
+		binary, err := locateNixBinary()
+		if err != nil {
+			return "", errors.New("installer は終了しましたが Nix CLI を確認できません。再実行せず、公式の復旧案内を確認してください")
+		}
+		if err := clearNixInstallCheckpoint(); err != nil {
+			return "", fmt.Errorf("Nix は確認できましたが導入記録を整理できません: %w", err)
+		}
+		return binary, nil
 	default:
 		return "", errors.New("Nix の状態が不明です")
 	}

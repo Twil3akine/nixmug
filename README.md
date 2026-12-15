@@ -1,11 +1,21 @@
 # NixMug CLI
 
-このリポジトリ名は `nixbrew` のままです。第1段階では、既存の Nix を使うユーザー単位の CLI を提供します。`mug` と `nixmug` で `install`、`upgrade`、`list`、`remove`、`sync`、`run` を実行し、状態は `$HOME/.local/share/nixmug/nixmug.lock` に保存します。
+このリポジトリ名は `nixbrew` のままです。`mug` と `nixmug` で `setup`、`install`、`upgrade`、`list`、`remove`、`sync`、`run` を実行し、状態は `$HOME/.local/share/nixmug/nixmug.lock` に保存します。
 
 ## 必要なもの
 
 - Go 1.22以上
-- macOS上のNix CLI。`nix-command`と`flakes`を有効にしてください。詳しくは[Nix CLIの公式ドキュメント](https://nix.dev/manual/nix/latest/command-ref/new-cli/nix)を参照してください。
+- Apple Silicon Mac。既存のNix CLIは再利用します。Nixがない場合は `mug setup` または初回 `mug install` が導入内容を説明し、同意後に公式installerを取得します。
+
+NixMug はNixのユーザー設定を書き換えず、Nix CLIの子プロセスに限って `nix-command` と `flakes` を有効にします。
+
+## Nix の初回導入
+
+まず `mug setup` を実行するか、そのまま `mug install ripgrep` を実行してください。PATH上と標準配置先のNixを探して再利用します。既存導入の一部または状態不明の痕跡がある場合は再導入せず、状態確認を案内します。
+
+未導入の場合は同意前に、`/nix` のAPFS store、`/etc/synthetic.conf` と `/etc/fstab` のmount設定、Nix build users/group、launchd daemon、および管理者認証が必要であることを表示します。拒否または入力終了時は変更しません。同意後、[Nix 2.36.0 の公式 Apple Silicon installer](https://releases.nixos.org/nix/nix-2.36.0/nix-installer-aarch64-darwin) をHTTPSで取得し、SHA-256 `ccb2ba98a044ec0725ae197206595ab25d2821a7680557203f763e2f19e3aac2` を照合してから起動します。NixMugは `sudo` を自動入力せず、installer自身の確認を省略しません。
+
+導入失敗・中断・CLI確認失敗の記録が残っている場合、NixMugはinstallerを再実行しません。現在の状態を確認し、[Nix公式の復旧手順](https://nix.dev/manual/nix/2.36/installation/uninstall.html)を参照してください。導入方法は[Nix公式macOS手順](https://nix.dev/manual/nix/2.36/installation/installing-binary)です。
 
 ## インストール
 
@@ -32,6 +42,7 @@ set -gx PATH "$HOME/.local/bin" $PATH
 `mug` と `nixmug` は同じユーザー単位の状態を使います。`mug` が使えない場合は `nixmug` を使ってください。
 
 ```sh
+mug setup
 mug install ripgrep fd
 mug install nodejs@22 --as node22          # 主コマンドを node22 で公開
 mug install nodejs@22.1.0 --as node2210    # 22.1.0 を別名で固定

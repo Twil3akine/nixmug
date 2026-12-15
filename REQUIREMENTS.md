@@ -106,6 +106,6 @@ Nix の概念を教える機能や学習教材は提供しません。
 
 旧 `nixbrew` 試作はコマンドを実行したディレクトリごとに `nixbrew.lock` と `.nixbrew/` で状態を管理します。この状態は新しいユーザー単位の管理へ移行せず、別の状態として残します。
 
-第1段階では既存の Nix を使うユーザー単位の CLI とインストーラーを実装しました。対象コマンドは `install`、`upgrade`、`list`、`remove`、`sync`、`run` です。ロックファイルは `$HOME/.local/share/nixmug/nixmug.lock` に置き、`mug` と `nixmug` から同じ管理状態を操作します。現在の案内は[README](README.md)を参照してください。
+第1段階では Nix 自体の初回導入を含む、ユーザー単位の CLI とインストーラーを実装しました。対象コマンドは `setup`、`install`、`upgrade`、`list`、`remove`、`sync`、`run` です。ロックファイルは `$HOME/.local/share/nixmug/nixmug.lock` に置き、`mug` と `nixmug` から同じ管理状態を操作します。現在の案内は[README](README.md)を参照してください。
 
-Nix 自体の導入、npm CLI の移行、別名、`rollback` は後続段階です。`doctor COMMAND`、`list` と `upgrade` のPATH実体・バージョン診断は実装済みです。この実装順は本書の初回要件や提案を変更しません。
+npm CLI の移行、別名、`rollback` は後続段階です。`doctor COMMAND`、`list` と `upgrade` のPATH実体・バージョン診断は実装済みです。この実装順は本書の初回要件や提案を変更しません。
