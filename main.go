@@ -320,13 +320,33 @@ func listPackages() int {
 		record := state.Packages[name]
 		fmt.Printf("%s\t%s\t%s\n", name, shortRevision(record.Revision), strings.Join(record.Commands, ","))
 		for _, command := range record.Commands {
-			candidate, managed := selectedPathCandidate(paths, command)
-			if candidate == "" {
+			candidates := pathCandidates(command)
+			if len(candidates) == 0 {
 				fmt.Fprintf(os.Stderr, "%s: PATH 上の候補がありません\n", command)
-			} else if managed {
-				fmt.Printf("\t%s\tPATH候補: NixMug %s\n", command, candidate)
-			} else {
-				fmt.Printf("\t%s\tPATH候補: 外部 %s\n", command, candidate)
+				continue
+			}
+			for i, candidate := range candidates {
+				kind := "外部"
+				if filepath.Clean(filepath.Dir(candidate.path)) == paths.BinDir {
+					kind = "NixMug"
+				}
+				fmt.Printf("\t%s\tPATH候補 #%d: %s %s", command, i+1, kind, candidate.path)
+				switch candidate.state {
+				case pathCandidateUnknown:
+					fmt.Print(" (不明)")
+				case pathCandidateNonExecutable:
+					fmt.Print(" (実行不可)")
+				case pathCandidateExecutable:
+					if candidate.selected {
+						fmt.Print(" (選択)")
+					}
+					if candidate.sameAs >= 0 {
+						fmt.Printf(" (同一実体: #%d)", candidate.sameAs+1)
+					} else {
+						fmt.Printf(" (実体: %s)", candidate.resolvedPath)
+					}
+				}
+				fmt.Println()
 			}
 		}
 	}
@@ -655,16 +675,78 @@ func executableAt(dir, command string) string {
 	return ""
 }
 
-func selectedPathCandidate(paths userPaths, command string) (string, bool) {
+type pathCandidateState uint8
+
+const (
+	pathCandidateUnknown pathCandidateState = iota
+	pathCandidateNonExecutable
+	pathCandidateExecutable
+)
+
+type pathCandidate struct {
+	path         string
+	resolvedPath string
+	state        pathCandidateState
+	sameAs       int
+	selected     bool
+	fileInfo     os.FileInfo
+}
+
+func pathCandidates(command string) []pathCandidate {
+	candidates := make([]pathCandidate, 0)
+	selected := false
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		if dir == "" {
 			dir = "."
 		}
-		if candidate := executableAt(dir, command); candidate != "" {
-			return candidate, filepath.Clean(dir) == paths.BinDir
+		path := filepath.Join(dir, command)
+		_, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
 		}
+		candidate := pathCandidate{path: path, state: pathCandidateUnknown, sameAs: -1}
+		if err != nil {
+			candidates = append(candidates, candidate)
+			continue
+		}
+
+		absolutePath, err := filepath.Abs(path)
+		if err != nil {
+			candidates = append(candidates, candidate)
+			continue
+		}
+		resolvedPath, err := filepath.EvalSymlinks(absolutePath)
+		if err != nil {
+			candidates = append(candidates, candidate)
+			continue
+		}
+		resolvedInfo, err := os.Stat(resolvedPath)
+		if err != nil {
+			candidates = append(candidates, candidate)
+			continue
+		}
+		candidate.resolvedPath = resolvedPath
+		candidate.fileInfo = resolvedInfo
+		if !resolvedInfo.Mode().IsRegular() || resolvedInfo.Mode().Perm()&0o111 == 0 {
+			candidate.state = pathCandidateNonExecutable
+			candidates = append(candidates, candidate)
+			continue
+		}
+
+		candidate.state = pathCandidateExecutable
+		if !selected {
+			candidate.selected = true
+			selected = true
+		}
+		for previous := range candidates {
+			if candidates[previous].fileInfo != nil && os.SameFile(candidates[previous].fileInfo, resolvedInfo) {
+				candidate.sameAs = previous
+				break
+			}
+		}
+		candidates = append(candidates, candidate)
 	}
-	return "", false
+	return candidates
 }
 
 func contains(values []string, value string) bool {
