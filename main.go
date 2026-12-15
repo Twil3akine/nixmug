@@ -238,6 +238,9 @@ func upgrade(names []string) int {
 	if err != nil {
 		printError("最新の nixpkgs を取得できませんでした", err)
 		reportRetry("upgrade", known)
+		for _, name := range known {
+			printManagedPackagePathStatus(paths, state, name)
+		}
 		return 1
 	}
 	for _, name := range known {
@@ -303,6 +306,9 @@ func upgrade(names []string) int {
 		}
 	}
 	reportRetry("upgrade", retryNames)
+	for _, name := range known {
+		printManagedPackagePathStatus(paths, state, name)
+	}
 	return exitCode(failed)
 }
 
@@ -324,39 +330,65 @@ func listPackages() int {
 	}
 	for _, name := range names {
 		record := state.Packages[name]
-		fmt.Printf("%s\t%s\t%s\n", name, shortRevision(record.Revision), strings.Join(record.Commands, ","))
-		for _, command := range record.Commands {
-			candidates := pathCandidates(command)
-			if len(candidates) == 0 {
-				fmt.Fprintf(os.Stderr, "%s: PATH 上の候補がありません\n", command)
-				continue
-			}
+		fmt.Printf("%s\t管理記録 revision: %s\t%s\n", name, record.Revision, strings.Join(record.Commands, ","))
+		printManagedPackagePathStatus(paths, state, name)
+	}
+	return 0
+}
+
+func printManagedPackagePathStatus(paths userPaths, state lockState, packageName string) {
+	record, exists := state.Packages[packageName]
+	if !exists {
+		return
+	}
+	for _, command := range record.Commands {
+		candidates := pathCandidates(command)
+		selectedMatchesRecord := false
+		if len(candidates) == 0 {
+			fmt.Printf("\t%s\tPATH候補: ありません\n", command)
+		} else {
 			for i, candidate := range candidates {
-				kind := "外部"
-				if filepath.Clean(filepath.Dir(candidate.path)) == paths.BinDir {
-					kind = "NixMug"
+				selection := "後続"
+				if candidate.selected {
+					selection = "選択"
 				}
-				fmt.Printf("\t%s\tPATH候補 #%d: %s %s", command, i+1, kind, candidate.path)
+				stateLabel := "不明"
 				switch candidate.state {
-				case pathCandidateUnknown:
-					fmt.Print(" (不明)")
 				case pathCandidateNonExecutable:
-					fmt.Print(" (実行不可)")
+					stateLabel = "実行不可"
 				case pathCandidateExecutable:
-					if candidate.selected {
-						fmt.Print(" (選択)")
-					}
+					stateLabel = "実行可能"
+				}
+				metadata := inspectPathCandidate(paths, state, candidate)
+				version := metadata.Version
+				if version == "" {
+					version = ownerUnknown
+				}
+				packageName := metadata.Package
+				if packageName == "" {
+					packageName = ownerUnknown
+				}
+				fmt.Printf("\t%s\tPATH候補 #%d (%s, %s): %s / 導入元: %s / パッケージ: %s / 実バージョン: %s",
+					command, i+1, selection, stateLabel, candidate.path, metadata.Owner, packageName, version)
+				if candidate.state == pathCandidateExecutable {
 					if candidate.sameAs >= 0 {
-						fmt.Printf(" (同一実体: #%d)", candidate.sameAs+1)
+						fmt.Printf(" / 同一実体: #%d", candidate.sameAs+1)
 					} else {
-						fmt.Printf(" (実体: %s)", candidate.resolvedPath)
+						fmt.Printf(" / 実体: %s", candidate.resolvedPath)
 					}
 				}
 				fmt.Println()
+				if candidate.selected {
+					selectedMatchesRecord = candidate.state == pathCandidateExecutable && metadata.Owner == ownerNixMug && metadata.Package == packageName
+				}
 			}
 		}
+		if !selectedMatchesRecord {
+			fmt.Printf("\t%s\t食い違い: 管理記録 %s (revision %s) とPATH上の選択候補を確認してください\n", command, packageName, record.Revision)
+			fmt.Printf("\t%s\t次の確認: mug doctor %s\n", command, command)
+			fmt.Printf("\t%s\tPATHの優先順: printf '%%s\\n' \"$PATH\"\n", command)
+		}
 	}
-	return 0
 }
 
 func doctorCommand(command string) int {

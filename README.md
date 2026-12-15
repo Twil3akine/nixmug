@@ -47,6 +47,8 @@ mug remove ripgrep fd
 
 `mug doctor COMMAND` は、管理記録とPATH上の候補を読み取り専用で調べます。候補の優先順、同じ実体を指すリンク、導入元、特定できるバージョン、記録との食い違いを表示し、確認に使えるコマンドを案内します。調査対象のコマンドを起動せず、ユーザー状態も変更しません。特定できない情報は「不明」と表示します。
 
+`mug list` は記録した nixpkgs revision と、PATH上で選ばれる候補の実バージョンを分けて表示します。`mug upgrade` は更新後と最新版だった場合の両方でPATHを再確認します。管理記録と選択候補が異なる場合は `mug doctor COMMAND` とPATHの確認方法を案内します。
+
 GitHub APIの利用上限でNixが最新版を取得できなかった場合に限り、Gitがあれば同じ公開リポジトリの `nixpkgs-unstable` ブランチを `git ls-remote` で1回確認します。別チャンネルへは切り替えず、Gitがない場合や確認に失敗した場合はエラーを表示し、パッケージのビルドはNixが行います。
 
 状態はユーザー単位です。ロックファイルは `$HOME/.local/share/nixmug/nixmug.lock` にあります。GC ルートも同じデータ領域で管理します。旧試作の `nixbrew.lock` と `.nixbrew/` は新しい状態に移行せず、別の状態として残します。
