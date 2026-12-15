@@ -24,6 +24,37 @@ go build -o nixbrew .
 
 `run`はNixの`nix run`に処理を委ねます。実行可能なパッケージが必要です。
 
+## OrbStackでのLinux arm64確認
+
+Linux arm64上の基本動作を確認する手順です。ホストの作業ディレクトリはコンテナにマウントせず、一時ビルドしたバイナリだけを`docker cp`で渡します。`/nix`には匿名ボリュームを割り当てます。終了時には専用コンテナ、匿名ボリューム、一時ビルドファイルを削除する設定です。使用するイメージタグは[Docker Hub](https://hub.docker.com/r/nixos/nix/tags)を参照してください。
+
+```sh
+set -eu
+tmpdir=$(mktemp -d)
+container="nixbrew-smoke-$(basename "$tmpdir")"
+cleanup() {
+  docker rm -f -v "$container" >/dev/null 2>&1 || true
+  rm -rf "$tmpdir"
+}
+trap cleanup EXIT
+
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o "$tmpdir/nixbrew" .
+docker run -d --platform linux/arm64 --name "$container" \
+  --mount type=volume,destination=/nix \
+  --env 'NIX_CONFIG=experimental-features = nix-command flakes' \
+  --entrypoint bash nixos/nix:latest-arm64 \
+  -c 'while :; do sleep 3600; done'
+docker cp "$tmpdir/nixbrew" "$container":/tmp/nixbrew
+docker exec "$container" mkdir -p /tmp/nixbrew-check /tmp/nixbrew-copy
+docker exec -w /tmp/nixbrew-check "$container" /tmp/nixbrew install hello ripgrep
+docker exec -w /tmp/nixbrew-check "$container" /tmp/nixbrew list
+docker exec -w /tmp/nixbrew-check "$container" /tmp/nixbrew run ripgrep --version
+docker exec "$container" cp /tmp/nixbrew-check/nixbrew.lock /tmp/nixbrew-copy/nixbrew.lock
+docker exec -w /tmp/nixbrew-copy "$container" /tmp/nixbrew sync
+```
+
+この手順の対象はLinux arm64上のCLIとNix連携です。macOS実機固有の確認項目は、Darwin arm64向けビルド、ホストのNix CLIとの連携、ストアとGC root、ファイル権限、ロックの動作です。
+
 ## 動作
 
 パッケージ名には、`nixpkgs-unstable`の単純なトップレベル名を指定します。各パッケージは個別のnixpkgs Git SHAに固定します。
