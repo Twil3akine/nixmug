@@ -5,17 +5,18 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"sort"
+	"path/filepath"
+	"strings"
 )
 
 const usage = `使い方:
-  nixbrew install NAME...
-  nixbrew upgrade [NAME... | --all]
-  nixbrew list
-  nixbrew remove NAME...
-  nixbrew sync
-  nixbrew run NAME [ARGS...]
-  nixbrew help
+  nixmug install NAME...
+  nixmug upgrade [NAME... | --all]
+  nixmug list
+  nixmug remove NAME...
+  nixmug sync
+  nixmug run NAME [ARGS...]
+  nixmug help
 `
 
 func main() {
@@ -60,11 +61,15 @@ func install(names []string) int {
 		return usageError("install にはパッケージ名が必要です")
 	}
 	valid, failed := uniqueValidNames(names)
+	retryNames := make([]string, 0)
 	if len(valid) == 0 {
 		return 1
 	}
-
-	unlock, packages, code := beginMutation()
+	if err := requireNix(); err != nil {
+		printError("Nix が必要です。Nix を導入してから再実行してください。変更は行っていません", err)
+		return 1
+	}
+	paths, unlock, state, code := beginMutation()
 	if code != 0 {
 		return code
 	}
@@ -72,7 +77,7 @@ func install(names []string) int {
 
 	needLatest := false
 	for _, name := range valid {
-		if _, exists := packages[name]; !exists {
+		if _, exists := state.Packages[name]; !exists {
 			needLatest = true
 		}
 	}
@@ -87,32 +92,92 @@ func install(names []string) int {
 	}
 
 	for _, name := range valid {
-		rev, exists := packages[name]
-		if !exists {
-			if latestErr != nil {
+		old, exists := state.Packages[name]
+		if exists {
+			if err := verifyPackageRoot(paths, name, old); err != nil {
+				printError(name+" の GC root を確認できません", err)
+				failed = true
+				retryNames = append(retryNames, name)
 				continue
 			}
-			rev = latest
 		}
-		if err := buildPackage(name, rev); err != nil {
-			printError(name+" のビルドに失敗しました", err)
-			failed = true
+		if !exists && latestErr != nil {
+			retryNames = append(retryNames, name)
 			continue
 		}
+		newRecord := old
 		if exists {
-			fmt.Printf("%s は既存の版 %s でビルドしました\n", name, shortRevision(rev))
-			continue
+			rootPath := packageRootForRecord(paths, old)
+			if _, err := os.Lstat(rootPath); errors.Is(err, os.ErrNotExist) {
+				newRecord, err = buildPackageForState(paths, name, old)
+				if err != nil {
+					printError(name+" のビルドに失敗しました", err)
+					failed = true
+					retryNames = append(retryNames, name)
+					continue
+				}
+			} else if err != nil {
+				printError(name+" の GC root を確認できません", err)
+				failed = true
+				retryNames = append(retryNames, name)
+				continue
+			}
+		} else {
+			var buildErr error
+			newRecord, buildErr = buildPackage(paths, name, latest)
+			if buildErr != nil {
+				printError(name+" のビルドに失敗しました", buildErr)
+				failed = true
+				retryNames = append(retryNames, name)
+				continue
+			}
 		}
-		updated := clonePackages(packages)
-		updated[name] = rev
-		if err := saveLock(updated); err != nil {
-			printError("ロックファイルを保存できませんでした", err)
+		commands := newRecord.Commands
+		if !exists {
+			if err := checkPackageConflicts(paths, name, commands, state); err != nil {
+				printError(name+" は登録しませんでした", err)
+				failed = true
+				retryNames = append(retryNames, name)
+				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
+				continue
+			}
+		}
+		if err := diagnosePath(paths, commands); err != nil {
+			fmt.Fprintf(os.Stderr, "%s\n", err)
+		}
+		rollback, err := applyPackageLinks(paths, name, optionalRecord(old, exists), newRecord, false)
+		if err != nil {
+			printError(name+" のコマンドを公開できません", err)
 			failed = true
+			retryNames = append(retryNames, name)
+			if !exists {
+				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
+			}
 			continue
 		}
-		packages = updated
-		fmt.Printf("%s を追加しました (%s)\n", name, shortRevision(rev))
+		updated := cloneState(state)
+		updated.Packages[name] = newRecord
+		if err := saveState(paths, updated); err != nil {
+			if rollbackErr := rollback(); rollbackErr != nil {
+				printError("コマンド公開のロールバックにも失敗しました", rollbackErr)
+			}
+			printError("ユーザー状態を保存できませんでした", err)
+			failed = true
+			retryNames = append(retryNames, name)
+			if !exists {
+				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
+			}
+			continue
+		}
+		state = updated
+		rev := newRecord.Revision
+		if exists {
+			fmt.Printf("%s は導入済みです (%s)\n", name, shortRevision(rev))
+		} else {
+			fmt.Printf("%s を追加しました (%s)\n", name, shortRevision(rev))
+		}
 	}
+	reportRetry("install", retryNames)
 	return exitCode(failed)
 }
 
@@ -130,24 +195,27 @@ func upgrade(names []string) int {
 			}
 		}
 	}
-
 	valid, failed := uniqueValidNames(toValidate)
+	retryNames := make([]string, 0)
 	if all {
 		valid = nil
 	}
-	unlock, packages, code := beginMutation()
+	if err := requireNix(); err != nil {
+		printError("Nix が必要です。Nix を導入してから再実行してください。変更は行っていません", err)
+		return 1
+	}
+	paths, unlock, state, code := beginMutation()
 	if code != 0 {
 		return code
 	}
 	defer unlock()
-
 	targets := valid
 	if all {
-		targets = sortedNames(packages)
+		targets = sortedNames(state.Packages)
 	}
 	known := make([]string, 0, len(targets))
 	for _, name := range targets {
-		if _, exists := packages[name]; !exists {
+		if _, exists := state.Packages[name]; !exists {
 			fmt.Fprintf(os.Stderr, "未登録のパッケージです: %s\n", name)
 			failed = true
 			continue
@@ -160,53 +228,107 @@ func upgrade(names []string) int {
 		}
 		return exitCode(failed)
 	}
-
 	latest, err := latestRevision()
 	if err != nil {
 		printError("最新の nixpkgs を取得できませんでした", err)
+		reportRetry("upgrade", known)
 		return 1
 	}
 	for _, name := range known {
-		oldRev := packages[name]
-		if oldRev == latest {
-			fmt.Printf("%s は最新です (%s)\n", name, shortRevision(oldRev))
+		old := state.Packages[name]
+		if err := verifyPackageRoot(paths, name, old); err != nil {
+			printError(name+" の GC root を確認できません", err)
+			failed = true
+			retryNames = append(retryNames, name)
 			continue
 		}
-		if err := buildPackage(name, latest); err != nil {
+		if err := diagnosePath(paths, old.Commands); err != nil {
+			fmt.Fprintf(os.Stderr, "%s\n", err)
+		}
+		if old.Revision == latest {
+			if err := ensurePackageLinks(paths, name, old); err != nil {
+				printError(name+" のコマンドを確認できません", err)
+				failed = true
+				retryNames = append(retryNames, name)
+				continue
+			}
+			fmt.Printf("%s は最新です (%s)\n", name, shortRevision(old.Revision))
+			continue
+		}
+		newRecord, err := buildPackage(paths, name, latest)
+		if err != nil {
 			printError(name+" の更新に失敗しました", err)
 			failed = true
+			retryNames = append(retryNames, name)
 			continue
 		}
-		updated := clonePackages(packages)
-		updated[name] = latest
-		if err := saveLock(updated); err != nil {
-			printError("ロックファイルを保存できませんでした", err)
+		commands := newRecord.Commands
+		if err := checkPackageConflicts(paths, name, commands, state); err != nil {
+			printError(name+" の更新を中止しました", err)
 			failed = true
+			retryNames = append(retryNames, name)
+			_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
 			continue
 		}
-		packages = updated
+		rollback, err := applyPackageLinks(paths, name, &old, newRecord, false)
+		if err != nil {
+			printError(name+" の更新を中止しました", err)
+			failed = true
+			retryNames = append(retryNames, name)
+			_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
+			continue
+		}
+		updated := cloneState(state)
+		updated.Packages[name] = newRecord
+		if err := saveState(paths, updated); err != nil {
+			if rollbackErr := rollback(); rollbackErr != nil {
+				printError("コマンド公開のロールバックにも失敗しました", rollbackErr)
+			}
+			printError("ユーザー状態を保存できませんでした", err)
+			failed = true
+			_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
+			continue
+		}
+		state = updated
 		fmt.Printf("%s を更新しました (%s)\n", name, shortRevision(latest))
-		if err := forgetRoot(name, oldRev); err != nil {
-			printError(name+" の古い GC root を削除できませんでした", err)
+		if err := forgetRoot(paths, old.Root, old.Output); err != nil {
+			reportRootCleanupFailure(paths, name, old, err)
 			failed = true
 		}
 	}
+	reportRetry("upgrade", retryNames)
 	return exitCode(failed)
 }
 
 func listPackages() int {
-	packages, err := loadLock()
+	paths, err := pathsForUser()
 	if err != nil {
-		printError("ロックファイルを読み込めませんでした", err)
+		printError("ユーザー状態の場所を確認できません", err)
 		return 1
 	}
-	names := sortedNames(packages)
+	state, err := loadState(paths)
+	if err != nil {
+		printError("ユーザー状態を読み込めませんでした", err)
+		return 1
+	}
+	names := sortedNames(state.Packages)
 	if len(names) == 0 {
 		fmt.Println("インストール済みのパッケージはありません")
 		return 0
 	}
 	for _, name := range names {
-		fmt.Printf("%s\t%s\n", name, shortRevision(packages[name]))
+		record := state.Packages[name]
+		fmt.Printf("%s\t%s\t%s\n", name, shortRevision(record.Revision), strings.Join(record.Commands, ","))
+		for _, command := range record.Commands {
+			candidate, managed := selectedPathCandidate(paths, command)
+			if candidate == "" {
+				fmt.Fprintf(os.Stderr, "%s: PATH 上の候補がありません\n", command)
+			} else if managed {
+				fmt.Printf("\t%s\tPATH候補: NixMug %s\n", command, candidate)
+			} else {
+				fmt.Printf("\t%s\tPATH候補: 外部 %s\n", command, candidate)
+			}
+		}
 	}
 	return 0
 }
@@ -216,58 +338,128 @@ func removePackages(names []string) int {
 		return usageError("remove にはパッケージ名が必要です")
 	}
 	valid, failed := uniqueValidNames(names)
+	retryNames := make([]string, 0)
 	if len(valid) == 0 {
 		return 1
 	}
-	unlock, packages, code := beginMutation()
+	paths, unlock, state, code := beginMutation()
 	if code != 0 {
 		return code
 	}
 	defer unlock()
-
 	for _, name := range valid {
-		rev, exists := packages[name]
+		old, exists := state.Packages[name]
 		if !exists {
 			fmt.Fprintf(os.Stderr, "未登録のパッケージです: %s\n", name)
 			failed = true
+			retryNames = append(retryNames, name)
 			continue
 		}
-		updated := clonePackages(packages)
-		delete(updated, name)
-		if err := saveLock(updated); err != nil {
-			printError("ロックファイルを保存できませんでした", err)
+		if err := verifyPackageRoot(paths, name, old); err != nil {
+			printError(name+" の GC root を確認できません", err)
 			failed = true
+			retryNames = append(retryNames, name)
 			continue
 		}
-		packages = updated
-		if err := forgetRoot(name, rev); err != nil {
-			printError(name+" の GC root を削除できませんでした", err)
+		rollback, err := applyPackageLinks(paths, name, &old, packageRecord{}, true)
+		if err != nil {
+			printError(name+" のコマンドを解放できません", err)
+			failed = true
+			retryNames = append(retryNames, name)
+			continue
+		}
+		updated := cloneState(state)
+		delete(updated.Packages, name)
+		if err := saveState(paths, updated); err != nil {
+			if rollbackErr := rollback(); rollbackErr != nil {
+				printError("コマンド公開のロールバックにも失敗しました", rollbackErr)
+			}
+			printError("ユーザー状態を保存できませんでした", err)
+			failed = true
+			retryNames = append(retryNames, name)
+			continue
+		}
+		state = updated
+		if err := forgetRoot(paths, old.Root, old.Output); err != nil {
+			reportRootCleanupFailure(paths, name, old, err)
 			failed = true
 			continue
 		}
 		fmt.Printf("%s を削除しました\n", name)
 	}
+	reportRetry("remove", retryNames)
 	return exitCode(failed)
 }
 
 func syncPackages() int {
-	unlock, packages, code := beginMutation()
+	if err := requireNix(); err != nil {
+		printError("Nix が必要です。Nix を導入してから再実行してください。変更は行っていません", err)
+		return 1
+	}
+	paths, unlock, state, code := beginMutation()
 	if code != 0 {
 		return code
 	}
 	defer unlock()
-
 	failed := false
-	for _, name := range sortedNames(packages) {
-		if err := buildPackage(name, packages[name]); err != nil {
-			printError(name+" のビルドに失敗しました", err)
+	failedPackages := false
+	for _, name := range sortedNames(state.Packages) {
+		record := state.Packages[name]
+		if err := verifyPackageRoot(paths, name, record); err != nil {
+			printError(name+" の GC root を確認できません", err)
 			failed = true
+			failedPackages = true
 			continue
 		}
-		fmt.Printf("%s を再ビルドしました (%s)\n", name, shortRevision(packages[name]))
+		if err := diagnosePath(paths, record.Commands); err != nil {
+			fmt.Fprintf(os.Stderr, "%s\n", err)
+		}
+		rootName, err := uniqueRootName(paths, name, record.Revision)
+		if err != nil {
+			printError(name+" の GC root 名を作成できません", err)
+			failed = true
+			failedPackages = true
+			continue
+		}
+		newRecord, err := buildPackageAt(paths, name, record.Revision, rootName, record.Output)
+		if err != nil {
+			printError(name+" のビルドに失敗しました", err)
+			failed = true
+			failedPackages = true
+			continue
+		}
+		rollback, err := applyPackageLinks(paths, name, &record, newRecord, false)
+		if err != nil {
+			printError(name+" のコマンドを復元できません", err)
+			failed = true
+			failedPackages = true
+			_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
+			continue
+		}
+		updated := cloneState(state)
+		updated.Packages[name] = newRecord
+		if err := saveState(paths, updated); err != nil {
+			if rollbackErr := rollback(); rollbackErr != nil {
+				printError("コマンド公開のロールバックにも失敗しました", rollbackErr)
+			}
+			printError("ユーザー状態を保存できませんでした", err)
+			failed = true
+			failedPackages = true
+			_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
+			continue
+		}
+		state = updated
+		fmt.Printf("%s を再構築しました (%s)\n", name, shortRevision(record.Revision))
+		if err := forgetRoot(paths, record.Root, record.Output); err != nil {
+			reportRootCleanupFailure(paths, name, record, err)
+			failed = true
+		}
 	}
-	if len(packages) == 0 {
-		fmt.Println("再ビルドするパッケージはありません")
+	if len(state.Packages) == 0 {
+		fmt.Println("再構築するパッケージはありません")
+	}
+	if failedPackages {
+		reportRetry("sync", nil)
 	}
 	return exitCode(failed)
 }
@@ -281,17 +473,22 @@ func runPackageCLI(args []string) int {
 		fmt.Fprintf(os.Stderr, "パッケージ名が不正です: %s\n", name)
 		return 1
 	}
-	packages, err := loadLock()
+	paths, err := pathsForUser()
 	if err != nil {
-		printError("ロックファイルを読み込めませんでした", err)
+		printError("ユーザー状態の場所を確認できません", err)
 		return 1
 	}
-	rev, exists := packages[name]
+	state, err := loadState(paths)
+	if err != nil {
+		printError("ユーザー状態を読み込めませんでした", err)
+		return 1
+	}
+	record, exists := state.Packages[name]
 	if !exists {
 		fmt.Fprintf(os.Stderr, "未登録のパッケージです: %s\n", name)
 		return 1
 	}
-	if err := runPackage(name, rev, args[1:]); err != nil {
+	if err := runPackage(name, record.Revision, args[1:]); err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			if exitErr.ExitCode() < 0 {
@@ -305,19 +502,38 @@ func runPackageCLI(args []string) int {
 	return 0
 }
 
-func beginMutation() (func(), map[string]string, int) {
-	unlock, err := lockWorkspace()
+func beginMutation() (userPaths, func(), lockState, int) {
+	paths, err := pathsForUser()
 	if err != nil {
-		printError("作業フォルダーをロックできませんでした", err)
-		return nil, nil, 1
+		printError("ユーザー状態の場所を確認できません", err)
+		return userPaths{}, nil, lockState{}, 1
 	}
-	packages, err := loadLock()
+	unlock, err := lockUser(paths)
+	if err != nil {
+		printError("ユーザー状態をロックできませんでした", err)
+		return userPaths{}, nil, lockState{}, 1
+	}
+	state, err := loadState(paths)
 	if err != nil {
 		unlock()
-		printError("ロックファイルを読み込めませんでした", err)
-		return nil, nil, 1
+		printError("ユーザー状態を読み込めませんでした", err)
+		return userPaths{}, nil, lockState{}, 1
 	}
-	return unlock, packages, 0
+	return paths, unlock, state, 0
+}
+
+func requireNix() error {
+	if _, err := exec.LookPath("nix"); err != nil {
+		return fmt.Errorf("nix コマンドが見つかりません: %w", err)
+	}
+	return nil
+}
+
+func optionalRecord(record packageRecord, exists bool) *packageRecord {
+	if !exists {
+		return nil
+	}
+	return &record
 }
 
 func uniqueValidNames(names []string) ([]string, bool) {
@@ -338,28 +554,126 @@ func uniqueValidNames(names []string) ([]string, bool) {
 	return valid, failed
 }
 
-func sortedNames(packages map[string]string) []string {
-	names := make([]string, 0, len(packages))
-	for name := range packages {
-		names = append(names, name)
+func checkPackageConflicts(paths userPaths, packageName string, commands []string, state lockState) error {
+	for _, command := range commands {
+		if command == "mug" || command == "nixmug" {
+			return fmt.Errorf("%s は NixMug のコマンド名として予約されています", command)
+		}
+		for owner, record := range state.Packages {
+			if owner == packageName {
+				continue
+			}
+			if contains(record.Commands, command) {
+				return fmt.Errorf("%s は既にパッケージ %s が管理しています", command, owner)
+			}
+		}
+		if _, owned := findCommandOwner(state, command); owned {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(paths.BinDir, command)); err == nil {
+			return fmt.Errorf("%s は既存のファイルまたはリンクです: %s。所有元を確認してから対処してください", command, filepath.Join(paths.BinDir, command))
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%s の公開先を確認できません: %w", command, err)
+		}
+		if conflict := pathConflict(paths, command); conflict != "" {
+			return fmt.Errorf("%s は PATH 上の既存コマンドと競合します: %s。競合元を確認してから対処してください", command, conflict)
+		}
 	}
-	sort.Strings(names)
-	return names
+	return nil
 }
 
-func clonePackages(packages map[string]string) map[string]string {
-	copy := make(map[string]string, len(packages)+1)
-	for name, rev := range packages {
-		copy[name] = rev
+func findCommandOwner(state lockState, command string) (string, bool) {
+	for owner, record := range state.Packages {
+		if contains(record.Commands, command) {
+			return owner, true
+		}
 	}
-	return copy
+	return "", false
 }
 
-func shortRevision(rev string) string {
-	if len(rev) > 7 {
-		return rev[:7]
+func diagnosePath(paths userPaths, commands []string) error {
+	var messages []string
+	for _, command := range commands {
+		inPath, other := pathStatus(paths, command)
+		if other != "" {
+			messages = append(messages, fmt.Sprintf("%s: PATH 上で別のコマンドが先に選ばれます (%s)。PATH の順序を確認してください", command, other))
+		} else if !inPath {
+			messages = append(messages, fmt.Sprintf("%s: %s が PATH にありません。新しいシェルで使うには PATH に追加してください", command, paths.BinDir))
+		}
 	}
-	return rev
+	if len(messages) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(messages, "\n"))
+}
+
+func pathConflict(paths userPaths, command string) string {
+	return firstPathCandidate(paths, command)
+}
+
+func pathStatus(paths userPaths, command string) (bool, string) {
+	pathDirs := filepath.SplitList(os.Getenv("PATH"))
+	binIndex := -1
+	for i, dir := range pathDirs {
+		if filepath.Clean(dir) == paths.BinDir {
+			binIndex = i
+			break
+		}
+	}
+	if binIndex < 0 {
+		return false, firstPathCandidate(paths, command)
+	}
+	for _, dir := range pathDirs[:binIndex] {
+		if candidate := executableAt(dir, command); candidate != "" {
+			return true, candidate
+		}
+	}
+	return true, ""
+}
+
+func firstPathCandidate(paths userPaths, command string) string {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if filepath.Clean(dir) == paths.BinDir {
+			continue
+		}
+		if candidate := executableAt(dir, command); candidate != "" {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func executableAt(dir, command string) string {
+	if dir == "" {
+		dir = "."
+	}
+	path := filepath.Join(dir, command)
+	info, err := os.Stat(path)
+	if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+		return path
+	}
+	return ""
+}
+
+func selectedPathCandidate(paths userPaths, command string) (string, bool) {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if dir == "" {
+			dir = "."
+		}
+		if candidate := executableAt(dir, command); candidate != "" {
+			return candidate, filepath.Clean(dir) == paths.BinDir
+		}
+	}
+	return "", false
+}
+
+func contains(values []string, value string) bool {
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
 }
 
 func printError(message string, err error) {
@@ -380,4 +694,26 @@ func exitCode(failed bool) int {
 		return 1
 	}
 	return 0
+}
+
+func reportRetry(command string, names []string) {
+	if command == "sync" {
+		fmt.Fprintln(os.Stderr, "再試行: nixmug sync")
+		return
+	}
+	if len(names) == 0 {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "再試行: nixmug %s %s\n", command, strings.Join(names, " "))
+}
+
+func reportRootCleanupFailure(paths userPaths, name string, record packageRecord, err error) {
+	root := packageRootForRecord(paths, record)
+	printError("GC root が残っています: "+root, err)
+	fmt.Fprintf(os.Stderr, "Nix の参照を確認: nix-store --query --roots %s\n", shellQuote(record.Output))
+	fmt.Fprintf(os.Stderr, "参照とリンク先を確認した後、この管理リンクだけを削除してください: rm %s\n", shellQuote(root))
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }

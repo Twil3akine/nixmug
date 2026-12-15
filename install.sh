@@ -1,0 +1,179 @@
+#!/bin/sh
+
+set -eu
+set -f
+
+fail() {
+  printf 'nixmug install: %s\n' "$*" >&2
+  exit 1
+}
+
+exists() {
+  [ -e "$1" ] || [ -L "$1" ]
+}
+
+require_directory() {
+  dir=$1
+  if [ -L "$dir" ]; then
+    fail "expected a real directory, found a symlink: $dir"
+  fi
+  if exists "$dir"; then
+    [ -d "$dir" ] || fail "expected a directory: $dir"
+  else
+    (umask 077 && mkdir "$dir") || fail "could not create directory: $dir"
+  fi
+}
+
+is_our_link() {
+  link=$1
+  target=$2
+  [ -L "$link" ] || return 1
+  [ "$(readlink "$link")" = "$target" ]
+}
+
+path_has_external_command() {
+  name=$1
+  target=$2
+  rest=${PATH-}
+  while :; do
+    case $rest in
+      *:*) dir=${rest%%:*}; rest=${rest#*:}; more=1 ;;
+      *) dir=$rest; more=0 ;;
+    esac
+    [ -n "$dir" ] || dir=.
+    candidate=$dir/$name
+    if exists "$candidate"; then
+      if ! is_our_link "$candidate" "$target"; then
+        return 0
+      fi
+    fi
+    [ "$more" -eq 1 ] || break
+  done
+  return 1
+}
+
+path_contains_local_bin() {
+  rest=${PATH-}
+  while :; do
+    case $rest in
+      *:*) dir=${rest%%:*}; rest=${rest#*:}; more=1 ;;
+      *) dir=$rest; more=0 ;;
+    esac
+    while [ "$dir" != / ] && [ "${dir%/}" != "$dir" ]; do
+      dir=${dir%/}
+    done
+    [ "$dir" = "$BIN_DIR" ] && return 0
+    [ "$more" -eq 1 ] || break
+  done
+  return 1
+}
+
+[ -n "${HOME-}" ] || fail 'HOME is empty; set it to an absolute home directory and retry.'
+case $HOME in
+  /*) ;;
+  *) fail 'HOME must be an absolute path.' ;;
+esac
+case "/$HOME/" in
+  */./*|*/../*) fail 'HOME cannot contain dot or dot-dot path components.' ;;
+esac
+while [ "$HOME" != / ] && [ "${HOME%/}" != "$HOME" ]; do
+  HOME=${HOME%/}
+done
+[ "$HOME" != / ] || fail 'HOME cannot be the filesystem root.'
+[ ! -L "$HOME" ] || fail 'HOME cannot be a symbolic link.'
+[ -d "$HOME" ] || fail "HOME is not an existing directory: $HOME"
+resolved_home=$(CDPATH= cd -P "$HOME" 2>/dev/null && pwd -P) || fail 'HOME cannot be resolved as a physical directory.'
+[ "$resolved_home" != / ] || fail 'HOME cannot resolve to the filesystem root.'
+
+SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" 2>/dev/null && pwd -P) || fail 'could not locate the source directory.'
+BIN_DIR=$HOME/.local/bin
+SHARE_DIR=$HOME/.local/share
+APP_DIR=$SHARE_DIR/nixmug
+CLI_DIR=$APP_DIR/cli
+REAL_BIN=$CLI_DIR/nixmug
+MARKER=$CLI_DIR/.nixmug-development-install
+NIXMUG_LINK=$BIN_DIR/nixmug
+MUG_LINK=$BIN_DIR/mug
+
+require_directory "$HOME/.local"
+require_directory "$SHARE_DIR"
+require_directory "$APP_DIR"
+require_directory "$CLI_DIR"
+require_directory "$BIN_DIR"
+
+owned=0
+if exists "$MARKER"; then
+  [ -f "$MARKER" ] && [ ! -L "$MARKER" ] || fail "unrecognized install marker: $MARKER"
+  IFS= read -r marker_value < "$MARKER" || marker_value=
+  [ "$marker_value" = 'nixmug-development-install-v1' ] || fail "unrecognized install marker: $MARKER"
+  owned=1
+fi
+
+if exists "$REAL_BIN"; then
+  [ "$owned" -eq 1 ] || fail "refusing to overwrite an unmanaged file: $REAL_BIN"
+  [ -f "$REAL_BIN" ] && [ ! -L "$REAL_BIN" ] || fail "managed executable path is not a regular file: $REAL_BIN"
+fi
+
+if exists "$NIXMUG_LINK" && ! is_our_link "$NIXMUG_LINK" "$REAL_BIN"; then
+  fail "refusing to overwrite an existing nixmug command: $NIXMUG_LINK"
+fi
+if path_has_external_command nixmug "$REAL_BIN"; then
+  fail 'another nixmug command is already on PATH; it was left untouched.'
+fi
+
+if exists "$MUG_LINK" && ! is_our_link "$MUG_LINK" "$REAL_BIN"; then
+  mug_destination_conflict=1
+else
+  mug_destination_conflict=0
+fi
+
+tmp_bin=
+tmp_marker=
+cleanup() {
+  [ -z "$tmp_bin" ] || rm -f "$tmp_bin"
+  [ -z "$tmp_marker" ] || rm -f "$tmp_marker"
+}
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+
+tmp_bin=$(mktemp "$CLI_DIR/.nixmug-build.XXXXXX") || fail "could not create a temporary file in $CLI_DIR"
+if [ "$owned" -eq 0 ]; then
+  tmp_marker=$(mktemp "$CLI_DIR/.nixmug-marker.XXXXXX") || fail "could not create a temporary file in $CLI_DIR"
+  printf '%s\n' 'nixmug-development-install-v1' > "$tmp_marker"
+fi
+
+(CDPATH= cd "$SCRIPT_DIR" && go build -o "$tmp_bin" .) || fail 'go build failed.'
+chmod 755 "$tmp_bin" || fail "could not set executable permissions: $tmp_bin"
+
+if [ "$owned" -eq 0 ]; then
+  mv "$tmp_marker" "$MARKER" || fail "could not create install marker: $MARKER"
+  tmp_marker=
+fi
+mv -f "$tmp_bin" "$REAL_BIN" || fail "could not install executable: $REAL_BIN"
+tmp_bin=
+
+if ! exists "$NIXMUG_LINK"; then
+  ln -s "$REAL_BIN" "$NIXMUG_LINK" || fail "could not create command link: $NIXMUG_LINK"
+fi
+
+if path_has_external_command mug "$REAL_BIN"; then
+  if is_our_link "$MUG_LINK" "$REAL_BIN"; then
+    rm "$MUG_LINK" || fail "could not remove the managed mug link that would shadow an existing command: $MUG_LINK"
+  fi
+  mug_path_conflict=1
+else
+  mug_path_conflict=0
+fi
+
+if [ "$mug_destination_conflict" -eq 0 ] && [ "$mug_path_conflict" -eq 0 ] && ! exists "$MUG_LINK"; then
+  ln -s "$REAL_BIN" "$MUG_LINK" || fail "could not create command link: $MUG_LINK"
+fi
+
+printf 'Installed development CLI: %s\n' "$REAL_BIN"
+if [ "$mug_destination_conflict" -eq 1 ] || [ "$mug_path_conflict" -eq 1 ]; then
+  printf 'An existing mug command was preserved; use the full command: %s\n' "$NIXMUG_LINK"
+fi
+if ! path_contains_local_bin; then
+  printf 'Add %s to PATH manually for new zsh terminals: export PATH="$HOME/.local/bin:$PATH" in ~/.zprofile.\n' "$BIN_DIR"
+  printf 'For fish, add this line to ~/.config/fish/config.fish: fish_add_path "$HOME/.local/bin".\n'
+fi

@@ -48,7 +48,7 @@ Home Manager、Nix profile、Homebrew などが管理する対象は競合箇所
 
 `@22` は 22 系内で更新し、`@22.1.0` は固定します。一括・個別 upgrade とも固定指定はエラーなく更新対象から除外します。sync は記録したバージョンを復元します。
 
-別名の衝突や不明な指定バージョンでは既存項目とコマンドを保ち、別バージョンへ黙って置き換えません。別名導入は npm CLI の移行を行いません。機能は現行プロトタイプに未実装です。
+別名の衝突や不明な指定バージョンでは既存項目とコマンドを保ち、別バージョンへ黙って置き換えません。別名導入は npm CLI の移行を行いません。別名とバージョン指定は第1段階の対象外で、後続段階の機能です。
 
 #### 受け入れ条件
 
@@ -102,6 +102,10 @@ Home Manager、Nix profile、Homebrew などが管理する対象は競合箇所
 
 Nix の概念を教える機能や学習教材は提供しません。
 
-## 現行プロトタイプとの区別
+## 旧試作と第1段階の実装
 
-現在の Go プロトタイプは旧名称 `nixbrew` を使い、コマンドを実行したディレクトリごとに `nixbrew.lock` と `.nixbrew/` で状態を管理します。`install`、`upgrade`、`list`、`remove`、`sync`、`run` を実装していますが、NixMug の初回導入、ユーザー単位の共有状態、通常名での起動、npm CLI の移行、競合診断、`doctor`、`rollback` は未実装です。現状は[README](README.md)、実装は[`main.go`](main.go)、[`state.go`](state.go)、[`nix.go`](nix.go)を参照してください。
+旧 `nixbrew` 試作はコマンドを実行したディレクトリごとに `nixbrew.lock` と `.nixbrew/` で状態を管理します。この状態は新しいユーザー単位の管理へ移行せず、別の状態として残します。
+
+第1段階では既存の Nix を使うユーザー単位の CLI とインストーラーを実装しました。対象コマンドは `install`、`upgrade`、`list`、`remove`、`sync`、`run` です。ロックファイルは `$HOME/.local/share/nixmug/nixmug.lock` に置き、`mug` と `nixmug` から同じ管理状態を操作します。現在の案内は[README](README.md)を参照してください。
+
+Nix 自体の導入、npm CLI の移行と競合診断、別名、`doctor`、`rollback` は後続段階です。この実装順は本書の初回要件や提案を変更しません。

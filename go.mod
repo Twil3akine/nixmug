@@ -1,3 +1,3 @@
-module nixbrew
+module nixmug
 
 go 1.22

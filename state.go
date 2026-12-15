@@ -8,102 +8,312 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
 )
 
 const (
-	lockFileName = "nixbrew.lock"
-	stateDirName = ".nixbrew"
+	stateDirName = "nixmug"
+	binDirName   = "bin"
+	lockVersion  = 1
 )
 
 var (
 	namePattern     = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_+-]*$`)
+	commandPattern  = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
 	revisionPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
-// loadLock reads the cwd-local lock file. A missing file means no packages are
-// locked; malformed JSON and invalid entries are returned as errors.
-func loadLock() (map[string]string, error) {
-	path := filepath.Join(".", lockFileName)
-	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return map[string]string{}, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("ロックファイルを確認できません: %w", err)
-	}
-	if !info.Mode().IsRegular() {
-		return nil, errors.New("nixbrew.lockは通常ファイルである必要があります")
-	}
+type packageRecord struct {
+	Revision string   `json:"revision"`
+	Root     string   `json:"root"`
+	Output   string   `json:"output"`
+	Commands []string `json:"commands"`
+}
 
-	data, err := os.ReadFile(path)
+type lockState struct {
+	Version  int                      `json:"version"`
+	Packages map[string]packageRecord `json:"packages"`
+}
+
+type userPaths struct {
+	Home     string
+	StateDir string
+	LockFile string
+	LockPath string
+	BinDir   string
+}
+
+func pathsForUser() (userPaths, error) {
+	home := os.Getenv("HOME")
+	if home == "" || !filepath.IsAbs(home) {
+		return userPaths{}, errors.New("HOMEには絶対パスを指定してください")
+	}
+	home = filepath.Clean(home)
+	if home == string(filepath.Separator) {
+		return userPaths{}, errors.New("HOMEにファイルシステムのルートは指定できません")
+	}
+	info, err := os.Lstat(home)
 	if err != nil {
-		return nil, fmt.Errorf("ロックファイルを読み込めません: %w", err)
+		return userPaths{}, fmt.Errorf("HOMEを確認できません: %w", err)
 	}
-	var packages map[string]string
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return userPaths{}, errors.New("HOMEはシンボリックリンクではないディレクトリである必要があります")
+	}
+	if err := verifyManagedDirectory(home, false); err != nil {
+		return userPaths{}, err
+	}
+	localDir := filepath.Join(home, ".local")
+	shareDir := filepath.Join(localDir, "share")
+	stateDir := filepath.Join(shareDir, stateDirName)
+	binDir := filepath.Join(localDir, binDirName)
+	return userPaths{
+		Home:     home,
+		StateDir: stateDir,
+		LockFile: filepath.Join(stateDir, "nixmug.lock"),
+		LockPath: filepath.Join(stateDir, "lock"),
+		BinDir:   binDir,
+	}, nil
+}
+
+func ensureUserDirs(paths userPaths) error {
+	if err := ensureDirectoryChain(paths.Home, filepath.Join(paths.Home, ".local"), 0o700); err != nil {
+		return err
+	}
+	if err := ensureDirectoryChain(paths.Home, filepath.Join(paths.Home, ".local", "share"), 0o700); err != nil {
+		return err
+	}
+	if err := ensureDirectoryChain(paths.Home, paths.StateDir, 0o700); err != nil {
+		return err
+	}
+	if err := ensureDirectoryChain(paths.Home, paths.BinDir, 0o700); err != nil {
+		return err
+	}
+	for _, dir := range []string{filepath.Join(paths.Home, ".local"), filepath.Join(paths.Home, ".local", "share"), paths.BinDir} {
+		if err := verifyManagedDirectory(dir, false); err != nil {
+			return err
+		}
+	}
+	return verifyManagedDirectory(paths.StateDir, true)
+}
+
+func verifyManagedDirectory(path string, private bool) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("管理ディレクトリを確認できません (%s): %w", path, err)
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("管理パスはシンボリックリンクではないディレクトリである必要があります: %s", path)
+	}
+	if info.Mode().Perm()&0o022 != 0 || (private && info.Mode().Perm()&0o077 != 0) {
+		return fmt.Errorf("管理ディレクトリの権限が安全ではありません: %s", path)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != os.Geteuid() {
+		return fmt.Errorf("管理ディレクトリの所有者が現在のユーザーではありません: %s", path)
+	}
+	return nil
+}
+
+func ensureDirectoryChain(home, target string, mode os.FileMode) error {
+	if !filepath.IsAbs(target) || !withinDirectory(home, target) {
+		return fmt.Errorf("管理ディレクトリのパスが不正です: %s", target)
+	}
+	rel, err := filepath.Rel(home, target)
+	if err != nil {
+		return err
+	}
+	current := home
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "." || part == "" {
+			continue
+		}
+		current = filepath.Join(current, part)
+		if err := os.Mkdir(current, mode); err != nil && !errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("管理ディレクトリを作成できません (%s): %w", current, err)
+		}
+		info, err := os.Lstat(current)
+		if err != nil {
+			return fmt.Errorf("管理ディレクトリを確認できません (%s): %w", current, err)
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("管理パスはシンボリックリンクではないディレクトリである必要があります: %s", current)
+		}
+	}
+	return nil
+}
+
+func withinDirectory(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func lockUser(paths userPaths) (func(), error) {
+	if err := ensureUserDirs(paths); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(paths.LockPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("ユーザー状態をロックできません: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+		file.Close()
+		if err != nil {
+			return nil, fmt.Errorf("ユーザーロックを確認できません: %w", err)
+		}
+		return nil, errors.New("ユーザーロックは通常ファイルである必要があります")
+	}
+	if err := verifyManagedFileOwner(info, paths.LockPath); err != nil {
+		file.Close()
+		return nil, err
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		file.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, errors.New("別の nixmug 処理が実行中です")
+		}
+		return nil, fmt.Errorf("ユーザー状態をロックできません: %w", err)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+			_ = file.Close()
+		})
+	}, nil
+}
+
+func loadState(paths userPaths) (lockState, error) {
+	info, err := os.Lstat(paths.LockFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return lockState{Version: lockVersion, Packages: map[string]packageRecord{}}, nil
+	}
+	if err != nil {
+		return lockState{}, fmt.Errorf("ユーザー状態を確認できません: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o077 != 0 {
+		return lockState{}, errors.New("nixmug.lockは通常ファイルである必要があります")
+	}
+	if err := verifyManagedFileOwner(info, paths.LockFile); err != nil {
+		return lockState{}, err
+	}
+	data, err := os.ReadFile(paths.LockFile)
+	if err != nil {
+		return lockState{}, fmt.Errorf("ユーザー状態を読み込めません: %w", err)
+	}
+	var state lockState
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
-	if err := decoder.Decode(&packages); err != nil {
-		return nil, fmt.Errorf("nixbrew.lockのJSONが不正です: %w", err)
-	}
-	if packages == nil {
-		return nil, errors.New("nixbrew.lockはJSONオブジェクトである必要があります")
+	if err := decoder.Decode(&state); err != nil {
+		return lockState{}, fmt.Errorf("nixmug.lockのJSONが不正です: %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return nil, errors.New("nixbrew.lockに余分なデータがあります")
+			return lockState{}, errors.New("nixmug.lockに余分なデータがあります")
 		}
-		return nil, fmt.Errorf("nixbrew.lockのJSONが不正です: %w", err)
+		return lockState{}, fmt.Errorf("nixmug.lockのJSONが不正です: %w", err)
 	}
-	if err := validatePackages(packages); err != nil {
-		return nil, err
+	if state.Version != lockVersion || state.Packages == nil {
+		return lockState{}, errors.New("nixmug.lockの形式またはバージョンが不正です")
 	}
-	return packages, nil
+	if err := validateState(state); err != nil {
+		return lockState{}, err
+	}
+	return state, nil
 }
 
-// saveLock writes a deterministic, indented JSON lock file using a temporary
-// file in the same directory so rename is atomic on the local filesystem.
-func saveLock(packages map[string]string) error {
-	if err := ensureStateDir(); err != nil {
+func saveState(paths userPaths, state lockState) error {
+	if err := ensureUserDirs(paths); err != nil {
 		return err
 	}
-	if packages == nil {
-		return errors.New("パッケージ一覧は空のJSONオブジェクトで指定してください")
-	}
-	if err := validatePackages(packages); err != nil {
+	if err := validateState(state); err != nil {
 		return err
 	}
-
-	data, err := json.MarshalIndent(packages, "", "  ")
+	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
-		return fmt.Errorf("ロックファイルをJSON化できません: %w", err)
+		return fmt.Errorf("ユーザー状態をJSON化できません: %w", err)
 	}
 	data = append(data, '\n')
-	file, err := os.CreateTemp(".", ".nixbrew.lock-*")
+	file, err := os.CreateTemp(paths.StateDir, ".nixmug.lock-*")
 	if err != nil {
-		return fmt.Errorf("ロックファイルの一時ファイルを作成できません: %w", err)
+		return fmt.Errorf("ユーザー状態の一時ファイルを作成できません: %w", err)
 	}
 	tempPath := file.Name()
 	defer os.Remove(tempPath)
 	if err := file.Chmod(0o600); err != nil {
 		file.Close()
-		return fmt.Errorf("一時ファイルの権限を設定できません: %w", err)
+		return fmt.Errorf("ユーザー状態の権限を設定できません: %w", err)
 	}
 	if _, err := file.Write(data); err != nil {
 		file.Close()
-		return fmt.Errorf("ロックファイルを書き込めません: %w", err)
+		return fmt.Errorf("ユーザー状態を書き込めません: %w", err)
 	}
 	if err := file.Sync(); err != nil {
 		file.Close()
-		return fmt.Errorf("ロックファイルを同期できません: %w", err)
+		return fmt.Errorf("ユーザー状態を同期できません: %w", err)
 	}
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("一時ファイルを閉じられません: %w", err)
 	}
-	if err := os.Rename(tempPath, filepath.Join(".", lockFileName)); err != nil {
-		return fmt.Errorf("ロックファイルを更新できません: %w", err)
+	if info, err := os.Lstat(paths.LockFile); err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o077 != 0 {
+			return errors.New("nixmug.lockは通常ファイルである必要があります")
+		}
+		if err := verifyManagedFileOwner(info, paths.LockFile); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("ユーザー状態を確認できません: %w", err)
+	}
+	if err := os.Rename(tempPath, paths.LockFile); err != nil {
+		return fmt.Errorf("ユーザー状態を更新できません: %w", err)
+	}
+	return nil
+}
+
+func verifyManagedFileOwner(info os.FileInfo, path string) error {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != os.Geteuid() {
+		return fmt.Errorf("管理ファイルの所有者が現在のユーザーではありません: %s", path)
+	}
+	return nil
+}
+
+func validateState(state lockState) error {
+	if state.Version != lockVersion || state.Packages == nil {
+		return errors.New("ユーザー状態の形式が不正です")
+	}
+	owned := map[string]string{}
+	for name, record := range state.Packages {
+		if !validName(name) {
+			return fmt.Errorf("パッケージ名が不正です: %q", name)
+		}
+		if !validRevision(record.Revision) {
+			return fmt.Errorf("リビジョンが不正です: %q", record.Revision)
+		}
+		if record.Root == "" || filepath.Base(record.Root) != record.Root || record.Root == "." || record.Root == ".." || !strings.HasPrefix(record.Root, name+"-"+record.Revision) {
+			return fmt.Errorf("GC root 名が不正です: %q", record.Root)
+		}
+		if record.Output == "" || !filepath.IsAbs(record.Output) {
+			return fmt.Errorf("Nix 出力先が不正です: %q", record.Output)
+		}
+		commands := append([]string(nil), record.Commands...)
+		sort.Strings(commands)
+		for i, command := range commands {
+			if !validCommand(command) || command == "mug" || command == "nixmug" {
+				return fmt.Errorf("公開コマンド名が不正または予約済みです: %q", command)
+			}
+			if i > 0 && commands[i-1] == command {
+				return fmt.Errorf("公開コマンドが重複しています: %q", command)
+			}
+			if owner, exists := owned[command]; exists && owner != name {
+				return fmt.Errorf("公開コマンド %q は複数のパッケージに登録されています", command)
+			}
+			owned[command] = name
+		}
 	}
 	return nil
 }
@@ -112,70 +322,35 @@ func validName(name string) bool {
 	return namePattern.MatchString(name)
 }
 
+func validCommand(name string) bool {
+	return commandPattern.MatchString(name)
+}
+
 func validRevision(rev string) bool {
 	return revisionPattern.MatchString(rev)
 }
 
-func validatePackages(packages map[string]string) error {
-	for name, revision := range packages {
-		if !validName(name) {
-			return fmt.Errorf("パッケージ名が不正です: %q", name)
-		}
-		if !validRevision(revision) {
-			return fmt.Errorf("リビジョンが不正です: %q", revision)
-		}
+func cloneState(state lockState) lockState {
+	copy := lockState{Version: state.Version, Packages: make(map[string]packageRecord, len(state.Packages)+1)}
+	for name, record := range state.Packages {
+		record.Commands = append([]string(nil), record.Commands...)
+		copy.Packages[name] = record
 	}
-	return nil
+	return copy
 }
 
-// lockWorkspace takes a nonblocking exclusive advisory lock for this cwd.
-// The state directory is created for mutations and may not be a symlink.
-func lockWorkspace() (func(), error) {
-	if err := ensureStateDir(); err != nil {
-		return nil, err
+func sortedNames(packages map[string]packageRecord) []string {
+	names := make([]string, 0, len(packages))
+	for name := range packages {
+		names = append(names, name)
 	}
-	path := filepath.Join(stateDirName, "lock")
-	if info, err := os.Lstat(path); err == nil {
-		if !info.Mode().IsRegular() {
-			return nil, errors.New(".nixbrew/lockは通常ファイルである必要があります")
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("ワークスペースロックを確認できません: %w", err)
-	}
-
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("ワークスペースロックを開けません: %w", err)
-	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		file.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-			return nil, errors.New("別のnixbrew処理が実行中です")
-		}
-		return nil, fmt.Errorf("ワークスペースをロックできません: %w", err)
-	}
-
-	var once sync.Once
-	unlock := func() {
-		once.Do(func() {
-			_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-			_ = file.Close()
-		})
-	}
-	return unlock, nil
+	sort.Strings(names)
+	return names
 }
 
-func ensureStateDir() error {
-	path := filepath.Join(".", stateDirName)
-	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return fmt.Errorf(".nixbrewディレクトリを作成できません: %w", err)
+func shortRevision(rev string) string {
+	if len(rev) > 7 {
+		return rev[:7]
 	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return fmt.Errorf(".nixbrewディレクトリを確認できません: %w", err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return errors.New(".nixbrewはシンボリックリンクではないディレクトリである必要があります")
-	}
-	return nil
+	return rev
 }
