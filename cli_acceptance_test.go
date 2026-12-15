@@ -40,7 +40,7 @@ func newMugHarness(t *testing.T) *mugHarness {
 		oldEnv:    make(map[string]string),
 		oldEnvSet: make(map[string]bool),
 	}
-	for _, key := range []string{"HOME", "PATH", "NIXMUG_TEST_REV", "NIXMUG_FAIL_REV", "NIXMUG_FAIL_PACKAGE", "NIXMUG_TEST_MAIN_PROGRAM", "NIXMUG_TEST_NODE_VERSION", "NIXMUG_TEST_STORE", "NIXMUG_FAKE_NIX_LOG"} {
+	for _, key := range []string{"HOME", "PATH", "NIXMUG_TEST_REV", "NIXMUG_FAIL_REV", "NIXMUG_FAIL_PACKAGE", "NIXMUG_TEST_MAIN_PROGRAM", "NIXMUG_TEST_NODE_VERSION", "NIXMUG_TEST_OLD_NODE_VERSION", "NIXMUG_TEST_STORE", "NIXMUG_FAKE_NIX_LOG"} {
 		value, ok := os.LookupEnv(key)
 		h.oldEnv[key] = value
 		h.oldEnvSet[key] = ok
@@ -65,21 +65,39 @@ func newMugHarness(t *testing.T) *mugHarness {
 		t.Fatal(err)
 	}
 	for key, value := range map[string]string{
-		"HOME":                     h.home,
-		"PATH":                     h.fakeBin,
-		"NIXMUG_TEST_REV":          revOne,
-		"NIXMUG_FAIL_REV":          "",
-		"NIXMUG_FAIL_PACKAGE":      "",
-		"NIXMUG_TEST_MAIN_PROGRAM": "",
-		"NIXMUG_TEST_NODE_VERSION": "",
-		"NIXMUG_TEST_STORE":        h.store,
-		"NIXMUG_FAKE_NIX_LOG":      h.logFile,
+		"HOME":                         h.home,
+		"PATH":                         h.fakeBin,
+		"NIXMUG_TEST_REV":              revOne,
+		"NIXMUG_FAIL_REV":              "",
+		"NIXMUG_FAIL_PACKAGE":          "",
+		"NIXMUG_TEST_MAIN_PROGRAM":     "",
+		"NIXMUG_TEST_NODE_VERSION":     "",
+		"NIXMUG_TEST_OLD_NODE_VERSION": "",
+		"NIXMUG_TEST_STORE":            h.store,
+		"NIXMUG_FAKE_NIX_LOG":          h.logFile,
 	} {
 		if err := os.Setenv(key, value); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return h
+}
+
+func TestMugUnspecifiedUpgradeRejectsOlderStableVersion(t *testing.T) {
+	h := newMugHarness(t)
+	dir, _ := newProjectDirs(t)
+	h.setenv(t, "NIXMUG_TEST_OLD_NODE_VERSION", "23.5.0")
+	if code, _, stderr := h.invoke(t, dir, "install", "nodejs"); code != 0 {
+		t.Fatalf("install nodejs failed: %s", stderr)
+	}
+	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
+	h.setenv(t, "NIXMUG_TEST_NODE_VERSION", "20.5.0")
+	if code, _, stderr := h.invoke(t, dir, "upgrade", "nodejs"); code == 0 || !strings.Contains(stderr, "明示的な rollback") {
+		t.Fatalf("downgrade was not rejected: code=%d stderr=%s", code, stderr)
+	}
+	if got := h.lock(t)["nodejs"]; got != revOne {
+		t.Fatalf("rejected downgrade changed revision to %q", got)
+	}
 }
 
 func (h *mugHarness) setenv(t *testing.T, key, value string) {
@@ -290,6 +308,76 @@ func TestMugUpgradeFailurePreservesCommandAndSyncRepairsLink(t *testing.T) {
 		t.Fatalf("sync changed history: %s, %v", lockData, err)
 	}
 	assertFakeNixOnly(t, h)
+}
+
+func TestMugRollbackUsesRecordedVersionAndSwapsHistory(t *testing.T) {
+	h := newMugHarness(t)
+	dir, _ := newProjectDirs(t)
+	installRipgrep(t, h, dir)
+	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
+	if code, _, stderr := h.invoke(t, dir, "upgrade", "ripgrep"); code != 0 {
+		t.Fatalf("upgrade failed: %s", stderr)
+	}
+	if code, _, stderr := h.invoke(t, dir, "rollback", "ripgrep"); code != 0 {
+		t.Fatalf("rollback failed: %s", stderr)
+	}
+	if got, err := h.runRG(t, dir, h.publicBin+string(os.PathListSeparator)+h.fakeBin); err != nil || got != "ripgrep 14.1.0" {
+		t.Fatalf("rollback command = %q, %v", got, err)
+	}
+	if got := h.lock(t)["ripgrep"]; got != revOne {
+		t.Fatalf("rollback revision = %q, want %q", got, revOne)
+	}
+	// A second rollback toggles back to the version held before the first one.
+	if code, _, stderr := h.invoke(t, dir, "rollback", "ripgrep"); code != 0 {
+		t.Fatalf("second rollback failed: %s", stderr)
+	}
+	if got := h.lock(t)["ripgrep"]; got != revTwo {
+		t.Fatalf("second rollback revision = %q, want %q", got, revTwo)
+	}
+	var state struct {
+		Packages map[string]struct {
+			Previous *struct {
+				Revision string `json:"revision"`
+				Root     string `json:"root"`
+				Output   string `json:"output"`
+			} `json:"previous"`
+		} `json:"packages"`
+	}
+	data, err := os.ReadFile(h.stateFile)
+	if err != nil || json.Unmarshal(data, &state) != nil {
+		t.Fatalf("read lock before rebuild rollback: %v", err)
+	}
+	prev := state.Packages["ripgrep"].Previous
+	if err := os.Remove(filepath.Join(filepath.Dir(h.stateFile), prev.Root)); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, stderr := h.invoke(t, dir, "rollback", "ripgrep"); code != 0 {
+		t.Fatalf("rollback could not rebuild recorded revision: %s", stderr)
+	}
+	if got := h.lock(t)["ripgrep"]; got != revOne {
+		t.Fatalf("rebuilt rollback revision = %q, want %q", got, revOne)
+	}
+
+	// When the retained root is missing and that exact revision cannot build,
+	// rollback must leave the current record and command usable.
+	data, err = os.ReadFile(h.stateFile)
+	if err != nil || json.Unmarshal(data, &state) != nil {
+		t.Fatalf("read lock: %v", err)
+	}
+	prev = state.Packages["ripgrep"].Previous
+	if err := os.Remove(filepath.Join(filepath.Dir(h.stateFile), prev.Root)); err != nil {
+		t.Fatal(err)
+	}
+	h.setenv(t, "NIXMUG_FAIL_REV", prev.Revision)
+	if code, _, _ := h.invoke(t, dir, "rollback", "ripgrep"); code == 0 {
+		t.Fatal("rollback unexpectedly succeeded with unavailable recorded revision")
+	}
+	if got := h.lock(t)["ripgrep"]; got != revOne {
+		t.Fatalf("failed rollback changed current revision to %q", got)
+	}
+	if got, err := h.runRG(t, dir, h.publicBin+string(os.PathListSeparator)+h.fakeBin); err != nil || got != "ripgrep 14.1.0" {
+		t.Fatalf("failed rollback damaged command = %q, %v", got, err)
+	}
 }
 
 func TestMugRemoveRevealsExternalCommand(t *testing.T) {
@@ -541,11 +629,20 @@ case "$1" in
       printf '"%s"\n' "$NIXMUG_TEST_MAIN_PROGRAM"
       exit 0
     fi
-    if [ "$field" = version ] && [ "$attr" = nodejs_22 ] && [ -n "${NIXMUG_TEST_NODE_VERSION:-}" ]; then
-      printf '"%s"\n' "$NIXMUG_TEST_NODE_VERSION"
-      exit 0
+    if [ "$field" = version ] && { [ "$attr" = nodejs_22 ] || [ "$attr" = nodejs ]; }; then
+      if [ "$rev" = "1111111111111111111111111111111111111111" ] && [ -n "${NIXMUG_TEST_OLD_NODE_VERSION:-}" ]; then
+        printf '"%s"\n' "$NIXMUG_TEST_OLD_NODE_VERSION"
+        exit 0
+      fi
+      if [ -n "${NIXMUG_TEST_NODE_VERSION:-}" ]; then
+        printf '"%s"\n' "$NIXMUG_TEST_NODE_VERSION"
+        exit 0
+      fi
     fi
     case "$rev:$attr:$field" in
+      1111111111111111111111111111111111111111:ripgrep:version) printf '"14.1.0"\n' ;;
+      2222222222222222222222222222222222222222:ripgrep:version) printf '"14.1.1"\n' ;;
+      3333333333333333333333333333333333333333:ripgrep:version) printf '"14.1.2"\n' ;;
       8a9a1e6369d83265d9a21dc62ced894b3e08edb4:nodejs_22:version) printf '"22.1.0"\n' ;;
       8a9a1e6369d83265d9a21dc62ced894b3e08edb4:nodejs_22:mainProgram) printf '"node"\n' ;;
       72a34294124e3cd4456561593ca31c92dfe2faa2:nodejs_22:version) printf '"22.24.0"\n' ;;

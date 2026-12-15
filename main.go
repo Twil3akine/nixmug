@@ -13,6 +13,7 @@ import (
 const usage = `使い方:
   nixmug install NAME... [--as COMMAND]
   nixmug upgrade [NAME... | --all]
+  nixmug rollback NAME
   nixmug list
   nixmug doctor COMMAND
   nixmug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE] [--apply]
@@ -40,6 +41,11 @@ func runCLI(args []string) int {
 		return install(args[1:])
 	case "upgrade":
 		return upgrade(args[1:])
+	case "rollback":
+		if len(args) != 2 || !validName(args[1]) {
+			return usageError("rollback には有効な管理名を1つ指定してください")
+		}
+		return rollbackPackage(args[1])
 	case "list":
 		if len(args) != 1 {
 			return usageError("list に引数は指定できません")
@@ -377,7 +383,21 @@ func upgrade(names []string) int {
 			newRecord.ResolvedVersion = old.ResolvedVersion
 			newRecord.MainProgram = old.MainProgram
 		}
+		oldVersion, oldKnown, oldVersionErr := evalPackageVersion(context.Background(), "nix", old.Revision, packageAttribute(name, old))
+		newVersion, newKnown, newVersionErr := evalPackageVersion(context.Background(), "nix", newRecord.Revision, packageAttribute(name, newRecord))
+		if oldVersionErr == nil && newVersionErr == nil && oldKnown && newKnown {
+			if compared, compareErr := compareSemver(newVersion, oldVersion); compareErr == nil && compared < 0 {
+				printError(name+" の更新を中止しました", fmt.Errorf("更新候補 %s は現在の版 %s より古いため更新しません。明示的な rollback のみ版を戻せます", newVersion, oldVersion))
+				failed = true
+				retryNames = append(retryNames, name)
+				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
+				continue
+			}
+		}
 		sameVersion := samePackageVersion(old, newRecord)
+		if oldVersionErr == nil && newVersionErr == nil && oldKnown && newKnown {
+			sameVersion = oldVersion == newVersion
+		}
 		newRecord.Previous = old.Previous
 		if !sameVersion {
 			newRecord.Previous = versionRecordFrom(old)
@@ -456,6 +476,112 @@ func samePackageVersion(a, b packageRecord) bool {
 		return a.ResolvedVersion == b.ResolvedVersion && a.Attribute == b.Attribute
 	}
 	return a.Output == b.Output
+}
+
+func rollbackPackage(name string) int {
+	paths, unlock, state, code := beginMutation()
+	if code != 0 {
+		return code
+	}
+	defer unlock()
+	current, exists := state.Packages[name]
+	if !exists {
+		fmt.Fprintf(os.Stderr, "未登録のパッケージです: %s\n", name)
+		return 1
+	}
+	if current.Previous == nil {
+		printError(name+" に復元できる以前の版がありません", errors.New("成功した異なる版への更新履歴がありません"))
+		return 1
+	}
+	if err := verifyPackageRoot(paths, name, current); err != nil {
+		printError(name+" の現在版GC rootを確認できません", err)
+		return 1
+	}
+	previous := packageRecordFromVersion(current, *current.Previous)
+	rootPath := packageRootForRecord(paths, previous)
+	createdRoot := false
+	if _, err := os.Lstat(rootPath); errors.Is(err, os.ErrNotExist) {
+		if err := requireNix(); err != nil {
+			printError("記録済みの以前の版を再構築するにはNixが必要です", err)
+			return 1
+		}
+		rootName, rootErr := uniqueRootName(paths, name, previous.Revision)
+		if rootErr != nil {
+			printError(name+" の復元用GC rootを作成できません", rootErr)
+			return 1
+		}
+		built, buildErr := buildPackageAtAttribute(paths, name, packageAttribute(name, previous), previous.Revision, rootName, previous.Output)
+		if buildErr != nil {
+			if cleanupErr := forgetRoot(paths, rootName, previous.Output); cleanupErr != nil {
+				reportRootCleanupFailure(paths, name, packageRecord{Root: rootName, Output: previous.Output}, cleanupErr)
+			}
+			printError(name+" の以前の版を再構築できません", buildErr)
+			return 1
+		}
+		createdRoot = true
+		built.Attribute, built.VersionSpec = previous.Attribute, previous.VersionSpec
+		built.ResolvedVersion, built.MainProgram = previous.ResolvedVersion, previous.MainProgram
+		if previous.Alias != "" && !contains(built.Commands, previous.MainProgram) {
+			_ = forgetRoot(paths, built.Root, built.Output)
+			printError(name+" の以前の版を復元できません", errors.New("別名の主コマンドがビルド結果にありません"))
+			return 1
+		}
+		if previous.Alias != "" {
+			built.Commands = append([]string(nil), previous.Commands...)
+		}
+		previous = packageRecordFromVersion(previous, *versionRecordFrom(built))
+		previous.Root = rootName
+	} else if err != nil {
+		printError(name+" の以前の版GC rootを確認できません", err)
+		return 1
+	} else if err := verifyPackageRoot(paths, name, previous); err != nil {
+		printError(name+" の以前の版GC rootを確認できません", err)
+		return 1
+	}
+	commands, err := packageCommands(packageRootForRecord(paths, previous))
+	if err != nil {
+		if createdRoot {
+			_ = forgetRoot(paths, previous.Root, previous.Output)
+		}
+		printError(name+" の以前の版を確認できません", err)
+		return 1
+	}
+	for _, command := range previous.Commands {
+		actual := command
+		if previous.Alias != "" && command == previous.Alias {
+			actual = previous.MainProgram
+		}
+		if !contains(commands, actual) {
+			if createdRoot {
+				_ = forgetRoot(paths, previous.Root, previous.Output)
+			}
+			printError(name+" の以前の版を確認できません", fmt.Errorf("コマンドがビルド結果にありません: %s", actual))
+			return 1
+		}
+	}
+	previous.Previous = versionRecordFrom(current)
+	rollback, err := applyPackageLinks(paths, name, &current, previous, false)
+	if err != nil {
+		printError(name+" の復元を中止しました", err)
+		return 1
+	}
+	updated := cloneState(state)
+	updated.Packages[name] = previous
+	if err := saveState(paths, updated); err != nil {
+		if rollbackErr := rollback(); rollbackErr != nil {
+			printError("コマンド公開のロールバックにも失敗しました", rollbackErr)
+		}
+		printError("ユーザー状態を保存できませんでした", err)
+		if current.Previous != nil && current.Previous.Root != previous.Root {
+			_ = forgetRoot(paths, previous.Root, previous.Output)
+		}
+		return 1
+	}
+	fmt.Printf("%s を以前の版へ戻しました (%s)\n", name, shortRevision(previous.Revision))
+	if err := diagnosePath(paths, previous.Commands); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
+	return 0
 }
 
 func listPackages() int {

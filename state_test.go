@@ -76,7 +76,7 @@ func TestLockVersionsRejectUnsupportedOldAndFuture(t *testing.T) {
 	}
 }
 
-func TestCurrentLockRejectsUnknownFieldsButPreviousLockRemainsReadable(t *testing.T) {
+func TestKnownLockVersionsRejectUnknownFields(t *testing.T) {
 	root := t.TempDir()
 	stateDir := filepath.Join(root, ".local", "share", stateDirName)
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
@@ -88,7 +88,7 @@ func TestCurrentLockRejectsUnknownFieldsButPreviousLockRemainsReadable(t *testin
 		data    string
 		wantErr bool
 	}{
-		{name: "previous root field", data: `{"version":2,"packages":{},"future_field":true}`},
+		{name: "previous root field", data: `{"version":2,"packages":{},"future_field":true}`, wantErr: true},
 		{name: "current root field", data: `{"version":3,"packages":{},"future_field":true}`, wantErr: true},
 		{name: "current record field", data: `{"version":3,"packages":{"tool":{"revision":"` + revOne + `","root":"tool-` + revOne + `","output":"/nix/store/tool","commands":["tool"],"future_field":true}}}`, wantErr: true},
 	}

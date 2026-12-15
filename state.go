@@ -243,7 +243,7 @@ func loadState(paths userPaths) (lockState, error) {
 	}
 	var state lockState
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
-	if header.Version == lockVersion {
+	if header.Version >= previousLockVersion {
 		decoder.DisallowUnknownFields()
 	}
 	if err := decoder.Decode(&state); err != nil {
