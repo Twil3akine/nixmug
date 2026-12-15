@@ -63,7 +63,7 @@ mug remove ripgrep fd
 
 `install` と `remove` は複数のパッケージ名を指定できます。`upgrade` は指定した対象だけを更新し、名前を省略するか `--all` を付けると NixMug 管理下の全パッケージを更新します。既存の `rg` などと競合する場合は、既存コマンドを上書きしたり実行先を自動で切り替えたりしません。
 
-`mug app list` はアプリ別DMG定義を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。DMGはNixの固定SHA-256入力としてstoreに保持し、間接GC rootとユーザー別記録を残します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。既存アプリは上書きしません。標準アプリやHomebrew、Home Managerの対象は変更しません。通常のGatekeeper確認に必要なquarantine情報を設定・読み戻せない場合、アプリは公開配置しません。現在の `apps/catalog.json` は空で、実在アプリは公式配布物の照合後に追加します。
+`mug app list` はアプリ別DMG定義を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。DMGはNixの固定SHA-256入力としてstoreに保持し、間接GC rootとユーザー別記録を残します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。既存アプリは上書きしません。標準アプリやHomebrew、Home Managerの対象は変更しません。通常のGatekeeper確認に必要なquarantine情報を設定・読み戻せない場合、アプリは公開配置しません。例: `mug app list` で `nani` を確認し、`mug app install nani` で管理します。配布情報の出典と検証範囲は[アプリ配布調査](docs/apps.md)を参照してください。
 
 バージョン指定に `--as COMMAND` を付けると、Nix の主コマンドだけを別名で公開します。たとえば `mug install nodejs@22 --as node22` は `node22` を追加し、通常の `node`、`npm`、`npx` やPATH上の候補を変更しません。別名の管理単位はパッケージ名と独立し、別名の競合、予約名、不明または実行できない主コマンド、公開先やPATH上の既存コマンドとの衝突があれば、既存の項目と実行先を残して失敗します。
 

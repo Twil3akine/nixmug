@@ -24,6 +24,23 @@ func TestAppDistributionRequiresVerifiableSourceAndIdentity(t *testing.T) {
 	}
 }
 
+func TestNaniCatalogDistribution(t *testing.T) {
+	catalog, err := loadAppCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, ok := catalog["nani"]
+	if !ok {
+		t.Fatal("Nani distribution is missing")
+	}
+	if err := d.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if d.Version != "1.1.18" || d.BundleID != "jp.kiok.nani" || d.BundleVersion != "1.1.18" || d.BundleBuild != "1.1.18" || d.MinimumOS != "12.0" || d.DMGSize != 129187379 || d.DMGSHA256 != "e59237acd695ef1cb9774d3a0f6caa00037faca34e3e747d4ae1b4e2e03fced7" || d.DMGSHA512 == "" {
+		t.Fatalf("unexpected Nani distribution: %+v", d)
+	}
+}
+
 func TestVerifyDMGIdentityChecksSizeAndHash(t *testing.T) {
 	data := []byte("fake")
 	sum := sha256.Sum256(data)
