@@ -219,6 +219,9 @@ func TestMigrateApplySwitchesOneNPMEntryAndRemoveRestoresIt(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("migration failed (%d): stdout %s; stderr %s", code, stdout, stderr)
 	}
+	if !strings.Contains(stdout, "npm版 0.177.4 → 準備した Nix 実版 不明") || strings.Contains(stderr, "より古い数値版") {
+		t.Fatalf("unknown Nix version was reported incorrectly: stdout %s; stderr %s", stdout, stderr)
+	}
 	if _, err := os.Lstat(bin); !os.IsNotExist(err) {
 		t.Fatalf("selected npm link still exists: %v", err)
 	}
@@ -281,6 +284,107 @@ func TestMigrateApplySwitchesOneNPMEntryAndRemoveRestoresIt(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(h.publicBin, "codex")); !os.IsNotExist(err) {
 		t.Fatalf("remove left NixMug command link: %v", err)
+	}
+}
+
+func setFakeNixOutputVersion(t *testing.T, h *mugHarness, version string) {
+	t.Helper()
+	path := filepath.Join(h.fakeBin, "nix")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := `root="$NIXMUG_TEST_STORE/$pkg-$rev"`
+	new := `root="$NIXMUG_TEST_STORE/hash-$pkg-` + version + `"`
+	if strings.Count(string(data), old) != 1 {
+		t.Fatalf("fake nix output root pattern was not unique")
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(data), old, new, 1)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrationVersionComparisonOnlyWarnsForKnownOlderStableVersions(t *testing.T) {
+	for _, test := range []struct {
+		npm, nix       string
+		wantOlder      bool
+		wantComparable bool
+	}{
+		{npm: "0.177.4", nix: "0.175.0", wantOlder: true, wantComparable: true},
+		{npm: "0.177.4", nix: "0.177.4", wantComparable: true},
+		{npm: "0.177.4", nix: "0.180.0", wantComparable: true},
+		{npm: "0.177.4-beta.1", nix: "0.175.0"},
+		{npm: "0.177.4", nix: ""},
+	} {
+		older, comparable := migrationNixVersionIsOlder(test.npm, test.nix)
+		if older != test.wantOlder || comparable != test.wantComparable {
+			t.Errorf("migrationNixVersionIsOlder(%q, %q) = (%v, %v), want (%v, %v)", test.npm, test.nix, older, comparable, test.wantOlder, test.wantComparable)
+		}
+	}
+}
+
+func TestMigrateOlderNixVersionRequiresSecondApprovalBeforeChanges(t *testing.T) {
+	h := newMugHarness(t)
+	setFakeNixOutputVersion(t, h, "0.175.0")
+	bin, _ := addNPMPrefix(t, t.TempDir(), "codex", "codex", "0.177.4")
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+
+	code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\nno\n", "migrate", "codex", "--from", bin, "--apply")
+	if code != 0 || !strings.Contains(stdout, "npm版 0.177.4 → 準備した Nix 実版 0.175.0") || !strings.Contains(stdout, "npm の入口と管理状態は変更していません") {
+		t.Fatalf("declined older-version migration = %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "Nix 版 0.175.0 は npm 版 0.177.4 より古い") || strings.Count(stderr, "[yes/no]") != 2 {
+		t.Fatalf("older version did not receive a second explicit confirmation: %q", stderr)
+	}
+	if _, err := os.Lstat(bin); err != nil {
+		t.Fatalf("decline changed npm link: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(h.publicBin, "codex")); !os.IsNotExist(err) {
+		t.Fatalf("decline left a NixMug public link: %v", err)
+	}
+	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
+		t.Fatalf("decline committed state: %v", err)
+	}
+	roots, err := filepath.Glob(filepath.Join(filepath.Dir(h.stateFile), "codex-"+revOne+"-sync-*"))
+	if err != nil || len(roots) != 0 {
+		t.Fatalf("decline did not clean candidate GC root: %v, %v", roots, err)
+	}
+}
+
+func TestMigrateOlderNixVersionEOFDeclinesAndCleansCandidateRoot(t *testing.T) {
+	h := newMugHarness(t)
+	setFakeNixOutputVersion(t, h, "0.175.0")
+	bin, _ := addNPMPrefix(t, t.TempDir(), "codex", "codex", "0.177.4")
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+
+	code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
+	if code != 0 || !strings.Contains(stdout, "npm の入口と管理状態は変更していません") || strings.Count(stderr, "[yes/no]") != 2 {
+		t.Fatalf("EOF at second confirmation = %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if _, err := os.Lstat(bin); err != nil {
+		t.Fatalf("EOF changed npm link: %v", err)
+	}
+	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
+		t.Fatalf("EOF committed state: %v", err)
+	}
+	roots, err := filepath.Glob(filepath.Join(filepath.Dir(h.stateFile), "codex-"+revOne+"-sync-*"))
+	if err != nil || len(roots) != 0 {
+		t.Fatalf("EOF did not clean candidate GC root: %v, %v", roots, err)
+	}
+}
+
+func TestMigrateNewerNixVersionUsesSingleApprovalAndReportsVersions(t *testing.T) {
+	h := newMugHarness(t)
+	setFakeNixOutputVersion(t, h, "0.180.0")
+	bin, _ := addNPMPrefix(t, t.TempDir(), "codex", "codex", "0.177.4")
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+
+	code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
+	if code != 0 || !strings.Contains(stdout, "npm版 0.177.4 → 準備した Nix 実版 0.180.0") || !strings.Contains(stdout, "Nix 実版 0.180.0") {
+		t.Fatalf("newer-version migration = %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	if strings.Count(stderr, "[yes/no]") != 1 {
+		t.Fatalf("non-downgrade should require only initial confirmation: %q", stderr)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -40,11 +41,12 @@ func migrateCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "実行には --from で移行する npm 候補を明示してください。変更はありません。")
 		return 1
 	}
-	if !confirmMigration(os.Stdin) {
+	confirmation := bufio.NewReader(os.Stdin)
+	if !confirmMigration(confirmation) {
 		fmt.Println("移行を取り消しました。変更はありません。")
 		return 0
 	}
-	return applyMigration(command, fromPath, nixAttribute)
+	return applyMigration(command, fromPath, nixAttribute, confirmation)
 }
 
 func parseMigrationArgs(args []string) (command, fromPath, nixAttribute string, apply bool, err error) {
@@ -94,9 +96,18 @@ func parseMigrationArgs(args []string) (command, fromPath, nixAttribute string, 
 	return command, fromPath, nixAttribute, apply, nil
 }
 
-func confirmMigration(input io.Reader) bool {
+func confirmMigration(input *bufio.Reader) bool {
 	fmt.Fprint(os.Stderr, "表示内容を確認しましたか。選択した npm コマンド入口を切り替えますか? [yes/no] ")
-	answer, err := bufio.NewReader(input).ReadString('\n')
+	return confirmMigrationPrompt(input)
+}
+
+func confirmOlderMigration(input *bufio.Reader, npmVersion, nixVersion string) bool {
+	fmt.Fprintf(os.Stderr, "警告: 準備した Nix 版 %s は npm 版 %s より古い数値版です。古い版へ切り替えてよいですか? [yes/no] ", nixVersion, npmVersion)
+	return confirmMigrationPrompt(input)
+}
+
+func confirmMigrationPrompt(input *bufio.Reader) bool {
+	answer, err := input.ReadString('\n')
 	return (err == nil || errors.Is(err, io.EOF)) && strings.EqualFold(strings.TrimSpace(answer), "yes")
 }
 
@@ -200,7 +211,7 @@ func previewMigration(paths userPaths, state lockState, command, fromPath, nixAt
 	return 0
 }
 
-func applyMigration(command, fromPath, nixAttribute string) int {
+func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.Reader) int {
 	canonicalSource, err := canonicalBinPath(fromPath)
 	if err != nil {
 		printError("選択した npm bin ディレクトリを確認できません", err)
@@ -268,6 +279,15 @@ func applyMigration(command, fromPath, nixAttribute string) int {
 		fmt.Fprintf(os.Stderr, "Nix パッケージ %s が公開するコマンドは %s だけではありません。未対応のため移行を中止し、npm は変更していません。\n", nixAttribute, command)
 		return 1
 	}
+	nixVersion := nixOutputVersion(nixAttribute, filepath.Join(newRecord.Output, "bin", command))
+	fmt.Printf("移行前の版確認: npm版 %s → 準備した Nix 実版 %s\n", migrationVersionLabel(backup.Version), migrationVersionLabel(nixVersion))
+	if older, comparable := migrationNixVersionIsOlder(backup.Version, nixVersion); comparable && older {
+		if !confirmOlderMigration(confirmation, backup.Version, nixVersion) {
+			discardMigrationRoot(paths, nixAttribute, newRecord)
+			fmt.Println("古い Nix 版への切替を取り消しました。npm の入口と管理状態は変更していません。")
+			return 0
+		}
+	}
 	if err := checkMigrationConflicts(paths, nixAttribute, command, state, fromPath); err != nil {
 		discardMigrationRoot(paths, nixAttribute, newRecord)
 		printError("移行を中止しました。npm のコマンド入口は変更していません", err)
@@ -327,9 +347,51 @@ func applyMigration(command, fromPath, nixAttribute string) int {
 		fmt.Fprintln(os.Stderr, "切替後に NixMug が PATH で選ばれないため、元に戻しました。")
 		return 1
 	}
-	fmt.Printf("%s を NixMug に切り替えました (%s)。npm package と設定は残しています。\n", command, shortRevision(revision))
+	fmt.Printf("%s を NixMug に切り替えました (%s)。npm版 %s から Nix 実版 %s へ入口を切り替え、npm package と設定は残しています。\n", command, shortRevision(revision), migrationVersionLabel(backup.Version), migrationVersionLabel(nixVersion))
 	fmt.Printf("復旧: mug remove %s は、元の npm bin リンクが空いていて所有を確認できる場合に復元します。\n", shellQuote(nixAttribute))
 	return 0
+}
+
+func migrationVersionLabel(version string) string {
+	if version == "" {
+		return "不明"
+	}
+	return version
+}
+
+// Only compare stable numeric x.y.z versions; prereleases and unusual versions
+// remain unknown so the migration never labels them as a downgrade by guessing.
+func migrationNixVersionIsOlder(npmVersion, nixVersion string) (older, comparable bool) {
+	npm, npmOK := numericMigrationVersion(npmVersion)
+	nix, nixOK := numericMigrationVersion(nixVersion)
+	if !npmOK || !nixOK {
+		return false, false
+	}
+	for i := range npm {
+		if nix[i] != npm[i] {
+			return nix[i] < npm[i], true
+		}
+	}
+	return false, true
+}
+
+func numericMigrationVersion(version string) ([3]uint64, bool) {
+	var parsed [3]uint64
+	if knownVersion(version) == "" {
+		return parsed, false
+	}
+	parts := strings.Split(version, ".")
+	if len(parts) != len(parsed) {
+		return parsed, false
+	}
+	for i, part := range parts {
+		value, err := strconv.ParseUint(part, 10, 64)
+		if err != nil {
+			return [3]uint64{}, false
+		}
+		parsed[i] = value
+	}
+	return parsed, true
 }
 
 func checkMigrationConflicts(paths userPaths, nixAttribute, command string, state lockState, sourcePath string) error {
