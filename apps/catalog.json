@@ -27,5 +27,18 @@
     "signature_team_id": "564X7RU5D4",
     "sparkle_public_key": "gABUgWAiCcWXCCAkCLki6BLgiwdyDd6Xv+Y5jHySufI=",
     "sparkle_ed25519": "+2OokDPWy1mvCIFwl3+Vh6bpn1ugLVDOM9VDGl1MfCeOD8utqK78fZJ61wDGROi8vMGbe0XhECaRZYqi0lU0Dg=="
+  },
+  {
+    "name": "kagamina-host",
+    "version": "1.2.0",
+    "dmg_url": "https://github.com/Twil3akine/Kagamina/releases/download/v1.2.0/KagaminaHost-v1.2.0-arm64.dmg",
+    "dmg_size": 2113860,
+    "dmg_sha256": "9da0f58b538cdb04890401970f8ce4143410e6c311f1291b580d91bd75c0c4e6",
+    "bundle_id": "org.kagamina.host",
+    "bundle_version": "1.2.0",
+    "bundle_build": "3",
+    "architectures": ["arm64", "x86_64"],
+    "minimum_os": "14.0",
+    "ad_hoc_signature": true
   }
 ]

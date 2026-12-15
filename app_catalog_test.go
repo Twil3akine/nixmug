@@ -64,6 +64,23 @@ func TestPacoCatalogDistributionAndSparkleSignature(t *testing.T) {
 	}
 }
 
+func TestKagaminaHostCatalogDistribution(t *testing.T) {
+	catalog, err := loadAppCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, ok := catalog["kagamina-host"]
+	if !ok {
+		t.Fatal("Kagamina Host distribution is missing")
+	}
+	if err := d.validate(); err != nil {
+		t.Fatal(err)
+	}
+	if d.Version != "1.2.0" || d.BundleID != "org.kagamina.host" || d.BundleBuild != "3" || d.MinimumOS != "14.0" || d.DMGSize != 2113860 || d.DMGSHA256 != "9da0f58b538cdb04890401970f8ce4143410e6c311f1291b580d91bd75c0c4e6" || !d.AdHocSignature || d.SignatureTeamID != "" {
+		t.Fatalf("unexpected Kagamina Host distribution: %+v", d)
+	}
+}
+
 func TestNaniCatalogDistribution(t *testing.T) {
 	catalog, err := loadAppCatalog()
 	if err != nil {

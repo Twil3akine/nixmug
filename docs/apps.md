@@ -27,4 +27,9 @@ DMGは一度だけ `/tmp` に取得し、サイズ・SHA-256・Sparkle Ed25519�
 
 ## Kagamina Host
 
-調査は#19で追記します。
+- 配布元: [公式GitHub Release v1.2.0](https://github.com/Twil3akine/Kagamina/releases/tag/v1.2.0)
+- 対象: `KagaminaHost-v1.2.0-arm64.dmg`、2,113,860 bytes、Release APIのSHA-256 `9da0f58b538cdb04890401970f8ce4143410e6c311f1291b580d91bd75c0c4e6`
+- bundle情報: `org.kagamina.host`、version/build `1.2.0`/`3`、arm64とx86_64、macOS 14.0以上
+- 署名: ad hoc署名（Team IDなし）。ReleaseはDeveloper IDでnotarizeしていないと説明しています。公開SHA-256は取得物の同一性を照合しますが、開発元の署名や配布者の身元を証明しません。
+
+Release本文・asset情報はGitHub APIで再確認しました。bundleと署名の値は前回の担当が取得済み実物で検証した結果に基づきます。今回、DMGは再取得していません。アプリ内更新の有無・方式、所有元の扱い、NixMugへの取り込み時期は未決です。カタログ登録はこれらの運用方針を決定しません。
