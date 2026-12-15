@@ -114,6 +114,25 @@ func TestParseInstallRequestsAssociatesAndValidatesAliases(t *testing.T) {
 	}
 }
 
+func TestCompareSemverDetectsDowngrades(t *testing.T) {
+	for _, test := range []struct {
+		left, right string
+		want        int
+	}{
+		{"22.25.0", "22.24.0", 1},
+		{"22.24.0", "22.24.0", 0},
+		{"22.23.9", "22.24.0", -1},
+		{"22.24.0", "22.24.0-rc.1", 1},
+		{"22.24.0-rc.2", "22.24.0-rc.10", -1},
+		{"22.24.0+one", "22.24.0+two", 0},
+	} {
+		got, err := compareSemver(test.left, test.right)
+		if err != nil || got != test.want {
+			t.Errorf("compareSemver(%s, %s) = %d, %v; want %d", test.left, test.right, got, err, test.want)
+		}
+	}
+}
+
 func TestUnversionedConditionDoesNotEvaluateNix(t *testing.T) {
 	bin, log := newVersionFakeNix(t, nil)
 	condition, err := parsePackageVersionCondition("ripgrep")
@@ -548,6 +567,106 @@ func TestAliasCannotReplaceAnExistingManagedAlias(t *testing.T) {
 	}
 }
 
+func TestAliasesSyncUpgradeRunAndRemoveIndependently(t *testing.T) {
+	h := newMugHarness(t)
+	project, _ := newProjectDirs(t)
+	defaults := filepath.Join(t.TempDir(), "existing-bin")
+	if err := os.MkdirAll(defaults, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"node", "npm", "npx"} {
+		if err := os.WriteFile(filepath.Join(defaults, command), []byte("#!/bin/sh\necho existing-"+command+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, defaults, h.fakeBin}, string(os.PathListSeparator)))
+	code, _, stderr := h.invoke(t, project, "install", "nodejs@22", "--as", "node22", "nodejs@22.1.0", "--as", "node2210")
+	if code != 0 {
+		t.Fatalf("install aliases failed (%d): %s", code, stderr)
+	}
+	code, _, stderr = h.invoke(t, project, "sync")
+	if code != 0 {
+		t.Fatalf("sync aliases failed (%d): %s", code, stderr)
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil || state.Packages["node22"].VersionSpec != "@22" || state.Packages["node2210"].ResolvedVersion != "22.1.0" {
+		t.Fatalf("sync lost alias version metadata: %#v, %v", state.Packages, err)
+	}
+	code, stdout, stderr := h.invoke(t, project, "list")
+	if code != 0 || !strings.Contains(stdout, "node22") || !strings.Contains(stdout, "node2210") || !strings.Contains(stdout, "22.1.0") || stderr != "" {
+		t.Fatalf("list aliases = (%d, %q, %q)", code, stdout, stderr)
+	}
+	beforeFixedUpgrade, err := os.ReadFile(h.logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr = h.invoke(t, project, "upgrade", "node2210")
+	afterFixedUpgrade, readErr := os.ReadFile(h.logFile)
+	if code != 0 || readErr != nil || string(beforeFixedUpgrade) != string(afterFixedUpgrade) || !strings.Contains(stdout, "固定バージョン") || stderr != "" {
+		t.Fatalf("named fixed alias upgrade = (%d, %q, %q), readErr=%v", code, stdout, stderr, readErr)
+	}
+	code, stdout, stderr = h.invoke(t, project, "run", "node2210")
+	if code != 0 || stdout != "node 22.1.0\n" || stderr != "" {
+		t.Fatalf("run fixed alias = (%d, %q, %q)", code, stdout, stderr)
+	}
+	code, stdout, stderr = h.invoke(t, project, "doctor", "node2210")
+	if code != 0 || !strings.Contains(stdout, "別名: node2210") || !strings.Contains(stdout, "22.1.0") || stderr != "" {
+		t.Fatalf("doctor alias = (%d, %q, %q)", code, stdout, stderr)
+	}
+
+	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
+	h.setenv(t, "NIXMUG_TEST_NODE_VERSION", "22.20.0")
+	oldLink, err := os.Readlink(filepath.Join(h.publicBin, "node22"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = h.invoke(t, project, "upgrade", "node22")
+	if code == 0 || !strings.Contains(stderr, "より古いため") {
+		t.Fatalf("range upgrade should refuse an implicit downgrade: (%d, %q)", code, stderr)
+	}
+	newLink, err := os.Readlink(filepath.Join(h.publicBin, "node22"))
+	if err != nil || newLink != oldLink {
+		t.Fatalf("downgrade attempt changed alias target: %q, %v", newLink, err)
+	}
+	state, err = loadState(paths)
+	if err != nil || state.Packages["node22"].Revision != revOne || state.Packages["node22"].ResolvedVersion != "22.24.0" {
+		t.Fatalf("downgrade attempt changed lock record: %#v, %v", state.Packages["node22"], err)
+	}
+
+	h.setenv(t, "NIXMUG_TEST_NODE_VERSION", "22.25.0")
+	code, stdout, stderr = h.invoke(t, project, "upgrade", "--all")
+	if code != 0 || !strings.Contains(stdout, "node2210 は固定バージョン") || stderr != "" {
+		t.Fatalf("bulk range/fixed upgrade = (%d, %q, %q)", code, stdout, stderr)
+	}
+	state, err = loadState(paths)
+	if err != nil || state.Packages["node22"].Revision != revTwo || state.Packages["node22"].ResolvedVersion != "22.25.0" || state.Packages["node2210"].Revision != knownNodejs221Revision {
+		t.Fatalf("bulk upgrade updated the wrong aliases: %#v, %v", state.Packages, err)
+	}
+
+	code, _, stderr = h.invoke(t, project, "remove", "node22")
+	if code != 0 {
+		t.Fatalf("remove node22 failed (%d): %s", code, stderr)
+	}
+	if _, err := os.Lstat(filepath.Join(h.publicBin, "node22")); !os.IsNotExist(err) {
+		t.Fatalf("removed alias remains: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(h.publicBin, "node2210")); err != nil {
+		t.Fatalf("other alias was removed: %v", err)
+	}
+	output, err := h.runShell(t, project, h.publicBin+string(os.PathListSeparator)+defaults+string(os.PathListSeparator)+h.fakeBin, "node; npm; npx; node2210")
+	if err != nil || output != "existing-node\nexisting-npm\nexisting-npx\nnode 22.1.0" {
+		t.Fatalf("remove changed default commands or fixed alias: %q, %v", output, err)
+	}
+	state, err = loadState(paths)
+	if err != nil || len(state.Packages) != 1 || state.Packages["node2210"].Alias != "node2210" {
+		t.Fatalf("remove changed another alias record: %#v, %v", state.Packages, err)
+	}
+}
+
 func TestExactVersionUsesCatalogAndUpgradeSkipsPin(t *testing.T) {
 	h := newMugHarness(t)
 	project, _ := newProjectDirs(t)
@@ -575,5 +694,10 @@ func TestExactVersionUsesCatalogAndUpgradeSkipsPin(t *testing.T) {
 	after, readErr := os.ReadFile(h.logFile)
 	if code != 0 || readErr != nil || string(before) != string(after) || !strings.Contains(stdout, "固定バージョン") || stderr != "" {
 		t.Fatalf("fixed upgrade should skip without Nix lookup: (%d, %q, %q), readErr=%v", code, stdout, stderr, readErr)
+	}
+	code, stdout, stderr = h.invoke(t, project, "upgrade", "--all")
+	afterAll, readErr := os.ReadFile(h.logFile)
+	if code != 0 || readErr != nil || string(before) != string(afterAll) || !strings.Contains(stdout, "固定バージョン") || stderr != "" {
+		t.Fatalf("fixed bulk upgrade should skip without Nix lookup: (%d, %q, %q), readErr=%v", code, stdout, stderr, readErr)
 	}
 }

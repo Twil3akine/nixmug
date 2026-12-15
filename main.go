@@ -336,6 +336,13 @@ func upgrade(names []string) int {
 		} else {
 			var resolved resolvedPackageVersion
 			resolved, err = resolvePackageVersion(context.Background(), "nix", latest, condition)
+			if err == nil && condition.Kind == versionConditionMajor && old.ResolvedVersion != "" {
+				var compared int
+				compared, err = compareSemver(resolved.Version, old.ResolvedVersion)
+				if err == nil && compared < 0 {
+					err = fmt.Errorf("更新候補 %s は現在の版 %s より古いため更新しません", resolved.Version, old.ResolvedVersion)
+				}
+			}
 			if err == nil {
 				newRecord, err = buildResolvedPackage(paths, name, resolved)
 			}

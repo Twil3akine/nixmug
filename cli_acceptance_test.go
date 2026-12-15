@@ -40,7 +40,7 @@ func newMugHarness(t *testing.T) *mugHarness {
 		oldEnv:    make(map[string]string),
 		oldEnvSet: make(map[string]bool),
 	}
-	for _, key := range []string{"HOME", "PATH", "NIXMUG_TEST_REV", "NIXMUG_FAIL_REV", "NIXMUG_FAIL_PACKAGE", "NIXMUG_TEST_MAIN_PROGRAM", "NIXMUG_TEST_STORE", "NIXMUG_FAKE_NIX_LOG"} {
+	for _, key := range []string{"HOME", "PATH", "NIXMUG_TEST_REV", "NIXMUG_FAIL_REV", "NIXMUG_FAIL_PACKAGE", "NIXMUG_TEST_MAIN_PROGRAM", "NIXMUG_TEST_NODE_VERSION", "NIXMUG_TEST_STORE", "NIXMUG_FAKE_NIX_LOG"} {
 		value, ok := os.LookupEnv(key)
 		h.oldEnv[key] = value
 		h.oldEnvSet[key] = ok
@@ -71,6 +71,7 @@ func newMugHarness(t *testing.T) *mugHarness {
 		"NIXMUG_FAIL_REV":          "",
 		"NIXMUG_FAIL_PACKAGE":      "",
 		"NIXMUG_TEST_MAIN_PROGRAM": "",
+		"NIXMUG_TEST_NODE_VERSION": "",
 		"NIXMUG_TEST_STORE":        h.store,
 		"NIXMUG_FAKE_NIX_LOG":      h.logFile,
 	} {
@@ -483,7 +484,7 @@ func assertFakeNixOnly(t *testing.T, h *mugHarness) {
 		t.Fatalf("fake nix was not invoked: %v", err)
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if !strings.HasPrefix(line, "flake metadata ") && !strings.HasPrefix(line, "build ") && !strings.HasPrefix(line, "eval ") {
+		if !strings.HasPrefix(line, "flake metadata ") && !strings.HasPrefix(line, "build ") && !strings.HasPrefix(line, "eval ") && !strings.HasPrefix(line, "run ") {
 			t.Fatalf("unexpected nix command: %s", line)
 		}
 	}
@@ -500,6 +501,10 @@ case "$1" in
     case "$attrpart" in *.*) attr=${attrpart%%.*} ;; *) attr=$attrpart ;; esac
     if [ "$field" = mainProgram ] && [ -n "${NIXMUG_TEST_MAIN_PROGRAM:-}" ]; then
       printf '"%s"\n' "$NIXMUG_TEST_MAIN_PROGRAM"
+      exit 0
+    fi
+    if [ "$field" = version ] && [ "$attr" = nodejs_22 ] && [ -n "${NIXMUG_TEST_NODE_VERSION:-}" ]; then
+      printf '"%s"\n' "$NIXMUG_TEST_NODE_VERSION"
       exit 0
     fi
     case "$rev:$attr:$field" in
@@ -524,6 +529,17 @@ case "$1" in
     ;;
   flake)
     printf '{"locked":{"rev":"%s"}}\n' "$NIXMUG_TEST_REV"
+    ;;
+  run)
+    spec=$2
+    shift 3
+    revpart=${spec#*nixpkgs/}
+    rev=${revpart%%#*}
+    pkg=${spec##*#}
+    command=$pkg
+    [ "$pkg" = nodejs_22 ] && command=node
+    [ "$pkg" = ripgrep ] && command=rg
+    exec "$NIXMUG_TEST_STORE/$pkg-$rev/bin/$command" "$@"
     ;;
   build)
     shift
@@ -558,6 +574,7 @@ case "$1" in
       [ "$rev" = 72a34294124e3cd4456561593ca31c92dfe2faa2 ] && version=22.24.0
       [ "$rev" = 1111111111111111111111111111111111111111 ] && version=22.24.0
       [ "$rev" = 2222222222222222222222222222222222222222 ] && version=22.24.0
+      [ -n "${NIXMUG_TEST_NODE_VERSION:-}" ] && version=$NIXMUG_TEST_NODE_VERSION
     fi
     command=$pkg
     [ "$pkg" = ripgrep ] && command=rg
