@@ -405,11 +405,13 @@ func doctorCommand(command string) int {
 
 	fmt.Printf("%s の診断\n", command)
 	recordedPackage, recorded := findCommandOwner(state, command)
+	aliasStatus := "不明（対象コマンドの管理記録なし）"
 	if recorded {
 		record := state.Packages[recordedPackage]
-		fmt.Printf("NixMug管理記録: %s (revision %s)\n", recordedPackage, record.Revision)
+		fmt.Printf("NixMug管理記録: %s (revision %s / 別名: 不明)\n", recordedPackage, record.Revision)
+		aliasStatus = "不明（管理記録に別名情報なし）"
 	} else {
-		fmt.Println("NixMug管理記録: なし")
+		fmt.Println("NixMug管理記録: なし（対象コマンドの登録なし）")
 	}
 
 	candidates := pathCandidates(command)
@@ -455,7 +457,7 @@ func doctorCommand(command string) int {
 		if packageName == "" {
 			packageName = ownerUnknown
 		}
-		fmt.Printf("  導入元: %s / パッケージ: %s / 実バージョン: %s\n", metadata.Owner, packageName, version)
+		fmt.Printf("  導入元: %s / パッケージ: %s / 別名: %s / 実バージョン: %s\n", metadata.Owner, packageName, aliasStatus, version)
 		fmt.Printf("  根拠: %s\n", metadata.Evidence)
 		fmt.Printf("  次の確認: %s\n", candidateCheckCommand(metadata, candidate))
 		if candidate.selected {

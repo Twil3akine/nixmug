@@ -36,12 +36,13 @@ func TestMugDoctorShowsAllCandidatesReadOnlyWithoutState(t *testing.T) {
 		t.Fatalf("doctor failed (%d): %s", code, stderr)
 	}
 	for _, want := range []string{
-		"NixMug管理記録: なし",
+		"NixMug管理記録: なし（対象コマンドの登録なし）",
 		"PATH候補 #1 (選択候補): " + target,
 		"PATH候補 #2 (後続候補): " + filepath.Join(second, "codex"),
 		"実体: 同一実体 (#1)",
 		"PATH候補 #3 (後続候補): " + filepath.Join(third, "codex"),
 		"導入元: 不明",
+		"別名: 不明（対象コマンドの管理記録なし）",
 		"実バージョン: 不明",
 		"競合: 異なる実行ファイルがPATH上に複数あります",
 		"次の確認: ls -l",
@@ -115,12 +116,12 @@ func TestMugDoctorReportsExternalVersionAgainstNixMugRecord(t *testing.T) {
 		t.Fatalf("doctor failed (%d): %s", code, stderr)
 	}
 	for _, want := range []string{
-		"NixMug管理記録: codex (revision " + revOne + ")",
+		"NixMug管理記録: codex (revision " + revOne + " / 別名: 不明)",
 		"PATH候補 #1 (選択候補): " + filepath.Join(globalBin, "codex"),
-		"導入元: npm / パッケージ: codex / 実バージョン: 2.3.4",
+		"導入元: npm / パッケージ: codex / 別名: 不明（管理記録に別名情報なし） / 実バージョン: 2.3.4",
 		"次の確認: npm ls -g --depth=0 'codex'",
 		"PATH候補 #2 (後続候補): " + filepath.Join(paths.BinDir, "codex"),
-		"導入元: NixMug / パッケージ: codex / 実バージョン: 0.9.0",
+		"導入元: NixMug / パッケージ: codex / 別名: 不明（管理記録に別名情報なし） / 実バージョン: 0.9.0",
 		"食い違い: 管理記録 codex とPATH上で選ばれる候補が一致しません",
 		`printf '%s\n' "$PATH"`,
 	} {
