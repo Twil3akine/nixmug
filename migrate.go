@@ -300,20 +300,28 @@ func applyMigration(command, fromPath, nixAttribute string) int {
 	}
 
 	if err := removeMigrationSource(backup, os.Geteuid()); err != nil {
-		rollbackErr := rollbackMigration(paths, state, updated, stateExisted, newRecord, publicPath, target)
-		if rollbackErr != nil {
-			printError("選択した npm リンクを切り替えられず、自動復旧も完了しませんでした", errors.Join(err, rollbackErr))
+		if verifyMigrationSourceIdentity(backup, os.Geteuid()) == nil {
+			rollbackErr := rollbackMigration(paths, state, updated, stateExisted, newRecord, publicPath, target)
+			if rollbackErr != nil {
+				printError("選択した npm リンクを切り替えられず、自動復旧も完了しませんでした", errors.Join(err, rollbackErr))
+			} else {
+				printError("選択した npm リンクを切り替えられず、変更を戻しました", err)
+			}
 		} else {
-			printError("選択した npm リンクを切り替えられず、変更を戻しました", err)
+			fmt.Fprintf(os.Stderr, "npm の元リンクを再確認できないためNixMugの公開リンクと復旧記録を残しました。npm bin パス %s と NixMug の公開先 %s を確認し、復旧後に mug remove %s を実行してください（切替時のエラー: %v）。\n", backup.Path, publicPath, shellQuote(nixAttribute), err)
 		}
 		return 1
 	}
 	selected, err := migrationSelectedNix(paths, nixAttribute, command, newRecord)
 	if err != nil || !selected {
 		restoreErr := restoreMigrationSource(backup, os.Geteuid())
+		if restoreErr != nil {
+			fmt.Fprintf(os.Stderr, "切替後の確認に失敗しましたが、npm 元リンクを復元できないためNixMugの公開リンクと復旧記録を残しました。npm bin パス %s と NixMug の公開先 %s を確認し、復旧後に mug remove %s を実行してください（復元エラー: %v）。\n", backup.Path, publicPath, shellQuote(nixAttribute), restoreErr)
+			return 1
+		}
 		rollbackErr := rollbackMigration(paths, state, updated, stateExisted, newRecord, publicPath, target)
-		if restoreErr != nil || rollbackErr != nil {
-			fmt.Fprintf(os.Stderr, "切替後の確認に失敗し、自動復旧も完了しませんでした。npm の bin パス %s と NixMug の公開先 %s を確認してください（復元: %v / ロールバック: %v）。\n", backup.Path, publicPath, restoreErr, rollbackErr)
+		if rollbackErr != nil {
+			fmt.Fprintf(os.Stderr, "切替後の確認に失敗し、元リンクは復元しましたがNixMugの自動ロールバックが完了しませんでした。公開先 %s と復旧記録 %s を確認してください（ロールバック: %v）。\n", publicPath, paths.LockFile, rollbackErr)
 			return 1
 		}
 		fmt.Fprintln(os.Stderr, "切替後に NixMug が PATH で選ばれないため、元に戻しました。")
@@ -522,34 +530,32 @@ func discardMigrationRoot(paths userPaths, name string, record packageRecord) {
 }
 
 func rollbackMigration(paths userPaths, oldState, committedState lockState, stateExisted bool, record packageRecord, publicPath, publicTarget string) error {
-	var failures []string
-	if err := removeOwnedLink(publicPath, publicTarget); err != nil {
-		failures = append(failures, err.Error())
-	}
 	currentState, err := loadState(paths)
 	if err != nil {
-		failures = append(failures, "現在の状態を確認できません: "+err.Error())
-	} else if !reflect.DeepEqual(currentState, committedState) {
-		failures = append(failures, "状態が移行時から変わったため上書きしません")
-	} else if stateExisted {
+		return fmt.Errorf("現在の状態を確認できません: %w", err)
+	}
+	if !reflect.DeepEqual(currentState, committedState) {
+		return errors.New("状態が移行時から変わったため上書きしません")
+	}
+	if err := removeOwnedLink(publicPath, publicTarget); err != nil {
+		return fmt.Errorf("NixMug の公開リンクを戻せません: %w", err)
+	}
+	if stateExisted {
 		if err := saveState(paths, oldState); err != nil {
-			failures = append(failures, "状態を戻せません: "+err.Error())
+			return fmt.Errorf("状態を戻せません: %w", err)
 		}
 	} else {
 		info, err := os.Lstat(paths.LockFile)
 		if err != nil {
-			failures = append(failures, "状態ファイルを確認できません: "+err.Error())
+			return fmt.Errorf("状態ファイルを確認できません: %w", err)
 		} else if err := verifyManagedFileOwner(info, paths.LockFile); err != nil {
-			failures = append(failures, err.Error())
+			return err
 		} else if err := os.Remove(paths.LockFile); err != nil {
-			failures = append(failures, "新しく作成した状態ファイルを戻せません: "+err.Error())
+			return fmt.Errorf("新しく作成した状態ファイルを戻せません: %w", err)
 		}
 	}
 	if err := forgetRoot(paths, record.Root, record.Output); err != nil {
-		failures = append(failures, "GC root を片付けられません: "+err.Error())
-	}
-	if len(failures) > 0 {
-		return errors.New(strings.Join(failures, "; "))
+		return fmt.Errorf("GC root を片付けられません: %w", err)
 	}
 	return nil
 }

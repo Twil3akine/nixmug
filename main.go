@@ -542,24 +542,17 @@ func removePackages(names []string) int {
 			retryNames = append(retryNames, name)
 			continue
 		}
-		restoredMigrationSource := false
 		if old.Migration != nil {
-			created, err := ensureMigrationSourceRestored(*old.Migration, os.Geteuid())
+			_, err := ensureMigrationSourceRestored(*old.Migration, os.Geteuid())
 			if err != nil {
 				printError(name+" の npm 移行元を安全に復元できません", err)
 				failed = true
 				retryNames = append(retryNames, name)
 				continue
 			}
-			restoredMigrationSource = created
 		}
 		rollback, err := applyPackageLinks(paths, name, &old, packageRecord{}, true)
 		if err != nil {
-			if restoredMigrationSource {
-				if sourceErr := removeMigrationSource(*old.Migration, os.Geteuid()); sourceErr != nil {
-					printError("復元した npm 移行元リンクを戻せませんでした", sourceErr)
-				}
-			}
 			printError(name+" のコマンドを解放できません", err)
 			failed = true
 			retryNames = append(retryNames, name)
@@ -570,11 +563,6 @@ func removePackages(names []string) int {
 		if err := saveState(paths, updated); err != nil {
 			if rollbackErr := rollback(); rollbackErr != nil {
 				printError("コマンド公開のロールバックにも失敗しました", rollbackErr)
-			}
-			if restoredMigrationSource {
-				if sourceErr := removeMigrationSource(*old.Migration, os.Geteuid()); sourceErr != nil {
-					printError("npm 移行元リンクのロールバックにも失敗しました", sourceErr)
-				}
 			}
 			printError("ユーザー状態を保存できませんでした", err)
 			failed = true

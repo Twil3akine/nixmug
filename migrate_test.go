@@ -327,6 +327,33 @@ func TestMigrateApplyStopsWhenAnotherCopyWillRemainSelected(t *testing.T) {
 	}
 }
 
+func TestMigrateRemoveKeepsNixStateWhenNPMSourceCannotBeRestored(t *testing.T) {
+	h := newMugHarness(t)
+	bin, target := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")
+	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+	code, _, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
+	if code != 0 {
+		t.Fatalf("migration failed (%d): %s", code, stderr)
+	}
+	if err := os.RemoveAll(filepath.Dir(filepath.Dir(target))); err != nil {
+		t.Fatal(err)
+	}
+	code, _, stderr = h.invoke(t, t.TempDir(), "remove", "codex")
+	if code == 0 || !strings.Contains(stderr, "npm 移行元を安全に復元できません") {
+		t.Fatalf("remove did not stop when the npm source was unavailable: %d, %s", code, stderr)
+	}
+	if _, err := os.Lstat(filepath.Join(h.publicBin, "codex")); err != nil {
+		t.Fatalf("remove discarded the working NixMug command: %v", err)
+	}
+	state, err := loadState(userPaths{Home: h.home, StateDir: filepath.Dir(h.stateFile), LockFile: h.stateFile, LockPath: filepath.Join(filepath.Dir(h.stateFile), "lock"), BinDir: h.publicBin})
+	if err != nil || state.Packages["codex"].Migration == nil {
+		t.Fatalf("remove discarded the recovery record: state %#v, %v", state, err)
+	}
+	if _, err := os.Stat(target); !os.IsNotExist(err) {
+		t.Fatalf("test npm package directory unexpectedly remains: %v", err)
+	}
+}
+
 func TestMigrateApplyRejectsNonSymlinkNPMEntryBeforeNixBuild(t *testing.T) {
 	h := newMugHarness(t)
 	bin, target := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")
