@@ -136,7 +136,11 @@ func auditManagedApps() {
 		case run.Found:
 			live = fmt.Sprintf("Nix記録と一致（PID %d、%s build %s）", run.PID, rec.BundleVersion, rec.BundleBuild)
 		}
-		fmt.Printf("%s: 起動中=%s; ディスク=%s; Nix復元=%s build %s\n", name, live, disk, rec.BundleVersion, rec.BundleBuild)
+		placement := "NixMug配置"
+		if rec.Placement == "external" {
+			placement = "外部.app(read-only): " + rec.InstalledPath
+		}
+		fmt.Printf("%s: 管理場所=%s; 起動中=%s; ディスク=%s; Nix復元=%s build %s\n", name, placement, live, disk, rec.BundleVersion, rec.BundleBuild)
 		if source := appSourceSummary(rec); source != "" {
 			fmt.Printf("\t配布元記録: %s\n", source)
 		}

@@ -76,6 +76,7 @@ type appRecord struct {
 	DMGSize              int64                      `json:"dmg_size"`
 	StorePath            string                     `json:"store_path"`
 	InstalledPath        string                     `json:"installed_path"`
+	Placement            string                     `json:"placement,omitempty"`
 	BundleCDHash         string                     `json:"bundle_cdhash,omitempty"`
 	BundleDigest         string                     `json:"bundle_digest,omitempty"`
 	SourceKind           string                     `json:"source_kind,omitempty"`
@@ -167,7 +168,7 @@ func (s appState) MarshalJSON() ([]byte, error) {
 
 func runAppCommand(args []string) int {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app install ./Example.dmg\n  mug app install https://example.com/Example.dmg\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]\n\n組込み配布定義を優先します。未登録NAMEは署名済みHomebrew Cask catalogから安全な単一.app DMGを検索します。直接指定DMGは署名・bundle情報を検証し、確認後にNixへ固定します。")
+		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app install ./Example.dmg\n  mug app install https://example.com/Example.dmg\n  mug app import /Applications/Example.app [--from cask:TOKEN|catalog:NAME|DMG]\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]\n\nimportは一意な公式配布元を探し、既存.appを動かさず配布DMGとの署名・版・内容の一致を確認して復元用DMGを管理します。")
 		return 0
 	}
 	switch args[0] {
@@ -186,6 +187,15 @@ func runAppCommand(args []string) int {
 			return usageError("app adopt にはアプリ名を1つ指定してください")
 		}
 		return adoptApp(args[1])
+	case "import":
+		if (len(args) != 2 && len(args) != 4) || (len(args) == 4 && args[2] != "--from") || !filepath.IsAbs(args[1]) || (len(args) == 4 && args[3] == "") {
+			return usageError("app import には絶対.app path と任意の --from 配布元を指定してください")
+		}
+		source := ""
+		if len(args) == 4 {
+			source = args[3]
+		}
+		return importApp(args[1], source)
 	case "restore":
 		if (len(args) != 2 && len(args) != 3) || !validAppName(args[1]) || (len(args) == 3 && args[2] != "--previous") {
 			return usageError("app restore にはアプリ名と任意の--previousを指定してください")
@@ -399,6 +409,25 @@ func syncApps(name string) int {
 		}
 		if source := appSourceSummary(record); source != "" {
 			fmt.Printf("%s: 配布元記録: %s\n", n, source)
+		}
+		if record.Placement == "external" {
+			if _, err := os.Lstat(record.InstalledPath); err == nil {
+				_, status := appDiskInspector(record.InstalledPath, record)
+				running, runErr := appRunningCode(record.BundleID)
+				if strings.HasPrefix(status, "Nix記録と一致") && runErr == nil && (!running.Found || runningMatchesRecord(running, record)) {
+					fmt.Printf("%s: 外部.appは記録済み版と一致しています。配置先は変更しません\n", n)
+				} else {
+					fmt.Fprintf(os.Stderr, "%s: 外部.appは変更しません (%s)。復元用DMG: %s\n", n, status, record.StorePath)
+					failed = true
+				}
+			} else if errors.Is(err, os.ErrNotExist) {
+				fmt.Fprintf(os.Stderr, "%s: 外部.appが見つかりません。自動配置はせず、復元用DMGを保持しています: %s\n", n, record.StorePath)
+				failed = true
+			} else {
+				fmt.Fprintf(os.Stderr, "%s: 外部.appを確認できません。復元用DMG: %s (%v)\n", n, record.StorePath, err)
+				failed = true
+			}
+			continue
 		}
 		if _, err := os.Lstat(record.InstalledPath); err == nil {
 			_, diskStatus := appDiskInspector(record.InstalledPath, record)
@@ -1004,8 +1033,17 @@ func validateAppRecord(rec appRecord, roots, dest string) error {
 		return errors.New("固定DMGのstore pathが不正です")
 	}
 	want := filepath.Join(dest, rec.BundleName)
-	if filepath.Clean(rec.InstalledPath) != want {
-		return errors.New("配置先が管理領域外です")
+	switch rec.Placement {
+	case "", "managed":
+		if filepath.Clean(rec.InstalledPath) != want {
+			return errors.New("配置先が管理領域外です")
+		}
+	case "external":
+		if !filepath.IsAbs(rec.InstalledPath) || filepath.Clean(rec.InstalledPath) != rec.InstalledPath || filepath.Base(rec.InstalledPath) != rec.BundleName || filepath.Clean(rec.InstalledPath) == filepath.Clean(want) {
+			return errors.New("外部配置先が不正です")
+		}
+	default:
+		return errors.New("アプリ配置方式が不正です")
 	}
 	return nil
 }

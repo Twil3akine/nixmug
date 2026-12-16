@@ -177,6 +177,21 @@ func restoreApp(name string, previous bool) int {
 			return 1
 		}
 	}
+	if current.Placement == "external" {
+		pinned, err := appRestorePin(dir, roots, selected)
+		if err != nil {
+			printError("外部.appの復元用DMGを検証できません", err)
+			return 1
+		}
+		hash, digest, err := inspectPinnedApp(pinned)
+		if err != nil || !strings.EqualFold(hash, selected.BundleCDHash) || digest != selected.BundleDigest {
+			fmt.Fprintln(os.Stderr, "Nix固定DMGの.appが記録と一致しません。既存.appは変更しません")
+			return 1
+		}
+		fmt.Printf("外部.appは変更しません。再検証済み復元DMG: %s\n", pinned.StorePath)
+		fmt.Printf("手動で内容を確認する場合: hdiutil attach -readonly %s\n", pinned.StorePath)
+		return 0
+	}
 	if _, err := os.Lstat(current.InstalledPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(os.Stderr, "%s: 配置先にアプリがありません。`mug app sync %s` で欠損版を復元してください\n", name, name)

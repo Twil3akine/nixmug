@@ -58,6 +58,7 @@ mug app list
 mug app install NAME
 mug app install ./Example.dmg
 mug app install https://example.com/Example.dmg
+mug app import /Applications/Example.app --from cask:example
 mug app adopt NAME
 mug app sync [NAME]
 mug run ripgrep --version
@@ -67,6 +68,8 @@ mug remove ripgrep fd
 `install` と `remove` は複数のパッケージ名を指定できます。`upgrade` は指定した対象だけを更新し、名前を省略するか `--all` を付けると NixMug 管理下の全パッケージを更新します。既存の `rg` などと競合する場合は、既存コマンドを上書きしたり実行先を自動で切り替えたりしません。
 
 `mug app list` はアプリ別DMG定義とNixMugが記録したアプリの状態を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。管理アプリの状態では、起動中コード・配置先のディスク版・Nixから復元できる記録版を分けて示します。起動中コードはPIDに対応する署名情報のCDHashを既知の記録と照合し、ディスク上のInfo.plistだけから起動版を推測しません。旧記録、複数プロセス、別パス、署名やCDHashの照合不能は「不明」または「未検証」と表示します。検出は管理記録にあるbundle IDとパスだけを使い、ネット照会やアプリ起動はしません。トップレベルの `mug list` と `mug sync` でも状態を表示します。`mug app sync [NAME]` は差分を表示し、記録版と完全一致する場合は何も変更せず成功します。既存bundleは自動で置き換えません。自己更新版と記録が異なる場合は、Nani/Pacoで公式feedの署名・ハッシュ・bundle署名・版/build/アーキテクチャとアプリ全体のファイルおよびsymlinkを照合し、`mug app adopt NAME` で明示的に採用できます。直前の復元可能版を1世代保持します。自己更新版と起動中コードの別パス・照合不能はadoptで取り込まず、終了後に再確認します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。
+
+`mug app import /Applications/Example.app [--from cask:TOKEN|catalog:NAME|DMG]` は一意な公式配布元を特定し、既存.appと配布DMGのbundle ID、版/build、Developer ID Team、署名済みCDHash、bundle全体digestが一致する場合だけ、確認後に復元用DMGをNix管理へ登録します。外部.appは読み取り専用で、移動・複製・更新・削除しません。`sync` は一致時に成功no-opとなり、差分や欠損があっても外部.appを置き換えません。`restore` はNix store内の再検証済みDMG pathを示し、外部.appへは書き込みません。
 
 組込み定義にない `mug app install NAME` は、Homebrewを導入・実行せず、Homebrew公式APIの署名済みCaskカタログから同じtokenの候補を読み取ります。現在のmacOSとApple Siliconに対応し、SHA-256がある単一DMG・単一.appだけを扱います。Cask Rubyは評価・実行せず、preflight/postflightなどの追加処理、複数のインストールartifact、特殊なURL条件などは拒否します。DMGを完全照合してから読み取り専用で展開し、Developer ID署名、Team、bundle識別情報を検証します。配置前に取得元・ハッシュ・版・署名主体・配置先を表示し、`yes` の確認後にだけNix固定入力とNixMug管理先を作成します。既存の項目や管理記録は上書きしません。Cask由来のtokenと署名済metadataのSHA-256は管理記録に保存し、`list`、`sync`、`restore` で確認できます。通常のオフライン復元は記録済みNix入力を使います。候補形式は[Homebrew Cask API](https://formulae.brew.sh/docs/api/)と[Cask Cookbook](https://docs.brew.sh/Cask-Cookbook)、署名APIの説明は[Homebrew Security and Supply Chain](https://github.com/Homebrew/brew/blob/main/docs/Homebrew-Security-and-Supply-Chain.md)、署名鍵は[Homebrew公式公開鍵](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/api/homebrew-1.pem)を参照してください。
 

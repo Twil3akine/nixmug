@@ -433,7 +433,7 @@ func adoptApp(name string) int {
 		fmt.Fprintln(os.Stderr, "Nix固定中にディスク版が変化しました。以前の記録と復元rootを維持しました")
 		return 1
 	}
-	pinned.InstalledPath, pinned.BundleCDHash = old.InstalledPath, diskHash
+	pinned.InstalledPath, pinned.Placement, pinned.BundleCDHash = old.InstalledPath, old.Placement, diskHash
 	pinned.BundleDigest = candidateDigest
 	pinned.extraFields = old.extraFields
 	previous := old

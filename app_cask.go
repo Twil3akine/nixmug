@@ -367,6 +367,9 @@ func installCaskApp(token string) int {
 }
 
 func appSourceSummary(rec appRecord) string {
+	if rec.SourceKind == "catalog" {
+		return fmt.Sprintf("組込み公式配布定義 (%s; DMG SHA-256 %s)", rec.Name, rec.DMGSHA256)
+	}
 	if rec.SourceKind == "homebrew-cask" && rec.SourceCatalog == "homebrew/cask" && rec.SourceToken != "" {
 		return fmt.Sprintf("Homebrew Cask %s (metadata SHA-256 %s; DMG SHA-256 %s)", rec.SourceToken, rec.SourceMetadataSHA256, rec.DMGSHA256)
 	}
