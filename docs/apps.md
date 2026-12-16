@@ -111,7 +111,17 @@ If an in-app update left an older receipt, get the publisher's PKG for the **ver
 
 `--apply` saves the package in the Nix store and records its SHA-256, team and package receipts under `[installers]` in `config.toml`. In `--match-app` mode, NixMug also records the app name and CDHash. Run `mug pkg list` to detect later changes. Import refuses to overwrite an existing record. Keep your original installer for use on another Mac. A configuration alone cannot replace missing media. Nix store contents can be readable by other local users.
 
-`mug pkg restore ID` checks the stored file, signature and receipts in the package again and prints its path. macOS may contact Apple during a trust check. Preview, import, sync and restore never run package scripts.
+After an update, use the publisher's new local PKG to refresh a saved record. Use `--match-app` for a self-updated app. Omit it for an ordinary installation with current receipts.
+
+```sh
+mug pkg adopt ./Example.pkg --match-app
+mug pkg adopt ./Example.pkg --match-app --apply
+mug pkg restore org.example.product --previous
+```
+
+Adoption requires the original signing team, receipt IDs, app paths and bundle IDs. The primary package version must advance without downgrading any components. The same PKG can add signed app checks to a receipt-only record without creating another copy. NixMug retains one prior release. When the publisher no longer offers the matching file, the existing recovery package stays pinned.
+
+`mug pkg restore ID` checks the stored file, signature and receipts in the package again and prints its path. macOS may contact Apple during a trust check. Preview, import, adoption, sync and restore never run package scripts.
 
 To install a local PKG, run `mug pkg install ./Example.pkg`. Review the team, digest and components. Typing `yes` opens a quarantined copy in macOS Installer, where you choose whether to continue. An installation may run privileged scripts, change system services or add drivers. NixMug cannot undo those changes. When Installer closes, use `mug pkg import` to check the actual installation before recording recovery media.
 

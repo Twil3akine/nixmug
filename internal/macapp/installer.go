@@ -20,6 +20,7 @@ type Installer struct {
 	Team, SHA256 string
 	Receipts     map[string]string
 	App, CDHash  string
+	Previous     *Installer
 }
 
 type installerComponent struct {
@@ -41,6 +42,11 @@ var receiptVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]{0,127}$`)
 var installerCDHash = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 func (rec Installer) Valid(name string) bool {
+	if old := rec.Previous; old != nil {
+		if old.Previous != nil || !old.Valid(name) || !rec.newerThan(name, *old) {
+			return false
+		}
+	}
 	if rec.App != "" || rec.CDHash != "" {
 		if len(rec.Receipts) != 1 || !cask.ValidBundleName(rec.App) || strings.HasPrefix(rec.App, ".") || !installerCDHash.MatchString(rec.CDHash) {
 			return false
@@ -55,6 +61,21 @@ func (rec Installer) Valid(name string) bool {
 		}
 	}
 	return true
+}
+
+// A PKG update must preserve the publisher and component identities. The
+// primary version must advance and no supporting component may go backwards.
+func (rec Installer) newerThan(name string, old Installer) bool {
+	if old.Team != rec.Team || old.SHA256 == rec.SHA256 || len(old.Receipts) != len(rec.Receipts) || old.App != "" && old.App != rec.App {
+		return false
+	}
+	for id, v := range old.Receipts {
+		order, ok := versions.Compare(rec.Receipts[id], v)
+		if !ok || order < 0 || id == name && order == 0 {
+			return false
+		}
+	}
+	return rec.Receipts[name] != "" && old.Receipts[name] != ""
 }
 
 func installerTool(path string, args ...string) (string, error) {
@@ -83,7 +104,16 @@ func (rec Installer) CheckInstalled() error {
 		if err != nil || fields["volume"] != "/" || fields["package-id"] != id {
 			return fmt.Errorf("missing installed receipt %s on the system volume", id)
 		}
-		if !rec.matchesReceipt(id, fields["version"], fields["location"]) {
+		location := fields["location"]
+		if rec.App != "" && location == "Applications" {
+			// Some installers root their receipt at /Applications. Require
+			// explicit ownership of this app's Info.plist in the receipt.
+			files, err := installerTool("/usr/sbin/pkgutil", "--files", id)
+			if err == nil && strings.Contains("\n"+files+"\n", "\n"+rec.App+"/Contents/Info.plist\n") {
+				location += "/" + rec.App
+			}
+		}
+		if !rec.matchesReceipt(id, fields["version"], location) {
 			return fmt.Errorf("installed receipt %s does not match the recovery package %s", id, version)
 		}
 		if rec.App != "" {
@@ -263,7 +293,7 @@ func InspectUpdatedInstaller(source, dir string) (string, Installer, error) {
 	found := false
 	for _, b := range parts[0].Bundles {
 		if b.Path == "./"+rec.App || b.Path == rec.App {
-			if found || b.Version != rec.Receipts[name] {
+			if order, ok := versions.Compare(b.Version, rec.Receipts[name]); found || !ok || order != 0 {
 				return "", Installer{}, errors.New("ambiguous app identity or package version")
 			}
 			found = true
@@ -307,6 +337,11 @@ func (rec Installer) Restore(state string) (string, error) {
 	return rec.verifyStored(state, false)
 }
 
+// SamePackage compares the media independently of local history and app checks.
+func (rec Installer) SamePackage(other Installer) bool {
+	return rec.SHA256 == other.SHA256 && rec.Team == other.Team && maps.Equal(rec.Receipts, other.Receipts)
+}
+
 // VerifyInstallation also matches the installed app and component receipts
 // immediately before removing another manager's recovery source.
 func (rec Installer) VerifyInstallation(state string) error {
@@ -315,23 +350,77 @@ func (rec Installer) VerifyInstallation(state string) error {
 }
 
 func (rec Installer) verifyStored(state string, installed bool) (string, error) {
-	path, err := rec.StorePath(state)
-	if err != nil {
-		return "", err
-	}
 	dir, err := os.MkdirTemp("", "nixmug-restore-pkg-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	_, actual, err := inspectInstaller(path, filepath.Join(dir, "metadata"), installed)
+	return rec.inspectStored(state, filepath.Join(dir, "metadata"), installed)
+}
+
+func (rec Installer) inspectStored(state, metadata string, installed bool) (string, error) {
+	path, err := rec.StorePath(state)
 	if err != nil {
 		return "", err
 	}
-	if actual.SHA256 != rec.SHA256 || actual.Team != rec.Team || !maps.Equal(rec.Receipts, actual.Receipts) {
+	_, actual, err := inspectInstaller(path, metadata, installed)
+	if err != nil {
+		return "", err
+	}
+	if !rec.SamePackage(actual) {
 		return "", errors.New("installer digest, signing identity or receipts changed")
 	}
 	return path, nil
+}
+
+// VerifyReplacement compares both notarized packages, even when the original
+// receipt has been superseded by a newer installation.
+func (old Installer) VerifyReplacement(state, dir string, next Installer) error {
+	before := filepath.Join(dir, "previous-metadata")
+	if _, err := old.inspectStored(state, before, false); err != nil {
+		return err
+	}
+	identities := func(meta string) (map[string]string, error) {
+		parts, err := readComponents(meta)
+		if err != nil {
+			return nil, err
+		}
+		apps := map[string]string{}
+		for _, part := range parts {
+			for _, b := range part.Bundles {
+				path := filepath.Join("/", part.Location, b.Path)
+				if filepath.Dir(path) != "/Applications" || !strings.HasSuffix(path, ".app") {
+					continue
+				}
+				if apps[path] != "" || !ValidBundleID(b.ID) {
+					return nil, errors.New("ambiguous application identity in PKG")
+				}
+				apps[path] = b.ID
+			}
+		}
+		return apps, nil
+	}
+	a, err := identities(before)
+	if err != nil {
+		return err
+	}
+	b, err := identities(filepath.Join(dir, "metadata"))
+	if err != nil || len(a) == 0 || old.Team != next.Team || !maps.Equal(a, b) {
+		return errors.New("installer signing team, app paths or bundle IDs differ")
+	}
+	return nil
+}
+
+// Release only a verified root after its replacement has been committed.
+func (rec Installer) Release(state string) error {
+	path, err := rec.Restore(state)
+	if err != nil {
+		return err
+	}
+	if current, err := os.Readlink(rec.Root(state)); err != nil || current != path {
+		return errors.New("installer root changed, leaving it in place")
+	}
+	return os.Remove(rec.Root(state))
 }
 
 func (rec Installer) Pin(state, dir string) (func() error, error) {

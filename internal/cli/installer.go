@@ -16,38 +16,62 @@ func parseInstallers(table map[string]any) (map[string]macapp.Installer, error) 
 	installers := make(map[string]macapp.Installer)
 	claimed := map[string]bool{}
 	for name, raw := range table {
-		values, ok := raw.(map[string]any)
-		if !ok || len(values) != 3 && len(values) != 5 {
-			return nil, errors.New("expected sha256, team and receipts, optionally with app and cdhash")
+		rec, err := parseInstaller(name, raw, true)
+		if err != nil {
+			return nil, err
 		}
-		var rec macapp.Installer
-		rec.SHA256, _ = values["sha256"].(string)
-		rec.Team, _ = values["team"].(string)
-		if len(values) == 5 {
-			rec.App, _ = values["app"].(string)
-			rec.CDHash, _ = values["cdhash"].(string)
-			if rec.App == "" || rec.CDHash == "" {
-				return nil, errors.New("expected both app and cdhash for a signed app match")
-			}
-		}
-		receipts, _ := values["receipts"].(map[string]any)
-		rec.Receipts = map[string]string{}
-		for id, version := range receipts {
+		for id := range rec.Receipts {
 			if claimed[id] {
 				return nil, errors.New("multiple installers claim the same receipt")
 			}
 			claimed[id] = true
-			rec.Receipts[id], _ = version.(string)
-		}
-		if !rec.Valid(name) {
-			return nil, errors.New("invalid installer record")
 		}
 		installers[name] = rec
 	}
 	return installers, nil
 }
 
+func parseInstaller(name string, raw any, allowPrevious bool) (macapp.Installer, error) {
+	var rec macapp.Installer
+	values, ok := raw.(map[string]any)
+	if !ok {
+		return rec, errors.New("expected an installer table")
+	}
+	fields := 3
+	rec.SHA256, _ = values["sha256"].(string)
+	rec.Team, _ = values["team"].(string)
+	if _, has := values["app"]; has {
+		fields += 2
+		rec.App, _ = values["app"].(string)
+		rec.CDHash, _ = values["cdhash"].(string)
+		if rec.App == "" || rec.CDHash == "" {
+			return rec, errors.New("expected both app and cdhash for a signed app match")
+		}
+	}
+	if v, has := values["previous"]; has && allowPrevious {
+		fields++
+		previous, err := parseInstaller(name, v, false)
+		if err != nil {
+			return rec, err
+		}
+		rec.Previous = &previous
+	}
+	receipts, _ := values["receipts"].(map[string]any)
+	rec.Receipts = map[string]string{}
+	for id, version := range receipts {
+		rec.Receipts[id], _ = version.(string)
+	}
+	if len(values) != fields || !rec.Valid(name) {
+		return rec, errors.New("invalid installer record")
+	}
+	return rec, nil
+}
+
 func installerLine(name string, rec macapp.Installer) string {
+	return toml.Key{name}.String() + " = " + installerValue(rec)
+}
+
+func installerValue(rec macapp.Installer) string {
 	var entries []string
 	for _, id := range sortedKeys(rec.Receipts) {
 		entries = append(entries, fmt.Sprintf("%s = %q", toml.Key{id}.String(), rec.Receipts[id]))
@@ -56,7 +80,10 @@ func installerLine(name string, rec macapp.Installer) string {
 	if rec.App != "" {
 		match = fmt.Sprintf(", app = %q, cdhash = %q", rec.App, rec.CDHash)
 	}
-	return fmt.Sprintf("%s = { sha256 = %q, team = %q, receipts = { %s }%s }", toml.Key{name}.String(), rec.SHA256, rec.Team, strings.Join(entries, ", "), match)
+	if rec.Previous != nil {
+		match += ", previous = " + installerValue(*rec.Previous)
+	}
+	return fmt.Sprintf("{ sha256 = %q, team = %q, receipts = { %s }%s }", rec.SHA256, rec.Team, strings.Join(entries, ", "), match)
 }
 
 func installerStatus(paths userPaths, rec macapp.Installer) error {
@@ -72,7 +99,9 @@ func installerCommand(args []string) int {
   mug pkg list                       Check saved installers and local receipts
   mug pkg import FILE.pkg [--match-app] [--apply]
                                      Save recovery media for an installed app
-  mug pkg restore ID                 Verify the saved package and print its path
+  mug pkg adopt FILE.pkg [--match-app] [--apply]
+                                     Verify an update and retain one previous PKG
+  mug pkg restore ID [--previous]    Verify the saved package and print its path
   mug pkg install FILE.pkg           Review before opening macOS Installer
 
 Use --match-app to compare signed code if an in-app update left an older receipt.
@@ -81,13 +110,13 @@ system files and services. macOS handles authorization and installation.`)
 		return 0
 	}
 	if args[0] == "install" && len(args) == 2 {
-		if err := prepareInstaller(args[1], true, false, false); err != nil {
+		if err := prepareInstaller(args[0], args[1], false, false); err != nil {
 			console.Error("Cannot open PKG", err)
 			return 1
 		}
 		return 0
 	}
-	if args[0] == "import" && len(args) >= 2 {
+	if (args[0] == "import" || args[0] == "adopt") && len(args) >= 2 {
 		var apply, match bool
 		for _, flag := range args[2:] {
 			switch {
@@ -99,13 +128,13 @@ system files and services. macOS handles authorization and installation.`)
 				return console.UsageError("see mug pkg help")
 			}
 		}
-		if err := prepareInstaller(args[1], false, apply, match); err != nil {
-			console.Error("Cannot import PKG", err)
+		if err := prepareInstaller(args[0], args[1], apply, match); err != nil {
+			console.Error("Cannot "+args[0]+" PKG", err)
 			return 1
 		}
 		return 0
 	}
-	if !(args[0] == "list" && len(args) == 1 || args[0] == "restore" && len(args) == 2) {
+	if !(args[0] == "list" && len(args) == 1 || args[0] == "restore" && (len(args) == 2 || len(args) == 3 && args[2] == "--previous")) {
 		return console.UsageError("see mug pkg help")
 	}
 	paths, err := pathsForUser()
@@ -144,6 +173,12 @@ system files and services. macOS handles authorization and installation.`)
 	if !ok {
 		return console.UsageError("unknown installer ID. See mug pkg list")
 	}
+	if len(args) == 3 {
+		if rec.Previous == nil {
+			return console.UsageError("no previous recovery package")
+		}
+		rec = *rec.Previous
+	}
 	path, err := rec.Restore(paths.StateDir)
 	if err != nil {
 		console.Error("Cannot verify the recovery package", err)
@@ -153,7 +188,7 @@ system files and services. macOS handles authorization and installation.`)
 	return 0
 }
 
-func prepareInstaller(source string, install, apply, match bool) error {
+func prepareInstaller(action, source string, apply, match bool) error {
 	dir, err := os.MkdirTemp("", "nixmug-pkg-")
 	if err != nil {
 		return err
@@ -164,7 +199,7 @@ func prepareInstaller(source string, install, apply, match bool) error {
 	if match {
 		name, rec, err = macapp.InspectUpdatedInstaller(source, dir)
 	} else {
-		name, rec, err = macapp.InspectInstaller(source, dir, !install)
+		name, rec, err = macapp.InspectInstaller(source, dir, action != "install")
 	}
 	if err != nil {
 		return err
@@ -176,39 +211,103 @@ func prepareInstaller(source string, install, apply, match bool) error {
 	if match {
 		fmt.Printf("  Signed app matches %s (CDHash %s). The macOS receipt will stay unchanged.\n", rec.App, rec.CDHash)
 	}
-	if install {
+	if action == "install" {
 		return rec.Open(source, dir)
 	}
-	if !apply {
+	if action == "import" && !apply {
 		fmt.Println("Preview only. Use --apply to save the matching PKG in Nix without installing it.")
 		return nil
 	}
-	paths, unlock, _, code := beginMutation()
-	if code != 0 {
-		return errors.New("cannot lock NixMug records")
+	var paths userPaths
+	if apply {
+		var unlock func()
+		var code int
+		paths, unlock, _, code = beginMutation()
+		if code != 0 {
+			return errors.New("cannot lock NixMug records")
+		}
+		defer unlock()
+	} else {
+		paths, err = pathsForUser()
+		if err != nil {
+			return err
+		}
+		paths.config, err = readConfig(paths)
+		if err != nil {
+			return err
+		}
 	}
-	defer unlock()
 	cfg := paths.config
 	if cfg == nil {
 		return errors.New("run mug config init before saving a PKG")
 	}
-	if _, exists := cfg.installers[name]; exists {
-		return errors.New("installer already recorded. Use mug pkg restore to verify it")
+	old, exists := cfg.installers[name]
+	sameFile := old.SHA256 == rec.SHA256
+	if action == "adopt" {
+		if !exists {
+			return errors.New("no saved installer. Use mug pkg import first")
+		}
+		if err := old.VerifyReplacement(paths.StateDir, dir, rec); err != nil {
+			return err
+		}
+		if sameFile {
+			if old.App != "" || rec.App == "" {
+				fmt.Println("The verified recovery package is already current.")
+				return nil
+			}
+			rec.Previous = old.Previous
+			fmt.Println("Track the signed app using the existing recovery package.")
+		} else {
+			prior := old
+			prior.Previous = nil
+			rec.Previous = &prior
+			if !rec.Valid(name) {
+				return errors.New("expected the same installer and a newer release with no component downgrade. Keep --match-app for signed app records")
+			}
+			fmt.Printf("Recovery package %s: %s -> %s. Keep %s as the previous version.\n", name, old.Receipts[name], rec.Receipts[name], old.Receipts[name])
+		}
+		if !apply {
+			fmt.Println("Preview only. Use --apply to update the recovery record without installing software.")
+			return nil
+		}
+		cfg, err = cfg.edit("installers", name, "")
+		if err != nil {
+			return err
+		}
+	} else if exists {
+		return errors.New("installer already recorded. Use mug pkg adopt for a verified update")
 	}
 	next, err := cfg.edit("installers", name, installerLine(name, rec))
 	if err != nil {
 		return err
 	}
-	undo, err := rec.Pin(paths.StateDir, dir)
-	if err != nil {
-		return err
+	undo := func() error { return nil }
+	if !sameFile {
+		undo, err = rec.Pin(paths.StateDir, dir)
+		if err != nil {
+			return err
+		}
 	}
 	if err := rec.CheckInstalled(); err != nil {
 		return errors.Join(err, undo())
 	}
-	if err := writeConfig(paths, cfg.raw, next.raw); err != nil {
+	if err := writeConfig(paths, paths.config.raw, next.raw); err != nil {
 		return errors.Join(err, undo())
 	}
 	fmt.Printf("Saved recovery package %s. No software was installed.\n", name)
+	if !sameFile && old.Previous != nil && !installerReferenced(next.installers, old.Previous.SHA256) {
+		if err := old.Previous.Release(paths.StateDir); err != nil {
+			console.Error("Kept older installer root for review", err)
+		}
+	}
 	return nil
+}
+
+func installerReferenced(records map[string]macapp.Installer, digest string) bool {
+	for _, r := range records {
+		if r.SHA256 == digest || r.Previous != nil && r.Previous.SHA256 == digest {
+			return true
+		}
+	}
+	return false
 }

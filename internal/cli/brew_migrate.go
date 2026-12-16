@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -208,7 +207,7 @@ func transferBrewInstaller(paths userPaths, cfg *userConfig, plan brewCask, conf
 		return errors.New("the Cask and signed installer identify different receipts")
 	}
 	old, exists := cfg.installers[id]
-	if exists && !reflect.DeepEqual(old, rec) {
+	if exists && !old.SamePackage(rec) {
 		return errors.New("recorded installer differs from the Cask")
 	}
 	if !exists {
@@ -230,6 +229,9 @@ func transferBrewInstaller(paths userPaths, cfg *userConfig, plan brewCask, conf
 		}
 	}
 	err = rec.VerifyInstallation(paths.StateDir)
+	if err == nil && exists && old.App != "" {
+		err = old.CheckInstalled()
+	}
 	if err == nil {
 		err = archiveBrewCask(paths, brewPrefix, plan, cfg)
 	}

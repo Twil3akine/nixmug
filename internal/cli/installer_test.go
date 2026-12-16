@@ -49,3 +49,35 @@ func TestInstallerSignedAppConfig(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallerHistoryPreservesOneEarlierRelease(t *testing.T) {
+	const id = "org.example.app"
+	old := macapp.Installer{Team: "ABCDEFGHIJ", SHA256: strings.Repeat("1", 64), Receipts: map[string]string{id: "1.0"}, App: "Example.app", CDHash: strings.Repeat("a", 40)}
+	next := macapp.Installer{Team: old.Team, SHA256: strings.Repeat("2", 64), Receipts: map[string]string{id: "1.1"}, App: old.App, CDHash: strings.Repeat("b", 40), Previous: &old}
+	cfg, err := parseConfig([]byte("[installers]\n" + installerLine(id, old)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = cfg.edit("installers", id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = cfg.edit("installers", id, installerLine(id, next))
+	if err != nil || !reflect.DeepEqual(cfg.installers[id], next) || !installerReferenced(cfg.installers, old.SHA256) {
+		t.Fatalf("previous recovery record lost: %v", err)
+	}
+	for _, change := range []func(*macapp.Installer){
+		func(r *macapp.Installer) { r.Team = "ZYXWVUTSRQ" },
+		func(r *macapp.Installer) { r.App = "Another.app" },
+		func(r *macapp.Installer) { r.Receipts = map[string]string{id: "0.9"} },
+		func(r *macapp.Installer) { r.Receipts = map[string]string{id: "1.0"} },
+		func(r *macapp.Installer) { r.Receipts = map[string]string{id: "1.1", "org.example.other": "1"} },
+		func(r *macapp.Installer) { r.Previous = &next },
+	} {
+		bad := next
+		change(&bad)
+		if _, err := parseConfig([]byte("[installers]\n" + installerLine(id, bad))); err == nil {
+			t.Fatal("incompatible installer history accepted")
+		}
+	}
+}
