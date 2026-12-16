@@ -1,0 +1,129 @@
+package backup
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+type Version struct {
+	Name, ID string
+	Time     time.Time
+}
+
+// History is newest first within each group. An unrecognised manifest
+// prevents pruning because it might still reference shared content.
+func (s Store) History() ([]Version, error) {
+	var result []Version
+	base := filepath.Join(s.Dir, "generations")
+	groups, err := os.ReadDir(base)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, group := range groups {
+		if !group.IsDir() {
+			return nil, errors.New("unexpected backup group")
+		}
+		entries, err := os.ReadDir(filepath.Join(base, group.Name()))
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			id, ok := strings.CutSuffix(entry.Name(), ".json")
+			st, e := entry.Info()
+			if !ok || !ValidID(id) || e != nil || !st.Mode().IsRegular() {
+				return nil, fmt.Errorf("unexpected backup entry in %q", group.Name())
+			}
+			result = append(result, Version{group.Name(), id, st.ModTime()})
+		}
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		if result[i].Name != result[j].Name {
+			return result[i].Name < result[j].Name
+		}
+		return result[i].Time.After(result[j].Time)
+	})
+	return result, nil
+}
+
+func (s Store) Prune(keep int, active map[string]string, apply bool) ([]Version, error) {
+	if keep < 1 {
+		return nil, errors.New("retain at least one generation")
+	}
+	versions, err := s.History()
+	if err != nil {
+		return nil, err
+	}
+	var remove []Version
+	seen := map[string]int{}
+	kept := map[string]bool{}
+	protected := map[string]bool{}
+	obsolete := map[string]Item{}
+	for _, version := range versions {
+		g, err := s.Load(version.Name, version.ID)
+		if err != nil {
+			return nil, err
+		}
+		seen[g.Name]++
+		activeVersion := active[g.Name] == version.ID
+		if activeVersion {
+			protected[g.Name] = true
+		}
+		retain := activeVersion || seen[g.Name] <= keep
+		if retain {
+			if err := s.Verify(g); err != nil {
+				return nil, err
+			}
+		} else {
+			remove = append(remove, version)
+		}
+		for _, it := range g.Items {
+			if it.Kind == "link" {
+				continue
+			}
+			if retain {
+				kept[s.object(it)] = true
+			} else {
+				obsolete[s.object(it)] = it
+			}
+		}
+	}
+	for name := range active {
+		if !protected[name] {
+			return nil, fmt.Errorf("configured backup missing: %s", name)
+		}
+	}
+	if !apply {
+		return remove, nil
+	}
+	// Only delete objects proven to belong exclusively to removed generations.
+	// Unknown files, old manual backups and Nix GC roots are never swept.
+	for _, v := range remove {
+		if err := os.Remove(s.manifest(v.Name, v.ID)); err != nil {
+			return nil, err
+		}
+	}
+	for obj, it := range obsolete {
+		if kept[obj] {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(obj); err != nil || real != obj {
+			return remove, errors.New("unexpected object path during prune")
+		}
+		if err := it.Match(obj); err != nil {
+			return remove, err
+		}
+		if err := os.RemoveAll(obj); err != nil {
+			return remove, err
+		}
+		_ = os.Remove(filepath.Dir(obj))
+	}
+	return remove, nil
+}

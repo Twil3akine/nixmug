@@ -31,6 +31,7 @@ type userConfig struct {
 	apps       map[string]string
 	installers map[string]macapp.Installer
 	providers  map[string]providerTarget
+	recovery   map[string]string
 }
 
 func configPath(paths userPaths) string {
@@ -140,7 +141,7 @@ func parseConfig(data []byte) (*userConfig, error) {
 	cfg := &userConfig{raw: data, channel: defaultChannel, packages: make(map[string]packageSpec), apps: make(map[string]string)}
 	for section := range tables {
 		switch section {
-		case "settings", "packages", "aliases", "apps", "providers", "installers":
+		case "settings", "packages", "aliases", "apps", "providers", "installers", "recovery":
 		default:
 			return nil, fmt.Errorf("unknown config section %q", section)
 		}
@@ -179,6 +180,10 @@ func parseConfig(data []byte) (*userConfig, error) {
 		return nil, err
 	}
 	cfg.installers = installers
+	cfg.recovery, err = parseRecovery(tables["recovery"])
+	if err != nil {
+		return nil, err
+	}
 	if err := parseProviders(tables["providers"], cfg); err != nil {
 		return nil, err
 	}

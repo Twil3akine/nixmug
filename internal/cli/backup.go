@@ -1,0 +1,272 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"nixmug/internal/backup"
+	"nixmug/internal/console"
+	"nixmug/internal/macapp"
+	"nixmug/internal/userdir"
+)
+
+const backupHelp = `Private recovery copies
+  mug backup create                          Save Nix and NixMug config and records
+  mug backup list                            List generations, newest first
+  mug backup verify [NAME]                   Check stored content and local copies
+  mug backup restore NAME --to NEW_DIRECTORY [--generation ID]
+  mug backup prune --keep COUNT [--apply]    Retain configured and recent copies
+
+Restore always writes to a new directory. It never activates a system,
+replaces an app or changes user settings. Use "config" for the settings group.`
+
+func backupStore(paths userPaths) backup.Store {
+	return backup.Store{Home: paths.Home, Dir: filepath.Join(paths.StateDir, "backups")}
+}
+
+func backupCommand(args []string) int {
+	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
+		fmt.Println(backupHelp)
+		return 0
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		console.Error("Cannot locate backups", err)
+		return 1
+	}
+	unlock, err := lockUser(paths)
+	if err != nil {
+		console.Error("Cannot lock backups", err)
+		return 1
+	}
+	defer unlock()
+	paths.config, err = readConfig(paths)
+	// An invalid config must not prevent recovery of an earlier one.
+	if err != nil && args[0] != "list" && args[0] != "restore" {
+		console.Error("Cannot read config.toml", err)
+		return 1
+	}
+	if err := runBackup(paths, args); err != nil {
+		console.Error("Backup", err)
+		return 1
+	}
+	return 0
+}
+
+func runBackup(paths userPaths, args []string) error {
+	store := backupStore(paths)
+	active := map[string]string{}
+	if paths.config != nil {
+		active = paths.config.recovery
+	}
+	switch args[0] {
+	case "create":
+		if len(args) != 1 {
+			return errors.New(backupHelp)
+		}
+		id, err := saveConfigBackup(paths)
+		if err == nil {
+			fmt.Println("Saved config", id)
+		}
+		return err
+	case "prune":
+		apply := len(args) == 4 && args[3] == "--apply"
+		if (len(args) != 3 && !apply) || args[1] != "--keep" {
+			return errors.New(backupHelp)
+		}
+		keep, err := strconv.Atoi(args[2])
+		if err != nil || keep < 1 {
+			return errors.New("use --keep with a positive number")
+		}
+		removed, err := store.Prune(keep, active, apply)
+		if err != nil {
+			return err
+		}
+		action := "Would remove"
+		if apply {
+			action = "Removed"
+		}
+		for _, v := range removed {
+			fmt.Println(action, v.Name, v.ID)
+		}
+		fmt.Printf("%s %d generations. Configured recovery copies are protected.\n", action, len(removed))
+		return nil
+	case "list", "restore", "verify":
+	default:
+		return errors.New(backupHelp)
+	}
+	versions, err := store.History()
+	if err != nil {
+		return err
+	}
+	if args[0] == "list" && len(args) == 1 {
+		for _, v := range versions {
+			mark := ""
+			if active[v.Name] == v.ID {
+				mark = "  configured"
+			}
+			fmt.Printf("%s  %-22s %s%s\n", v.Time.Format("2006-01-02 15:04:05"), v.Name, v.ID, mark)
+		}
+		if len(versions) == 0 {
+			fmt.Println("No backups yet.")
+		}
+		return nil
+	}
+	if args[0] == "verify" && len(args) <= 2 {
+		found := false
+		var failures error
+		for _, v := range versions {
+			if len(args) == 2 && v.Name != args[1] {
+				continue
+			}
+			found = true
+			g, e := store.Load(v.Name, v.ID)
+			if e == nil {
+				e = store.Verify(g)
+			}
+			if e == nil && active[v.Name] == v.ID {
+				e = checkLocalRecovery(paths, g, true)
+			}
+			if e != nil {
+				failures = errors.Join(failures, fmt.Errorf("%s: %w", v.Name, e))
+				continue
+			}
+			fmt.Printf("Verified %s %s (%d items)\n", v.Name, v.ID[:12], len(g.Items))
+		}
+		if !found {
+			return errors.New("no matching generation")
+		}
+		for name, id := range active {
+			if len(args) == 1 || name == args[1] {
+				if _, e := store.Load(name, id); e != nil {
+					failures = errors.Join(failures, e)
+				}
+			}
+		}
+		return failures
+	}
+	if args[0] != "restore" || (len(args) != 4 && len(args) != 6) || args[2] != "--to" {
+		return errors.New(backupHelp)
+	}
+	id := active[args[1]]
+	if len(args) == 6 {
+		if args[4] != "--generation" || !backup.ValidID(args[5]) {
+			return errors.New(backupHelp)
+		}
+		id = args[5]
+	}
+	for _, v := range versions {
+		if v.Name == args[1] && (id == "" || id == v.ID) {
+			g, err := store.Load(v.Name, v.ID)
+			if err != nil {
+				return err
+			}
+			dest, err := filepath.Abs(args[3])
+			if err != nil {
+				return err
+			}
+			if err := store.Restore(g, dest); err != nil {
+				return err
+			}
+			fmt.Println("Restored a verified copy in", dest)
+			return nil
+		}
+	}
+	return errors.New("no matching generation")
+}
+
+func saveConfigBackup(paths userPaths) (string, error) {
+	if _, err := os.Lstat(filepath.Join(paths.StateDir, "apps", "apps.json")); !os.IsNotExist(err) {
+		_, unlock, err := macapp.LockRecords()
+		if err != nil {
+			return "", err
+		}
+		defer unlock()
+	}
+	var inputs []backup.Input
+	add := func(path string) error {
+		rel, err := filepath.Rel(paths.Home, path)
+		if err != nil {
+			return err
+		}
+		in, err := backup.Inspect(path, rel, "file")
+		if err == nil {
+			inputs = append(inputs, in)
+		}
+		return err
+	}
+	for _, path := range []string{configPath(paths), paths.LockFile, filepath.Join(paths.StateDir, "apps", "apps.json")} {
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			continue
+		}
+		if err := add(path); err != nil {
+			return "", err
+		}
+	}
+	nix := filepath.Join(paths.Home, ".config", "nix")
+	if _, err := os.Lstat(nix); !os.IsNotExist(err) {
+		if err := filepath.WalkDir(nix, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == ".git" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.Type()&os.ModeSymlink != 0 && strings.HasPrefix(d.Name(), "result") {
+				return nil
+			}
+			return add(path)
+		}); err != nil {
+			return "", err
+		}
+	}
+	return backupStore(paths).Save("config", inputs)
+}
+
+func parseRecovery(table map[string]any) (map[string]string, error) {
+	out := map[string]string{}
+	for name, raw := range table {
+		id, ok := raw.(string)
+		if !userdir.ValidName(name) || name == "config" || !ok || !backup.ValidID(id) {
+			return nil, fmt.Errorf("invalid recovery entry %q", name)
+		}
+		out[name] = id
+	}
+	return out, nil
+}
+
+func checkLocalRecovery(paths userPaths, g backup.Generation, deep bool) error {
+	for _, it := range g.Items {
+		target := filepath.Join(paths.Home, it.Path)
+		if it.Kind == "bundle" {
+			if !strings.HasPrefix(it.Path, "Applications/") {
+				return errors.New("invalid app location")
+			}
+			target = "/" + it.Path
+			if !deep {
+				info, err := os.Lstat(target)
+				if err != nil || !info.IsDir() {
+					return fmt.Errorf("missing local app %q", target)
+				}
+				continue
+			}
+		}
+		if err := it.Match(target); err != nil {
+			return err
+		}
+		if it.Kind == "link" {
+			if st, err := os.Stat(target); err != nil || !st.Mode().IsRegular() {
+				return fmt.Errorf("missing link target for %s", target)
+			}
+		}
+	}
+	return nil
+}

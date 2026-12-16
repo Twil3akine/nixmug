@@ -124,6 +124,18 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			fmt.Printf("  PKG  %s  receipts match\n", name)
 		}
 	}
+	for _, name := range sortedKeys(cfg.recovery) {
+		g, err := backupStore(paths).Load(name, cfg.recovery[name])
+		if err == nil {
+			err = checkLocalRecovery(paths, g, false)
+		}
+		if err != nil {
+			console.Error("Check local recovery "+name, err)
+			incomplete = true
+		} else {
+			fmt.Printf("  Local   %s (%d items)\n", name, len(g.Items))
+		}
+	}
 	if len(cfg.providers) > 0 {
 		items, warnings := collectLocalTools(paths, nil)
 		for _, w := range warnings {

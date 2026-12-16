@@ -31,6 +31,8 @@ func Run(args []string) int {
 		info, _ := debug.ReadBuildInfo()
 		fmt.Println(buildLabel(releaseVersion, info))
 		return 0
+	case "backup":
+		return backupCommand(args[1:])
 	case "config":
 		return configCommand(args[1:])
 	case "pkg":

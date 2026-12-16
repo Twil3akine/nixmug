@@ -22,6 +22,7 @@ Inspect software
 
 Manage CLI tools
   mug config [path | init | check]      Locate, create, or validate config.toml
+  mug backup help                       Save, verify, restore or prune private backups
   mug setup                             Check Nix or ask before installing it
   mug install NAME... [--as COMMAND]    Install packages or alias a version
   mug import NAME... [--apply]          Match CLI tools to your flake.lock

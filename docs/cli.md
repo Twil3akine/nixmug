@@ -205,3 +205,29 @@ NixMug switches only the selected npm link. The npm package, settings, and other
 Use `mug sync` to rebuild the recorded CLI revisions and repair their links. It also checks app state. Use `mug app sync` for [app recovery](apps.md). Rebuilding can require network access and upstream artifacts. A lock file alone does not back up package bytes, app data, or your Mac.
 
 To retire a managed tool, use `mug remove NAME` while NixMug can still read its records. This removes the tool's managed links and releases its current and previous roots. NixMug does not run a system-wide garbage collection. Keep the state directory while you depend on recorded tools, imported apps, or migration recovery data.
+
+## Private backups
+
+Use `mug backup create` before changing a Mac. It saves the regular files under
+`~/.config/nix` (excluding Git internals and build result links), NixMug's
+configuration, CLI lock and app records. It does not copy the Nix store,
+credentials held in Keychain, app data or empty directories. Treat exported
+files as private, since a configuration can contain secrets.
+
+```sh
+mug backup list
+mug backup verify
+mug backup restore config --to ./recovered
+mug backup prune --keep 3
+```
+
+Files with identical contents share storage under
+`~/.local/share/nixmug/backups`. An unchanged set of files reuses its
+generation. To inspect a specific generation, add `--generation ID` to
+`restore`. The output directory must be new. Review restored files before
+merging them, especially machine-specific paths and Nix roots.
+
+Pruning is a preview until you add `--apply`. It preserves the requested
+number of recent generations per group and every generation referenced in
+`[recovery]`. It leaves manual backups, migration receipts and Nix roots alone.
+This local recovery store cannot protect against loss of the disk.
