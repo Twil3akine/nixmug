@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"nixmug/internal/backup"
 	"nixmug/internal/console"
@@ -294,6 +295,11 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 		if err := exec.Command("/bin/launchctl", step...).Run(); err != nil {
 			return fmt.Errorf("launchctl %s failed: %w. Check mug service list", step[0], err)
 		}
+		if step[0] == "bootout" {
+			if err := waitForBootout(paths.Home, s); err != nil {
+				return err
+			}
+		}
 	}
 	current, err := inspectService(paths.Home, label)
 	if err != nil || current.loaded != (action != "stop") || current.digest != s.digest {
@@ -301,4 +307,26 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 	}
 	fmt.Println(label, current.state)
 	return nil
+}
+
+// launchctl can acknowledge bootout before a long-running process has
+// exited. Wait for deregistration before reporting success or restarting.
+func waitForBootout(home string, old userService) error {
+	deadline := time.Now().Add(12 * time.Second)
+	for {
+		current, err := inspectService(home, old.label)
+		if err != nil {
+			return err
+		}
+		if current.digest != old.digest {
+			return errors.New("definition changed during shutdown")
+		}
+		if !current.loaded {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("launchd has not finished unloading the job. Check mug service list")
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
 }
