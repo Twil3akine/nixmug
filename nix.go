@@ -242,6 +242,14 @@ func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, ex
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return packageRecord{}, fmt.Errorf("GC root を確認できません: %w", err)
 	}
+	// nix build names additional outputs ROOT-bin and ROOT-man. A CLI
+	// with no "out" output (e.g. ffmpeg) only gets the suffixed links.
+	// Never replace a pre-existing sibling or move an indirect GC root.
+	for _, suffix := range []string{"-bin", "-man", "-doc", "-info", "-dev"} {
+		if _, err := os.Lstat(root + suffix); !errors.Is(err, os.ErrNotExist) {
+			return packageRecord{}, fmt.Errorf("別の出力先と競合するためビルドを中止しました: %s", root+suffix)
+		}
+	}
 	cmd := nixCommand("build", "--out-link", root, "github:NixOS/nixpkgs/"+rev+"#"+attribute)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -250,6 +258,20 @@ func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, ex
 			return packageRecord{}, fmt.Errorf("nix コマンドが見つかりません: %w", err)
 		}
 		return packageRecord{}, fmt.Errorf("nix build に失敗しました: %w", err)
+	}
+	for _, suffix := range []string{"-man", "-doc", "-info", "-dev"} {
+		// Only remove auxiliary links created for this build. The CLI
+		// record owns a single store output.
+		if target, readErr := os.Readlink(root + suffix); readErr == nil && strings.HasSuffix(target, suffix) && strings.HasPrefix(target, "/nix/store/") {
+			if err := forgetRoot(paths, rootName+suffix, target); err != nil {
+				return packageRecord{}, err
+			}
+		}
+	}
+	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Readlink(root + "-bin"); err == nil {
+			root, rootName = root+"-bin", rootName+"-bin"
+		}
 	}
 	info, err := os.Lstat(root)
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
