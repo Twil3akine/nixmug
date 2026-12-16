@@ -61,12 +61,12 @@ func setupRestoreFixture(t *testing.T) restoreFixture {
 	appDiskInspector = func(path string, rec appRecord) (diskAppIdentity, string) {
 		b, err := os.ReadFile(filepath.Join(path, "version.txt"))
 		if err != nil {
-			return diskAppIdentity{}, "不明（ダミーbundleを読めません）"
+			return diskAppIdentity{}, "unknown (cannot read fixture bundle)"
 		}
 		if string(b) != rec.Version {
-			return diskAppIdentity{ID: rec.BundleID, Version: string(b)}, "未検証の差分あり"
+			return diskAppIdentity{ID: rec.BundleID, Version: string(b)}, "unverified changes"
 		}
-		return diskAppIdentity{ID: rec.BundleID, Version: rec.Version, Build: rec.BundleBuild}, "Nix記録と一致"
+		return diskAppIdentity{ID: rec.BundleID, Version: rec.Version, Build: rec.BundleBuild}, "matches Nix record"
 	}
 	t.Cleanup(func() {
 		_ = os.Setenv("HOME", oldHome)

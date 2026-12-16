@@ -21,7 +21,7 @@ type candidateMetadata struct {
 }
 
 const (
-	ownerUnknown     = "不明"
+	ownerUnknown     = "unknown"
 	ownerNixMug      = "NixMug"
 	ownerNixProfile  = "Nix profile"
 	ownerHomeManager = "Home Manager"
@@ -41,7 +41,7 @@ var (
 // inspectPathCandidate makes a read-only, evidence-based attribution. It never
 // executes the candidate or any package manager.
 func inspectPathCandidate(paths userPaths, state lockState, candidate pathCandidate) candidateMetadata {
-	unknown := candidateMetadata{Owner: ownerUnknown, Evidence: "管理元を特定できません"}
+	unknown := candidateMetadata{Owner: ownerUnknown, Evidence: "Could not identify the source"}
 	if candidate.state != pathCandidateExecutable || candidate.path == "" || candidate.resolvedPath == "" {
 		return unknown
 	}
@@ -83,7 +83,7 @@ func nixMugMetadata(paths userPaths, state lockState, command string, candidate 
 		if matched {
 			return candidateMetadata{}, false
 		}
-		metadata := candidateMetadata{Owner: ownerNixMug, Package: name, Evidence: "NixMug の lock と公開リンクが同じ実体を指しています"}
+		metadata := candidateMetadata{Owner: ownerNixMug, Package: name, Evidence: "The NixMug record and public link point to the same executable"}
 		metadata.Version = record.ResolvedVersion
 		if metadata.Version == "" {
 			metadata.Version = nixOutputVersion(name, resolved)
@@ -177,7 +177,7 @@ func homebrewMetadata(executable string) (candidateMetadata, bool) {
 		}
 		return candidateMetadata{
 			Owner: ownerHomebrew, Package: parts[i+1], Version: knownVersion(parts[i+2]),
-			Evidence: "Homebrew Cellar の formula/version/bin 内の実行ファイルです",
+			Evidence: "Executable is inside the Homebrew Cellar formula/version/bin directory",
 		}, true
 	}
 	return candidateMetadata{}, false
@@ -302,7 +302,7 @@ func inspectNPMManifest(root, expectedName, command, executable string) (candida
 	if err != nil || filepath.Clean(resolvedTarget) != filepath.Clean(executable) {
 		return candidateMetadata{}, false
 	}
-	return candidateMetadata{Owner: ownerNPM, Package: pkg.Name, Version: knownVersion(pkg.Version), Evidence: "npm global bin のリンク先と package.json の name/version/bin が一致しています"}, true
+	return candidateMetadata{Owner: ownerNPM, Package: pkg.Name, Version: knownVersion(pkg.Version), Evidence: "The npm global bin link matches package.json name/version/bin"}, true
 }
 
 func knownVersion(version string) string {
@@ -373,7 +373,7 @@ func nixProfileMetadata(paths userPaths, candidate pathCandidate) (candidateMeta
 	if hasHomeManagerProfile(path) || strings.HasPrefix(profileName, "home-manager-path") || strings.HasPrefix(profileName, "home-manager-generation") {
 		owner = ownerHomeManager
 	}
-	metadata := candidateMetadata{Owner: owner, Evidence: "PATH の profile が Nix store を指し、候補の実体を確認しました"}
+	metadata := candidateMetadata{Owner: owner, Evidence: "The PATH profile points into the Nix store, and the candidate executable was verified"}
 	if item, ok := nixStoreExecutable(candidate.resolvedPath); ok && filepath.Clean(item.Root) != filepath.Clean(resolvedProfile) {
 		metadata.Package = item.Package
 		metadata.Version = item.Version

@@ -71,79 +71,79 @@ var safeAppName = regexp.MustCompile(`^[^/\\\x00-\x1f]+\.app$`)
 // static candidate. It never executes Homebrew Ruby or installer/uninstaller artifacts.
 func parseCaskCandidate(raw json.RawMessage, token, macOS string) (caskCandidate, error) {
 	fail := func(reason string) (caskCandidate, error) {
-		return caskCandidate{}, fmt.Errorf("%s: %s（公式DMG・単一.app・対応環境がそろう候補を選んでください）", token, reason)
+		return caskCandidate{}, fmt.Errorf("%s: %s (choose a candidate with an official DMG, a single .app, and a compatible environment)", token, reason)
 	}
 	if token == "" || strings.ContainsAny(token, "/\\\x00\r\n") {
-		return fail("tokenを確認できません")
+		return fail("could not verify the token")
 	}
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &root); err != nil || root == nil {
-		return fail("JSON形式が不正です")
+		return fail("invalid JSON")
 	}
 	for key := range root {
 		if !allowedCaskFields[key] {
-			return fail("未対応のカタログ項目があります: " + key)
+			return fail("unsupported catalog field: " + key)
 		}
 	}
 	for _, key := range []string{"preflight_steps", "postflight_steps", "uninstall_preflight_steps", "uninstall_postflight_steps"} {
 		if value, exists := root[key]; exists && !rawNull(value) && !rawEmpty(value) {
-			return fail("追加処理があります: " + key)
+			return fail("additional installation steps are present: " + key)
 		}
 	}
 	var wanted [3]int
 	parts := strings.Split(macOS, ".")
 	if len(parts) < 1 || len(parts) > 3 {
-		return fail("macOS版の指定が不正です")
+		return fail("invalid macOS version argument")
 	}
 	for i, part := range parts {
 		n, err := strconv.Atoi(part)
 		if err != nil || n < 0 {
-			return fail("macOS版の指定が不正です")
+			return fail("invalid macOS version argument")
 		}
 		wanted[i] = n
 	}
 	platform, ok := macOSPlatform(wanted[0])
 	if !ok {
-		return fail("macOS版の対応プラットフォームを判定できません")
+		return fail("could not determine the platform for this macOS version")
 	}
 	var c rawCask
 	if err := json.Unmarshal(raw, &c); err != nil {
-		return fail("JSON形式が不正です")
+		return fail("invalid JSON")
 	}
 	if c.Token != token {
-		return fail("tokenが一致しません")
+		return fail("token does not match")
 	}
 	if c.Disabled || c.Deprecated {
-		return fail("無効化または非推奨です")
+		return fail("Cask is disabled or deprecated")
 	}
 	if len(c.URLSpecs) != 0 {
-		return fail("URLに特殊条件があります")
+		return fail("URL has special conditions")
 	}
 	if rawPresent(c.Container) && !rawNull(c.Container) {
-		return fail("入れ子コンテナが必要です")
+		return fail("a nested container is required")
 	}
 	if rawPresent(c.Rename) && !rawNull(c.Rename) && !rawEmpty(c.Rename) {
-		return fail("インストール時の改名指定があります")
+		return fail("an install-time rename is specified")
 	}
 	if rawPresent(c.LanguageVariations) && !rawNull(c.LanguageVariations) && !rawEmpty(c.LanguageVariations) {
-		return fail("言語別配布があります")
+		return fail("language-specific downloads are configured")
 	}
 	if len(c.SupportedPlatforms) == 0 || !contains(c.SupportedPlatforms, "arm64_"+platform) {
-		return fail("Apple Silicon向けmacOS配布がありません")
+		return fail("no macOS download is available for Apple Silicon")
 	}
 
 	var targetVariation map[string]json.RawMessage
 	if c.Variations != nil {
 		if rawVariation, exists := c.Variations["arm64_"+platform]; exists {
 			if err := json.Unmarshal(rawVariation, &targetVariation); err != nil || targetVariation == nil {
-				return fail("プラットフォーム別variationが不正です")
+				return fail("invalid platform-specific variation")
 			}
 			for key, value := range targetVariation {
 				if !allowedCaskVariationFields[key] {
-					return fail("対象macOSのvariationに未対応項目があります: " + key)
+					return fail("unsupported field in the target macOS variation: " + key)
 				}
 				if key == "url_specs" && !rawNull(value) && !rawEmpty(value) {
-					return fail("対象macOSのvariationにURL特殊条件があります")
+					return fail("target macOS variation has special URL conditions")
 				}
 			}
 		}
@@ -153,7 +153,7 @@ func parseCaskCandidate(raw json.RawMessage, token, macOS string) (caskCandidate
 		if targetVariation != nil {
 			if override, present := targetVariation[key]; present {
 				if rawNull(override) {
-					return fail("対象macOS向けの配布情報がありません")
+					return fail("download metadata is missing for the target macOS version")
 				}
 				fields[key] = override
 				continue
@@ -186,29 +186,29 @@ func parseCaskCandidate(raw json.RawMessage, token, macOS string) (caskCandidate
 	}
 	var out caskCandidate
 	if err := json.Unmarshal(fields["url"], &out.URL); err != nil || out.URL == "" {
-		return fail("配布URLがありません")
+		return fail("download URL is missing")
 	}
 	if err := json.Unmarshal(fields["version"], &out.Version); err != nil || out.Version == "" {
-		return fail("版情報がありません")
+		return fail("version is missing")
 	}
 	if err := json.Unmarshal(fields["sha256"], &out.SHA256); err != nil || !caskSHA256.MatchString(out.SHA256) {
-		return fail("有効なSHA-256がありません")
+		return fail("a valid SHA-256 is missing")
 	}
 	out.SHA256 = strings.ToLower(out.SHA256)
 	if !rawNull(fields["bundle_version"]) && rawPresent(fields["bundle_version"]) && json.Unmarshal(fields["bundle_version"], &out.BundleVersion) != nil {
-		return fail("bundle version情報が不正です")
+		return fail("invalid bundle version metadata")
 	}
 	if !rawNull(fields["bundle_short_version"]) && rawPresent(fields["bundle_short_version"]) && json.Unmarshal(fields["bundle_short_version"], &out.BundleShortVersion) != nil {
-		return fail("bundle short version情報が不正です")
+		return fail("invalid bundle short version metadata")
 	}
 	if err := validateCaskURL(out.URL); err != nil {
-		return fail("安全なHTTPS DMG URLではありません")
+		return fail("not a safe HTTPS DMG URL")
 	}
 	if err := validateCaskDependencies(fields["depends_on"], wanted); err != nil {
 		return fail(err.Error())
 	}
 	if err := json.Unmarshal(fields["artifacts"], &c.Artifacts); err != nil {
-		return fail("artifact情報が不正です")
+		return fail("invalid artifact metadata")
 	}
 	bundle, err := singleApp(c.Artifacts)
 	if err != nil {
@@ -238,15 +238,15 @@ func macOSPlatform(major int) (string, bool) {
 func validateCaskURL(s string) error {
 	u, e := url.Parse(s)
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" || !strings.EqualFold(path.Ext(u.Path), ".dmg") {
-		return errors.New("DMG形式のURLが必要です")
+		return errors.New("URL must point to a DMG")
 	}
 	p := strings.ToLower(u.EscapedPath())
 	if strings.Contains(p, "%2e") || strings.Contains(p, "%2f") || strings.Contains(p, "%5c") || strings.Contains(u.Path, "\\") {
-		return errors.New("不正なパスです")
+		return errors.New("invalid path")
 	}
 	for _, seg := range strings.Split(u.Path, "/") {
 		if seg == ".." || seg == "." {
-			return errors.New("不正なパスです")
+			return errors.New("invalid path")
 		}
 	}
 	return nil
@@ -257,20 +257,20 @@ func validateCaskDependencies(raw json.RawMessage, osver [3]int) error {
 		return nil
 	}
 	if json.Unmarshal(raw, &d) != nil {
-		return errors.New("依存情報が不正です")
+		return errors.New("invalid dependency metadata")
 	}
 	for k, v := range d {
 		switch k {
 		case "macos":
 			var m map[string][]string
 			if json.Unmarshal(v, &m) != nil {
-				return errors.New("macOS条件が不明です")
+				return errors.New("unrecognized macOS requirement")
 			}
 			if min := m[">="]; len(min) > 0 {
 				for _, s := range min {
 					need, ok := parseVersionStrict(s)
 					if !ok || !versionAtLeast(osver, need) {
-						return errors.New("最低macOS版を満たしません")
+						return errors.New("macOS version is below the minimum requirement")
 					}
 				}
 			}
@@ -278,13 +278,13 @@ func validateCaskDependencies(raw json.RawMessage, osver [3]int) error {
 				for _, s := range max {
 					limit, ok := parseVersionStrict(s)
 					if !ok || !versionAtMost(osver, limit) {
-						return errors.New("上限macOS版を超えています")
+						return errors.New("macOS version exceeds the maximum requirement")
 					}
 				}
 			}
 			for op := range m {
 				if op != "<=" && op != ">=" {
-					return errors.New("未対応のmacOS条件があります")
+					return errors.New("unsupported macOS requirement")
 				}
 			}
 		case "arch":
@@ -293,7 +293,7 @@ func validateCaskDependencies(raw json.RawMessage, osver [3]int) error {
 				Bits int    `json:"bits"`
 			}
 			if json.Unmarshal(v, &a) != nil {
-				return errors.New("CPU条件が不明です")
+				return errors.New("unrecognized CPU requirement")
 			}
 			ok := false
 			for _, x := range a {
@@ -302,10 +302,10 @@ func validateCaskDependencies(raw json.RawMessage, osver [3]int) error {
 				}
 			}
 			if !ok {
-				return errors.New("Apple Siliconに対応しません")
+				return errors.New("not supported on Apple Silicon")
 			}
 		default:
-			return errors.New("追加依存または未対応条件があります")
+			return errors.New("additional dependencies or unsupported requirements are present")
 		}
 	}
 	return nil
@@ -351,41 +351,41 @@ func singleApp(arts []map[string]json.RawMessage) (string, error) {
 			apps++
 			var list []string
 			if json.Unmarshal(raw, &list) != nil || len(list) != 1 {
-				return "", errors.New("単一の.appではありません")
+				return "", errors.New("expected exactly one .app")
 			}
 			src := list[0]
 			if !safeAppName.MatchString(src) || path.Base(src) != src {
-				return "", errors.New(".appの名前またはパスが安全ではありません")
+				return "", errors.New("unsafe .app name or path")
 			}
 			if seen[src] {
-				return "", errors.New(".app指定が重複しています")
+				return "", errors.New("duplicate .app entry")
 			}
 			seen[src] = true
 			appName = src
 			target := src
 			if tr, ok := a["target"]; ok {
 				if json.Unmarshal(tr, &target) != nil {
-					return "", errors.New("app targetが不正です")
+					return "", errors.New("invalid app target")
 				}
 			}
 			if strings.Contains(target, "\\") || strings.ContainsRune(target, 0) || hasDotDotSegment(target) || !safeAppName.MatchString(path.Base(target)) || path.Base(target) != src || (target != src && target != "/Applications/"+src) {
-				return "", errors.New("app targetが安全ではありません")
+				return "", errors.New("unsafe app target")
 			}
 			for k := range a {
 				if k != "app" && k != "target" {
-					return "", errors.New("appに追加処理があります")
+					return "", errors.New("additional installation steps are attached to the app")
 				}
 			}
 			continue
 		}
 		for k := range a {
 			if k != "uninstall" && k != "zap" {
-				return "", errors.New(".app以外のインストールartifactまたは追加処理があります")
+				return "", errors.New("non-app install artifact or additional installation step is present")
 			}
 		}
 	}
 	if apps != 1 {
-		return "", errors.New("単一の.app artifactがありません")
+		return "", errors.New("no single .app artifact was found")
 	}
 	return appName, nil
 }

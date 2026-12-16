@@ -121,7 +121,7 @@ func (cat inventoryCatalog) checkHint(it *inventoryItem) {
 	}
 	via := "Homebrew Cask"
 	if it.cask == "" {
-		via = "Cask 名称一致のみ"
+		via = "Cask filename match only"
 	}
 	if it.Latest == "" && (it.Source != "nixmug-app" || it.cask != "") {
 		it.offer(h.version, h.build, via)

@@ -61,7 +61,7 @@ func checkInventory(ctx context.Context, items []inventoryItem, registries bool)
 			index, err := appCaskIndexFetcher()
 			cat := catalogForInventory(index, macOS)
 			if err == nil && len(cat.byToken) == 0 {
-				err = errors.New("対象 macOS の Cask 情報がありません")
+				err = errors.New("No Cask data is available for this macOS version")
 			}
 			caskDone <- caskResult{cat, err}
 		}()
@@ -78,12 +78,12 @@ func checkInventory(ctx context.Context, items []inventoryItem, registries bool)
 			locked, err = state.Apps, readErr
 		}
 		if err != nil {
-			warnings = append(warnings, "アプリの復元記録をロックできません。処理中のアプリを確認してください")
+			warnings = append(warnings, "Cannot lock app restore records. Check whether another app operation is in progress")
 		}
 	}
 	catalog, err := loadAppCatalog()
 	if err != nil && needMac {
-		warnings = append(warnings, "組み込みアプリの定義を確認できません")
+		warnings = append(warnings, "Cannot verify built-in app definitions")
 	}
 	client := &http.Client{
 		Timeout:       12 * time.Second,
@@ -120,7 +120,7 @@ func checkInventory(ctx context.Context, items []inventoryItem, registries bool)
 	if needCatalog {
 		r := <-caskDone
 		if r.err != nil {
-			warnings = append(warnings, "Homebrew の署名済み Cask 一覧を取得・検証できません")
+			warnings = append(warnings, "Cannot fetch or verify the signed Homebrew Cask index")
 		} else {
 			for i := range items {
 				it := &items[i]
@@ -140,7 +140,7 @@ func checkInventory(ctx context.Context, items []inventoryItem, registries bool)
 		}
 	}
 	if ctx.Err() != nil {
-		warnings = append(warnings, "確認が時間内に終わりませんでした")
+		warnings = append(warnings, "The check timed out before it could finish")
 	}
 	return warnings
 }
@@ -161,7 +161,7 @@ func checkNonNixItem(ctx context.Context, it *inventoryItem, client *http.Client
 		r, ok := locked[it.app.Name]
 		if !ok || r.InstalledPath != it.Path || r.DMGSHA256 != it.app.DMGSHA256 || r.BundleID != it.BundleID {
 			it.Status = "unknown"
-			it.Notes = append(it.Notes, "復元記録の変更または使用中のため再確認が必要です")
+			it.Notes = append(it.Notes, "Restore records changed or are in use. Check again")
 			return
 		}
 		it.app = &r
@@ -188,7 +188,7 @@ func checkNonNixItem(ctx context.Context, it *inventoryItem, client *http.Client
 		// Catalog metadata may still give us a hint for an unsupported updater.
 	default:
 		it.Status = "unknown"
-		it.Notes = append(it.Notes, "アプリの更新情報を安全に確認できませんでした")
+		it.Notes = append(it.Notes, "Could not safely check app update information")
 	}
 }
 
@@ -237,7 +237,7 @@ func checkStoreVersion(ctx context.Context, client *http.Client, it *inventoryIt
 		if cmp, ok := compareInventoryVersions(macOS, minOS); !ok || cmp < 0 {
 			it.Status = "blocked"
 			if safeInventoryText(minOS) {
-				it.Notes = append(it.Notes, "配布版には macOS "+minOS+" 以上が必要です")
+				it.Notes = append(it.Notes, "The published version requires macOS "+minOS+" or later")
 			}
 		}
 	}
@@ -249,7 +249,7 @@ func checkRegistryVersion(ctx context.Context, it *inventoryItem, client *http.C
 	// npm and uv can be backed by private registries. Never disclose names to
 	// their public counterparts unless the caller explicitly chose them.
 	if (it.Source == "npm" || it.Source == "uv") && !registries {
-		it.Notes = append(it.Notes, "公開レジストリに照会する場合は --registries を指定")
+		it.Notes = append(it.Notes, "Use --registries to query public registries")
 		return
 	}
 	var endpoint, via string
@@ -321,7 +321,7 @@ func lookupVersionJSON(ctx context.Context, client *http.Client, endpoint string
 	const limit = 4 << 20
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(body) > limit {
-		return errors.New("更新情報を読み取れません")
+		return errors.New("cannot read update information")
 	}
 	return json.Unmarshal(body, out)
 }

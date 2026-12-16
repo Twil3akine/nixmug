@@ -29,7 +29,7 @@ func parseInventoryOptions(update bool, args []string) (inventoryOptions, error)
 	seen := map[string]bool{}
 	for _, a := range args {
 		if a == "" || !safeInventoryText(a) {
-			return opts, fmt.Errorf("対象名が不正です")
+			return opts, fmt.Errorf("invalid target name")
 		}
 		if seen[a] {
 			continue
@@ -45,16 +45,16 @@ func parseInventoryOptions(update bool, args []string) (inventoryOptions, error)
 		case update && a == "--all":
 			opts.all = true
 		case strings.HasPrefix(a, "-"):
-			return opts, fmt.Errorf("一覧と更新確認は読み取り専用です。指定できないオプションです: %s", a)
+			return opts, fmt.Errorf("unsupported option for a read-only check: %s", a)
 		default:
 			opts.names = append(opts.names, a)
 		}
 	}
 	if opts.all && len(opts.names) > 0 {
-		return opts, fmt.Errorf("--all と対象名は同時に指定できません")
+		return opts, fmt.Errorf("--all cannot be combined with target names")
 	}
 	if opts.offline && opts.registries {
-		return opts, fmt.Errorf("--offline と --registries は同時に指定できません")
+		return opts, fmt.Errorf("--offline cannot be combined with --registries")
 	}
 	return opts, nil
 }
@@ -66,7 +66,7 @@ func inventoryCLI(update bool, args []string) int {
 	}
 	paths, err := pathsForUser()
 	if err != nil {
-		printError("利用者のホームを確認できません", err)
+		printError("cannot determine the user's home directory", err)
 		return 1
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
@@ -86,7 +86,7 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 	report := inventoryReport{Online: opts.update && !opts.offline}
 	managed, err := loadState(paths)
 	if err != nil {
-		report.Warnings = append(report.Warnings, "NixMug の CLI 管理記録を読めません")
+		report.Warnings = append(report.Warnings, "Cannot read NixMug CLI records")
 		managed = lockState{}
 	}
 	items, warnings := collectNixInventory(ctx, paths, managed)
@@ -102,7 +102,7 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 	filtered, missing := selectInventory(items, opts.names)
 	report.Items = filtered
 	for _, name := range missing {
-		report.Warnings = append(report.Warnings, "見つかりません: "+name)
+		report.Warnings = append(report.Warnings, "Not found: "+name)
 	}
 	if report.Online && len(report.Items) > 0 {
 		report.Warnings = append(report.Warnings, checkInventory(ctx, report.Items, opts.registries)...)
@@ -116,7 +116,7 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 			}
 		}
 		if it.Changed && it.app != nil {
-			it.Next = "アプリを終了してから mug app adopt " + it.app.Name + " で照合"
+			it.Next = "Quit the app, then review it with `mug app adopt " + it.app.Name + "`"
 		}
 	}
 	sort.SliceStable(report.Items, func(i, j int) bool {
@@ -227,17 +227,17 @@ func markInventoryConflicts(items []inventoryItem) {
 }
 
 var inventoryStatus = map[string]string{
-	"available": "更新候補", "current": "配布版と一致", "ahead": "手元が新しい",
-	"unknown": "未確認", "pinned": "固定", "unchecked": "未照会", "missing": "見つかりません",
-	"changed": "未反映", "blocked": "この環境では対象外",
-	"reference": "参考情報",
+	"available": "Updates available", "current": "Matches published version", "ahead": "Installed version is newer",
+	"unknown": "unknown", "pinned": "pinned", "unchecked": "not checked", "missing": "not found",
+	"changed": "unapplied changes", "blocked": "not supported on this system",
+	"reference": "reference only",
 }
 
 var inventorySources = map[string]string{
-	"nixmug": "NixMug", "nixmug-app": "NixMug のアプリ", "mac-app": "Mac アプリ",
-	"home-manager": "Home Manager", "nix-profile": "Nix プロファイル", "app-store": "App Store",
+	"nixmug": "NixMug", "nixmug-app": "NixMug apps", "mac-app": "Mac apps",
+	"home-manager": "Home Manager", "nix-profile": "Nix profile", "app-store": "App Store",
 	"homebrew-cask": "Homebrew Cask", "homebrew-formula": "Homebrew Formula", "macos": "macOS",
-	"local": "その他の CLI", "flake": "flake.lock", "cargo": "Cargo",
+	"local": "Other CLI tools", "flake": "flake.lock", "cargo": "Cargo",
 }
 
 func terminalText(s string) string {
@@ -270,9 +270,9 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			unknown++
 		}
 	}
-	fmt.Fprintf(out, "確認した項目 %d 件  記録との差 %d 件  重複候補 %d 件", len(report.Items), changed, duplicates)
+	fmt.Fprintf(out, "Items checked: %d  Differences from records: %d  Duplicate candidates: %d", len(report.Items), changed, duplicates)
 	if report.Online {
-		fmt.Fprintf(out, "\n更新候補 %d 件  対象外 %d 件  参考情報 %d 件  未確認 %d 件", updates, blocked, references, unknown)
+		fmt.Fprintf(out, "\nUpdates available: %d  Not supported: %d  Reference only: %d  Unknown or missing: %d", updates, blocked, references, unknown)
 	}
 	fmt.Fprintln(out)
 	last := ""
@@ -293,7 +293,7 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			v, recorded = shortRevision(v), shortRevision(recorded)
 		}
 		if v == "" {
-			v = "版不明"
+			v = "version unknown"
 		}
 		if it.Build != "" && it.LatestBuild != "" && it.LatestBuild != it.Build {
 			v += " (" + it.Build + ")"
@@ -303,7 +303,7 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			if it.Status == "available" {
 				line += " → " + it.Latest
 			} else {
-				line += "  配布版 " + it.Latest
+				line += "  Published " + it.Latest
 			}
 			if it.LatestBuild != "" && it.LatestBuild != it.Build {
 				line += " (" + it.LatestBuild + ")"
@@ -316,21 +316,21 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			line += " [" + it.Via + "]"
 		}
 		if it.Duplicate {
-			line += "  重複候補"
+			line += "  possible duplicate"
 		}
 		if len(it.Selected) > 0 {
-			line += "  PATH で優先 " + strings.Join(it.Selected, ", ")
+			line += "  first in PATH: " + strings.Join(it.Selected, ", ")
 		}
 		if it.Changed {
 			if it.Kind != "flake" {
-				line += "  記録との差あり"
+				line += "  differs from record"
 			}
 			if recorded != "" {
-				line += "（記録 " + recorded
+				line += " (recorded " + recorded
 				if it.RecordedBuild != "" {
 					line += " / " + it.RecordedBuild
 				}
-				line += "）"
+				line += ")"
 			}
 		}
 		fmt.Fprintln(out, " ", terminalText(line))
@@ -338,20 +338,20 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			fmt.Fprintln(out, "   ", terminalText(note))
 		}
 		if showAll && it.ImportSource != "" {
-			fmt.Fprintln(out, "    復元用 DMG の照合候補", terminalText(it.ImportSource), "（未検証）")
+			fmt.Fprintln(out, "    Restore DMG match candidate:", terminalText(it.ImportSource), "(unverified)")
 		}
 		if it.Next != "" && (it.Changed || it.Status == "missing" || showAll && (it.Duplicate || it.Status == "available" || it.Status == "unknown" || it.Status == "reference")) {
 			fmt.Fprintln(out, "   ", terminalText(it.Next))
 		}
 	}
 	for _, w := range report.Warnings {
-		fmt.Fprintln(out, "注意:", terminalText(w))
+		fmt.Fprintln(out, "Warning:", terminalText(w))
 	}
 	if duplicates > 0 {
-		fmt.Fprintln(out, "\n同名コマンドの起動先は mug doctor コマンド名 で確認できます。")
+		fmt.Fprintln(out, "\nCheck which executable runs with `mug doctor <command>`.")
 	}
 	if report.Online && !showAll && unknown+references > 0 {
-		fmt.Fprintln(out, "参考情報と未確認の項目を含む全件は mug update --all で確認できます。")
+		fmt.Fprintln(out, "Run `mug update --all` to include reference-only and unchecked items.")
 	}
-	fmt.Fprintln(out, "確認のみです。ソフトや管理記録は変更していません。")
+	fmt.Fprintln(out, "No changes were made.")
 }

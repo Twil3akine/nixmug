@@ -36,7 +36,7 @@ func trustedUpdaterSettingsFromPinnedApp(rec appRecord) (trustedUpdaterSettings,
 		return empty, err
 	}
 	if err := validateAppRecord(rec, roots, dest); err != nil {
-		return empty, fmt.Errorf("既存アプリ記録が信頼できません: %w", err)
+		return empty, fmt.Errorf("existing app record is not trusted: %w", err)
 	}
 	if err := verifyTrustedAppRoots(os.Getenv("HOME"), dir, roots); err != nil {
 		return empty, err
@@ -44,26 +44,26 @@ func trustedUpdaterSettingsFromPinnedApp(rec appRecord) (trustedUpdaterSettings,
 	root := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
 	rootInfo, err := os.Lstat(root)
 	if err != nil || rootInfo.Mode()&os.ModeSymlink == 0 {
-		return empty, errors.New("既存Nix GC rootが通常のsymlinkではありません")
+		return empty, errors.New("existing Nix GC root is not a regular symlink")
 	}
 	rootTarget, err := os.Readlink(root)
 	if err != nil || rootTarget != rec.StorePath {
-		return empty, errors.New("既存Nix GC rootが記録済み固定DMGを指していません")
+		return empty, errors.New("existing Nix GC root does not point to the recorded pinned DMG")
 	}
 	if _, err := appStorePathStat(rec.StorePath); err != nil {
-		return empty, errors.New("記録済みNix store DMGがありません")
+		return empty, errors.New("recorded DMG is missing from the Nix store")
 	}
 	d := appDistributionFromRecord(rec)
 	if err := appRestoreDMGVerifier(rec.StorePath, d); err != nil {
-		return empty, fmt.Errorf("記録済み固定DMGを再検証できません: %w", err)
+		return empty, fmt.Errorf("could not re-verify the recorded pinned DMG: %w", err)
 	}
 	var settings trustedUpdaterSettings
 	hash, digest, err := inspectCandidateAppDMGWith(rec.StorePath, rec, func(appPath, cdhash, bundleDigest string) error {
 		if rec.BundleCDHash != "" && !strings.EqualFold(cdhash, rec.BundleCDHash) {
-			return errors.New("固定DMG内のbundle CDHashが記録と一致しません")
+			return errors.New("bundle CDHash in the pinned DMG does not match the record")
 		}
 		if rec.BundleDigest != "" && bundleDigest != rec.BundleDigest {
-			return errors.New("固定DMG内のbundle内容が記録と一致しません")
+			return errors.New("bundle contents in the pinned DMG do not match the record")
 		}
 		var inspectErr error
 		settings, inspectErr = trustedUpdaterSettingsFromVerifiedBundle(appPath)
@@ -73,30 +73,30 @@ func trustedUpdaterSettingsFromPinnedApp(rec appRecord) (trustedUpdaterSettings,
 		return empty, err
 	}
 	if rec.BundleCDHash != "" && !strings.EqualFold(hash, rec.BundleCDHash) || rec.BundleDigest != "" && digest != rec.BundleDigest {
-		return empty, errors.New("記録済みbundle identityが固定DMGと一致しません")
+		return empty, errors.New("recorded bundle identity does not match the pinned DMG")
 	}
 	return settings, nil
 }
 
 func verifyTrustedAppRoots(home, dir, roots string) error {
 	if !filepath.IsAbs(home) || !withinDirectory(home, dir) || !withinDirectory(home, roots) {
-		return errors.New("app記録とrootのpathがHOME外です")
+		return errors.New("app record or root path is outside HOME")
 	}
 	for _, target := range []string{dir, roots} {
 		rel, err := filepath.Rel(home, target)
 		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return errors.New("app記録とrootのpathが不正です")
+			return errors.New("invalid app record or root path")
 		}
 		current := home
 		if err := verifyManagedDirectory(current, false); err != nil {
-			return errors.New("HOMEの所有またはpathが安全ではありません")
+			return errors.New("HOME ownership or path is unsafe")
 		}
 		parts := strings.Split(rel, string(filepath.Separator))
 		for i, part := range parts {
 			current = filepath.Join(current, part)
 			private := i == len(parts)-1
 			if err := verifyManagedDirectory(current, private); err != nil {
-				return errors.New("app記録またはNix rootのdirectory chainが安全ではありません")
+				return errors.New("app record or Nix root directory chain is unsafe")
 			}
 		}
 	}
@@ -106,19 +106,19 @@ func verifyTrustedAppRoots(home, dir, roots string) error {
 func trustedUpdaterSettingsFromVerifiedBundle(appPath string) (trustedUpdaterSettings, error) {
 	var empty trustedUpdaterSettings
 	if err := rejectEscapingSymlinks(appPath); err != nil {
-		return empty, errors.New("信頼済みbundleのsymlinkを安全に確認できません")
+		return empty, errors.New("could not safely verify symlinks in the trusted bundle")
 	}
 	infoPath := filepath.Join("Contents", "Info.plist")
 	if _, _, err := readRegularBundleFile(appPath, infoPath, 1<<20, true); err != nil {
-		return empty, fmt.Errorf("署名済みInfo.plistを安全に読み取れません: %w", err)
+		return empty, fmt.Errorf("could not safely read the signed Info.plist: %w", err)
 	}
 	jsonText, err := runAppTool("plutil", "-convert", "json", "-o", "-", filepath.Join(appPath, infoPath))
 	if err != nil || len(jsonText) == 0 || len(jsonText) > maxTrustedInfoPlistJSONBytes || rejectDuplicateJSONKeys([]byte(jsonText)) != nil {
-		return empty, errors.New("署名済みInfo.plistのJSONが不正または過大です")
+		return empty, errors.New("signed Info.plist JSON is invalid or too large")
 	}
 	var info map[string]any
 	if err := json.Unmarshal([]byte(jsonText), &info); err != nil || info == nil {
-		return empty, errors.New("署名済みInfo.plistを解析できません")
+		return empty, errors.New("could not parse the signed Info.plist")
 	}
 	_, hasFeed := info["SUFeedURL"]
 	_, hasKey := info["SUPublicEDKey"]
@@ -127,10 +127,10 @@ func trustedUpdaterSettingsFromVerifiedBundle(appPath string) (trustedUpdaterSet
 	electronPath := filepath.Join("Contents", "Resources", "app-update.yml")
 	electronBytes, electronPresent, err := readRegularBundleFile(appPath, electronPath, maxElectronUpdateConfigBytes, false)
 	if err != nil {
-		return empty, fmt.Errorf("署名済みElectron updater設定を安全に読み取れません: %w", err)
+		return empty, fmt.Errorf("could not safely read the signed Electron updater configuration: %w", err)
 	}
 	if hasAnySparkle && electronPresent {
-		return empty, errors.New("SparkleとElectronの更新経路が両方あるため拒否しました")
+		return empty, errors.New("rejected because both Sparkle and Electron update mechanisms are present")
 	}
 	if hasAnySparkle {
 		feedURL, feedOK := info["SUFeedURL"].(string)
@@ -143,18 +143,18 @@ func trustedUpdaterSettingsFromVerifiedBundle(appPath string) (trustedUpdaterSet
 		key, keyErr := base64.StdEncoding.DecodeString(publicKey)
 		u, urlErr := url.Parse(feedURL)
 		if !hasFeed || !hasKey || !feedOK || !keyOK || !policyOK || keyErr != nil || len(key) != 32 || urlErr != nil || u == nil || filepath.Ext(u.Path) != ".xml" || appSourceURLValidator(feedURL) != nil {
-			return empty, errors.New("Sparkleの取得元・Ed25519公開鍵・署名ポリシーが完全に検証できません")
+			return empty, errors.New("could not fully verify the Sparkle source, Ed25519 public key, and signature policy")
 		}
 		return trustedUpdaterSettings{Kind: "sparkle", FeedURL: feedURL, SparklePublicKey: publicKey, RequireSignedFeed: requireSignedFeed}, nil
 	}
 	if electronPresent {
 		target, err := electronFeedTargetFromAppUpdateConfig(electronBytes)
 		if err != nil || appSourceURLValidator(target.FeedURL) != nil {
-			return empty, errors.New("Electronのgeneric HTTPS取得元を検証できません")
+			return empty, errors.New("could not verify the generic HTTPS Electron source")
 		}
 		return trustedUpdaterSettings{Kind: "electron", FeedURL: target.FeedURL}, nil
 	}
-	return empty, errors.New("対応するSparkleまたはElectron更新設定がありません")
+	return empty, errors.New("no supported Sparkle or Electron update configuration was found")
 }
 
 // readRegularBundleFile refuses symlinked path components and only reads a
@@ -162,7 +162,7 @@ func trustedUpdaterSettingsFromVerifiedBundle(appPath string) (trustedUpdaterSet
 func readRegularBundleFile(appPath, relative string, max int64, required bool) ([]byte, bool, error) {
 	clean := filepath.Clean(relative)
 	if filepath.IsAbs(relative) || clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return nil, false, errors.New("bundle相対pathが不正です")
+		return nil, false, errors.New("invalid bundle-relative path")
 	}
 	parts := strings.Split(clean, string(filepath.Separator))
 	current := appPath
@@ -176,16 +176,16 @@ func readRegularBundleFile(appPath, relative string, max int64, required bool) (
 			return nil, false, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			return nil, false, errors.New("設定pathのsymlinkは許可されません")
+			return nil, false, errors.New("symlinks are not allowed in configuration paths")
 		}
 		if i < len(parts)-1 {
 			if !info.IsDir() {
-				return nil, false, errors.New("設定pathの親が通常のdirectoryではありません")
+				return nil, false, errors.New("configuration path parent is not a regular directory")
 			}
 			continue
 		}
 		if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > max {
-			return nil, false, errors.New("設定ファイルが通常fileでないかサイズ制限外です")
+			return nil, false, errors.New("configuration is not a regular file or exceeds the size limit")
 		}
 		f, err := os.Open(current)
 		if err != nil {
@@ -194,14 +194,14 @@ func readRegularBundleFile(appPath, relative string, max int64, required bool) (
 		opened, statErr := f.Stat()
 		if statErr != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() != info.Size() {
 			_ = f.Close()
-			return nil, false, errors.New("設定fileが読み取り中に差し替わりました")
+			return nil, false, errors.New("configuration file changed while being read")
 		}
 		data, readErr := io.ReadAll(io.LimitReader(f, max+1))
 		closeErr := f.Close()
 		if readErr != nil || closeErr != nil || int64(len(data)) != info.Size() || int64(len(data)) > max {
-			return nil, false, errors.New("設定fileの完全な読み取りに失敗しました")
+			return nil, false, errors.New("could not read the complete configuration file")
 		}
 		return data, true, nil
 	}
-	return nil, false, errors.New("設定file pathが不正です")
+	return nil, false, errors.New("invalid configuration file path")
 }

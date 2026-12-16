@@ -89,7 +89,7 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 		}
 		it := &items[i]
 		if it.Source != source {
-			note := "同じ実体を参照中: " + source
+			note := "Also referenced by: " + source
 			if !contains(it.Notes, note) {
 				it.Notes = append(it.Notes, note)
 			}
@@ -108,13 +108,13 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 	}
 	for _, profile := range profileSpecs {
 		if ctx.Err() != nil {
-			warnings = append(warnings, "Nixのインベントリ確認が時間切れまたは中断となり、一部の結果を確認できませんでした")
+			warnings = append(warnings, "Nix inventory check timed out or was interrupted. Some results could not be checked")
 			break
 		}
 		resolved, err := filepath.EvalSymlinks(profile.path)
 		if err != nil {
 			if !errors.Is(err, os.ErrNotExist) && profile.path != filepath.Join("/etc/profiles/per-user", currentUser()) {
-				warnings = append(warnings, "一部のNix profileを確認できませんでした")
+				warnings = append(warnings, "Could not inspect some Nix profiles")
 			}
 			continue
 		}
@@ -128,7 +128,7 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 		}
 		refs, err := nixStoreReferences(ctx, resolved)
 		if err != nil {
-			warnings = append(warnings, "一部のNix profileのstore参照を読み取れませんでした")
+			warnings = append(warnings, "Could not read store references for some Nix profiles")
 			continue
 		}
 		if profile.source == "home-manager" {
@@ -136,7 +136,7 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 				if strings.Contains(filepath.Base(refPath), "home-manager-path") {
 					hmRefs, hmErr := nixStoreReferences(ctx, refPath)
 					if hmErr != nil {
-						warnings = append(warnings, "Home Managerのパッケージ参照を読み取れませんでした")
+						warnings = append(warnings, "Could not read Home Manager package references")
 						continue
 					}
 					refs = append(refs, hmRefs...)
@@ -181,7 +181,7 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 				if err != nil || rootErr != nil || root != record.Output || got != commandTarget(paths, name, record, command) ||
 					statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
 					it.Status, it.Changed, it.nixAttr = "unknown", true, ""
-					it.Next = "コマンドの実体が記録と一致しません。mug doctor " + command + " で確認してください"
+					it.Next = "The command target differs from its record. Check with `mug doctor " + command + "`"
 					break
 				}
 			}
@@ -189,7 +189,7 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 		if index, exists := byPath[record.Output]; exists && record.Alias == "" && items[index].Source != "nixmug" {
 			// A still-active generation can point to the exact same store object.
 			if len(items[index].Commands) > 0 {
-				it.Notes = append(it.Notes, "同じ実体を参照中: "+items[index].Source)
+				it.Notes = append(it.Notes, "Also referenced by: "+items[index].Source)
 			}
 			items[index] = it
 			continue
@@ -235,7 +235,7 @@ func checkNixInventory(ctx context.Context, items []inventoryItem) []string {
 	var warnings []string
 	for _, ref := range branchNames {
 		if ctx.Err() != nil {
-			warnings = append(warnings, "Nixの更新確認が時間切れまたは中断となり、一部を未確認のままにしました")
+			warnings = append(warnings, "Nix update check timed out or was interrupted. Some items remain unchecked")
 			break
 		}
 		attrs := sortedMapKeys(branches[ref])
@@ -244,9 +244,9 @@ func checkNixInventory(ctx context.Context, items []inventoryItem) []string {
 			n := min(len(attrs), nixInventoryCap)
 			result, err := evalPublicNixpkgsVersions(ctx, ref, attrs[:n])
 			if err != nil {
-				message := ref + " で一部の Nix パッケージの配布版を確認できませんでした"
+				message := "Could not check published versions for some Nix packages in " + ref
 				if errors.Is(err, context.DeadlineExceeded) {
-					message += "（時間切れ）"
+					message += " (timed out)"
 				}
 				warnings = append(warnings, message)
 				break
@@ -274,7 +274,7 @@ func checkNixInventory(ctx context.Context, items []inventoryItem) []string {
 		}
 		it.offer(version, "", ref)
 		if it.Source == "home-manager" || it.Source == "nix-darwin" {
-			it.Via += " 参考"
+			it.Via += " (reference only)"
 		}
 	}
 	return uniqueSorted(warnings)
@@ -284,7 +284,7 @@ func readNixProfileManifest(path, source string, add func(string, string, string
 	var manifest nixProfileManifest
 	if err := inventoryJSONLimit(path, &manifest, 4<<20); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			*warnings = append(*warnings, "Nix プロファイルの導入記録を読み取れませんでした")
+			*warnings = append(*warnings, "Could not read Nix profile install records")
 		}
 		return
 	}
@@ -494,13 +494,13 @@ func collectFlakePins(paths userPaths, items *[]inventoryItem, warnings *[]strin
 	var lock flakeLockFile
 	if err := inventoryJSONLimit(lockPath, &lock, 4<<20); err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			*warnings = append(*warnings, "flake.lock を読み取れませんでした")
+			*warnings = append(*warnings, "Could not read flake.lock")
 		}
 		return
 	}
 	root, ok := lock.Nodes[lock.Root]
 	if !ok {
-		*warnings = append(*warnings, "root flake.lockにroot nodeがありません")
+		*warnings = append(*warnings, "The root node is missing from the root flake.lock")
 		return
 	}
 	var running darwinVersionFile
@@ -509,7 +509,7 @@ func collectFlakePins(paths userPaths, items *[]inventoryItem, warnings *[]strin
 		runningErr = inventoryJSON(activePath, &running)
 	}
 	if runningErr != nil && !errors.Is(runningErr, os.ErrNotExist) {
-		*warnings = append(*warnings, "稼働中のnix-darwin revisionを読み取れませんでした")
+		*warnings = append(*warnings, "Could not read the active nix-darwin revision")
 	}
 	for _, input := range []string{"nixpkgs", "nix-darwin"} {
 		nodeRaw, exists := root.Inputs[input]
@@ -519,12 +519,12 @@ func collectFlakePins(paths userPaths, items *[]inventoryItem, warnings *[]strin
 		var nodeName string
 		if json.Unmarshal(nodeRaw, &nodeName) != nil {
 			// A follows path is a list of input edges, never a node ID.
-			*warnings = append(*warnings, "flake.lock の参照先を特定できません: "+input)
+			*warnings = append(*warnings, "Cannot resolve flake.lock input: "+input)
 			continue
 		}
 		node, exists := lock.Nodes[nodeName]
 		if !exists || node.Locked.Rev == "" {
-			*warnings = append(*warnings, "root flake inputのrevisionを特定できませんでした")
+			*warnings = append(*warnings, "Cannot resolve the root flake input revision")
 			continue
 		}
 		expectedOwner, expectedRepo := "NixOS", "nixpkgs"
@@ -539,11 +539,11 @@ func collectFlakePins(paths userPaths, items *[]inventoryItem, warnings *[]strin
 		it := inventoryItem{Name: input, Source: "flake", Kind: "flake", Version: active, Recorded: node.Locked.Rev, Path: lockPath, Status: "pinned"}
 		if !official || !validRevision(active) || !validRevision(it.Recorded) {
 			it.Status = "unknown"
-			it.Next = "稼働中のシステムと flake.lock の対応を確認できません"
+			it.Next = "Cannot verify that the active system matches flake.lock"
 		} else if active != node.Locked.Rev {
 			it.Status = "changed"
 			it.Changed = true
-			it.Next = "flake.lock の変更が稼働中のシステムにまだ反映されていません"
+			it.Next = "The flake.lock change is not yet reflected in the active system"
 		}
 		*items = append(*items, it)
 	}

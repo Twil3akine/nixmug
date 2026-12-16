@@ -41,7 +41,7 @@ func TestInspectDiskAppDistinguishesVerifiedNixAndUpdatedDisk(t *testing.T) {
 	if identity.Version != "2.0" || identity.Build != "20" {
 		t.Fatalf("disk identity = %+v", identity)
 	}
-	if !strings.Contains(status, "未検証の差分あり") || !strings.Contains(status, "Nix復元=1.0") {
+	if !strings.Contains(status, "unverified changes") || !strings.Contains(status, "Nix record=1.0") {
 		t.Fatalf("status = %q", status)
 	}
 }
@@ -72,7 +72,7 @@ func TestInspectDiskAppKeepsLegacyRecordUnverified(t *testing.T) {
 	}
 	rec := appRecord{BundleID: "org.example.demo", Version: "1.0", BundleVersion: "1.0", BundleBuild: "10", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}}
 	_, status := inspectDiskApp(path, rec)
-	if !strings.Contains(status, "未検証") || !strings.Contains(status, "CDHashなし") {
+	if !strings.Contains(status, "unverified") || !strings.Contains(status, "no CDHash") {
 		t.Fatalf("status = %q", status)
 	}
 }
@@ -135,7 +135,7 @@ func TestAuditManagedAppsReportsRunningAndDiskVersionsWithoutChangingRecord(t *t
 	var out bytes.Buffer
 	_, _ = io.Copy(&out, rd)
 	_ = rd.Close()
-	if !strings.Contains(out.String(), "起動中=Nix記録と一致") || !strings.Contains(out.String(), "ディスク=未検証の差分あり") || !strings.Contains(out.String(), "Nix復元=1.0 build 10") {
+	if !strings.Contains(out.String(), "running=matches Nix record") || !strings.Contains(out.String(), "on disk=unverified changes") || !strings.Contains(out.String(), "Nix record=1.0 build 10") {
 		t.Fatalf("audit output: %s", out.String())
 	}
 	after, err := os.ReadFile(statePath)
@@ -261,7 +261,7 @@ func TestAuditDoesNotRecommendAdoptForOtherPathProcessWhenDiskMatches(t *testing
 	var out bytes.Buffer
 	_, _ = io.Copy(&out, rd)
 	_ = rd.Close()
-	if !strings.Contains(out.String(), "ディスク=Nix記録と一致") || !strings.Contains(out.String(), "別パスのプロセスにはadoptを使えません") {
+	if !strings.Contains(out.String(), "on disk=matches Nix record") || !strings.Contains(out.String(), "You cannot adopt a process running from another path") {
 		t.Fatalf("audit output: %s", out.String())
 	}
 	if strings.Contains(out.String(), "mug app adopt nani") {

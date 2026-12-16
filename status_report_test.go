@@ -21,8 +21,8 @@ func TestUpgradeReportsWhenOnlyTheNixpkgsRevisionChanges(t *testing.T) {
 	if code != 0 || h.lock(t)["nodejs"] != revTwo {
 		t.Fatalf("upgrade did not record the new revision: %s", stderr)
 	}
-	if !strings.Contains(stdout, "nodejs の実行ファイルに変更はありません") ||
-		!strings.Contains(stdout, shortRevision(revTwo)) || strings.Contains(stdout, "nodejs を更新しました") {
+	if !strings.Contains(stdout, "nodejs executable is unchanged") ||
+		!strings.Contains(stdout, shortRevision(revTwo)) || strings.Contains(stdout, "nodejs upgraded") {
 		t.Fatalf("upgrade misreported an unchanged executable:\n%s", stdout)
 	}
 }
@@ -56,9 +56,9 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 	if code != 0 {
 		t.Fatalf("list with NixMug first failed (%d): %s", code, stderr)
 	}
-	if !strings.Contains(stdout, "PATH候補 #1 (選択, 実行可能): "+filepath.Join(h.publicBin, "rg")) ||
-		!strings.Contains(stdout, "導入元: NixMug / パッケージ: ripgrep / 実バージョン: 不明") ||
-		strings.Contains(stdout, "食い違い:") {
+	if !strings.Contains(stdout, "PATH candidate #1 (selected, executable): "+filepath.Join(h.publicBin, "rg")) ||
+		!strings.Contains(stdout, "source: NixMug / package: ripgrep / version: unknown") ||
+		strings.Contains(stdout, "Mismatch:") {
 		t.Fatalf("list did not recognize the recorded NixMug candidate:\n%s", stdout)
 	}
 
@@ -70,11 +70,11 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 		t.Fatalf("list failed (%d): %s", code, stderr)
 	}
 	for _, want := range []string{
-		"ripgrep\t管理記録 revision: " + revOne,
-		"PATH候補 #1 (選択, 実行可能): " + filepath.Join(npmBin, "rg"),
-		"導入元: npm / パッケージ: ripgrep / 実バージョン: 15.2.3",
-		"食い違い: 管理記録 ripgrep",
-		"次の確認: mug doctor rg",
+		"ripgrep\tNixMug record revision: " + revOne,
+		"PATH candidate #1 (selected, executable): " + filepath.Join(npmBin, "rg"),
+		"source: npm / package: ripgrep / version: 15.2.3",
+		"Mismatch: NixMug record ripgrep",
+		"Next step: mug doctor rg",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("list output omitted %q:\n%s", want, stdout)
@@ -86,11 +86,11 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 		t.Fatalf("no-op upgrade failed (%d): %s", code, stderr)
 	}
 	for _, want := range []string{
-		"ripgrep は最新です (" + shortRevision(revOne) + ")",
-		"PATH候補 #1 (選択, 実行可能): " + filepath.Join(npmBin, "rg"),
-		"実バージョン: 15.2.3",
-		"食い違い: 管理記録 ripgrep",
-		"次の確認: mug doctor rg",
+		"ripgrep is up to date (" + shortRevision(revOne) + ")",
+		"PATH candidate #1 (selected, executable): " + filepath.Join(npmBin, "rg"),
+		"version: 15.2.3",
+		"Mismatch: NixMug record ripgrep",
+		"Next step: mug doctor rg",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("no-op upgrade output omitted %q:\n%s", want, stdout)
@@ -108,12 +108,12 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 	if got := h.lock(t)["ripgrep"]; got != revTwo {
 		t.Fatalf("upgraded revision = %q, want %q", got, revTwo)
 	}
-	if !strings.Contains(stdout, "ripgrep を更新しました") {
+	if !strings.Contains(stdout, "ripgrep upgraded") {
 		t.Fatalf("upgrade did not report a changed output:\n%s", stdout)
 	}
-	if !strings.Contains(stdout, "PATH候補 #1 (選択, 実行可能): "+filepath.Join(npmBin, "rg")) ||
-		!strings.Contains(stdout, "実バージョン: 15.2.3") ||
-		!strings.Contains(stdout, "食い違い: 管理記録 ripgrep") {
+	if !strings.Contains(stdout, "PATH candidate #1 (selected, executable): "+filepath.Join(npmBin, "rg")) ||
+		!strings.Contains(stdout, "version: 15.2.3") ||
+		!strings.Contains(stdout, "Mismatch: NixMug record ripgrep") {
 		t.Fatalf("successful upgrade did not report PATH mismatch and selected version:\n%s", stdout)
 	}
 }

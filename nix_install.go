@@ -34,42 +34,42 @@ var nixInstallerRunner = runOfficialNixInstaller
 
 func installNixAfterConsent(input io.Reader, output io.Writer) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		return errors.New("自動導入は Apple Silicon macOS でのみ利用できます")
+		return errors.New("automatic installation is only available on Apple Silicon macOS")
 	}
 	if checkpoint, err := readNixInstallCheckpoint(); err != nil {
-		return fmt.Errorf("導入記録を確認できないため再実行しません: %w。復旧案内: %s", err, nixRecoveryURL)
+		return fmt.Errorf("cannot inspect the installation record. Retry stopped: %w. Recovery instructions: %s", err, nixRecoveryURL)
 	} else if checkpoint != nil {
-		return fmt.Errorf("以前の導入処理 (%s) が完了したか確認できません。再実行せず状態確認と復旧を行ってください。復旧案内: %s", checkpoint.Phase, nixRecoveryURL)
+		return fmt.Errorf("cannot confirm whether the previous installation attempt (%s) completed. Inspect the current state and follow the recovery instructions before retrying: %s", checkpoint.Phase, nixRecoveryURL)
 	}
 	if err := confirmNixInstall(input, output); err != nil {
 		return err
 	}
 	if err := writeNixInstallCheckpoint(nixInstallCheckpoint{Version: nixInstallerVersion, SHA256: nixInstallerSHA256, Phase: "download_pending"}); err != nil {
-		return fmt.Errorf("導入前の記録を保存できません。変更は開始していません: %w", err)
+		return fmt.Errorf("could not save the pre-installation record. No changes were made: %w", err)
 	}
 	tempDir, err := os.MkdirTemp("", "nixmug-nix-installer-")
 	if err != nil {
 		_ = clearNixInstallCheckpoint()
-		return fmt.Errorf("一時ディレクトリを作成できません: %w", err)
+		return fmt.Errorf("could not create a temporary directory: %w", err)
 	}
 	defer os.RemoveAll(tempDir)
 	installerPath := filepath.Join(tempDir, "nix-installer")
 	if err := officialInstallerDownload(installerPath); err != nil {
 		if clearErr := clearNixInstallCheckpoint(); clearErr != nil {
-			return fmt.Errorf("公式 installer の取得または SHA-256 検証に失敗し、導入記録も整理できませんでした: %v; %w", clearErr, err)
+			return fmt.Errorf("could not download or verify the official installer, and could not clear the installation record: %v, %w", clearErr, err)
 		}
-		return fmt.Errorf("公式 installer の取得または SHA-256 検証に失敗しました。システム導入は開始していません: %w", err)
+		return fmt.Errorf("could not download or verify the official installer. System installation was not started: %w", err)
 	}
 	if err := writeNixInstallCheckpoint(nixInstallCheckpoint{Version: nixInstallerVersion, SHA256: nixInstallerSHA256, Phase: "installer_started"}); err != nil {
-		return fmt.Errorf("installer 実行前の記録を更新できません。実行していません: %w", err)
+		return fmt.Errorf("could not update the record before running the installer. The installer was not run: %w", err)
 	}
-	fmt.Fprintln(output, "検証済みの公式 installer を起動します。管理者認証や確認が表示された場合は内容を読んで操作してください。")
+	fmt.Fprintln(output, "Starting the verified official installer. Read and respond to any prompts for administrator authentication or confirmation.")
 	if err := nixInstallerRunner(installerPath); err != nil {
-		return fmt.Errorf("Nix installer が失敗または中断しました。再実行せず、状態を確認してください。復旧案内: %s: %w", nixRecoveryURL, err)
+		return fmt.Errorf("Nix installer failed or was interrupted. Inspect the current state before retrying. Recovery instructions: %s: %w", nixRecoveryURL, err)
 	}
 	if _, err := locateNixBinary(); err != nil {
 		_ = writeNixInstallCheckpoint(nixInstallCheckpoint{Version: nixInstallerVersion, SHA256: nixInstallerSHA256, Phase: "verification_failed"})
-		return fmt.Errorf("installer 終了後に Nix CLI を確認できません。再実行せず、公式復旧案内を確認してください: %s", nixRecoveryURL)
+		return fmt.Errorf("could not find the Nix CLI after the installer exited. Do not retry before reviewing the official recovery instructions: %s", nixRecoveryURL)
 	}
 	return nil
 }
@@ -98,7 +98,7 @@ func downloadAndVerifyInstaller(destination, sourceURL, expectedSHA string, clie
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("公式配布元が HTTP %s を返しました", response.Status)
+		return fmt.Errorf("official download source returned HTTP %s", response.Status)
 	}
 	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
 	if err != nil {
@@ -153,7 +153,7 @@ func readNixInstallCheckpoint() (*nixInstallCheckpoint, error) {
 	}
 	var checkpoint nixInstallCheckpoint
 	if err := json.Unmarshal(data, &checkpoint); err != nil || checkpoint.Version == "" || checkpoint.SHA256 == "" || checkpoint.Phase == "" {
-		return nil, errors.New("導入記録が壊れているか形式が不明です")
+		return nil, errors.New("installation record is corrupted or has an unknown format")
 	}
 	return &checkpoint, nil
 }
@@ -169,7 +169,7 @@ func writeNixInstallCheckpoint(checkpoint nixInstallCheckpoint) error {
 	}
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("導入記録の保存先が通常のディレクトリではありません")
+		return errors.New("installation record location is not a regular directory")
 	}
 	data, err := json.Marshal(checkpoint)
 	if err != nil {

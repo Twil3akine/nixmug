@@ -244,7 +244,7 @@ func TestInventoryRenderingEscapesControls(t *testing.T) {
 		{Name: "Fixture", Source: "local", Version: "1", Latest: "2", Status: "reference"},
 	}}, false)
 	s := buf.String()
-	if strings.Contains(s, "\x1b") || !strings.Contains(s, "StoreApp") || !strings.Contains(s, "参考情報 1 件") || !strings.Contains(s, "更新候補 0 件") {
+	if strings.Contains(s, "\x1b") || !strings.Contains(s, "StoreApp") || !strings.Contains(s, "Reference only: 1") || !strings.Contains(s, "Updates available: 0") {
 		t.Fatal(s)
 	}
 }

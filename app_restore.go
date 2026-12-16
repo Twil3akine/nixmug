@@ -33,7 +33,7 @@ var appRestoreDMGVerifier = verifyDMGIdentity
 var appRestorePin = ensureAppPinned
 
 func confirmAppRestore() bool {
-	fmt.Print("置換する場合は yes と入力してください: ")
+	fmt.Print("Type yes to replace the app: ")
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	return err == nil && strings.TrimSpace(line) == "yes"
 }
@@ -57,9 +57,9 @@ func refusePendingAppRestore(dir string) error {
 		path := filepath.Join(dir, entry.Name())
 		info, statErr := os.Lstat(path)
 		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 {
-			return fmt.Errorf("復元journal %s を安全に確認できません。journalと両bundleを残し、手動復旧してください", entry.Name())
+			return fmt.Errorf("cannot safely inspect restore journal %s. The journal and both bundles were preserved for manual recovery", entry.Name())
 		}
-		return fmt.Errorf("復元journal %s が残っています。journalと両bundleを残し、手動復旧してください", entry.Name())
+		return fmt.Errorf("restore journal %s remains. The journal and both bundles were preserved for manual recovery", entry.Name())
 	}
 	return nil
 }
@@ -138,171 +138,171 @@ func removeAppRestoreJournal(path string) error {
 
 func restoreApp(name string, previous bool) int {
 	if appOS != "darwin" || appArch != "arm64" {
-		fmt.Fprintln(os.Stderr, "アプリ復元にはApple Silicon macOS+cgoが必要です")
+		fmt.Fprintln(os.Stderr, "App restore requires Apple Silicon macOS with cgo")
 		return 1
 	}
 	dir, roots, dest, err := appStatePaths()
 	if err != nil {
-		printError("アプリ領域を確認できません", err)
+		printError("cannot inspect the app directories", err)
 		return 1
 	}
 	if err := refusePendingAppRestore(dir); err != nil {
-		printError("未完了のアプリ復元があります", err)
+		printError("an app restore is incomplete", err)
 		return 1
 	}
 	statePath := filepath.Join(dir, "apps.json")
 	state, err := readAppState(statePath)
 	if err != nil {
-		printError("アプリ記録を確認できません", err)
+		printError("cannot read app records", err)
 		return 1
 	}
 	current, ok := state.Apps[name]
 	if !ok {
-		fmt.Fprintf(os.Stderr, "%s: 管理記録がありません\n", name)
+		fmt.Fprintf(os.Stderr, "%s: no app record exists\n", name)
 		return 1
 	}
 	if err := validateAppRecord(current, roots, dest); err != nil {
-		printError("管理記録を検証できません", err)
+		printError("cannot verify Nix record", err)
 		return 1
 	}
 	selected := current
 	if previous {
 		if current.Previous == nil {
-			fmt.Fprintf(os.Stderr, "%s: 復元可能な前回版がありません。アプリ状態は変更していません\n", name)
+			fmt.Fprintf(os.Stderr, "%s: no previous version is available to restore. No changes were made.\n", name)
 			return 1
 		}
 		selected = *current.Previous
 		if selected.Previous != nil || validateAppRecord(selected, roots, dest) != nil || selected.Name != current.Name || selected.BundleName != current.BundleName || selected.BundleID != current.BundleID || selected.InstalledPath != current.InstalledPath {
-			fmt.Fprintln(os.Stderr, "前回版の記録が安全な復元先ではありません。状態を変更していません")
+			fmt.Fprintln(os.Stderr, "the previous-version record is not a safe restore target. No changes were made.")
 			return 1
 		}
 	}
 	if current.Placement == "external" {
 		pinned, err := appRestorePin(dir, roots, selected)
 		if err != nil {
-			printError("外部.appの復元用DMGを検証できません", err)
+			printError("cannot verify the restore DMG for the external .app", err)
 			return 1
 		}
 		hash, digest, err := inspectPinnedApp(pinned)
 		if err != nil || !strings.EqualFold(hash, selected.BundleCDHash) || digest != selected.BundleDigest {
-			fmt.Fprintln(os.Stderr, "Nix固定DMGの.appが記録と一致しません。既存.appは変更しません")
+			fmt.Fprintln(os.Stderr, "the .app in the pinned Nix DMG does not match the Nix record. The existing .app is unchanged.")
 			return 1
 		}
-		fmt.Printf("外部.appは変更しません。再検証済み復元DMG: %s\n", pinned.StorePath)
-		fmt.Printf("手動で内容を確認する場合: hdiutil attach -readonly %s\n", pinned.StorePath)
+		fmt.Printf("The external .app is unchanged. Reverified restore DMG: %s\n", pinned.StorePath)
+		fmt.Printf("To inspect its contents manually: hdiutil attach -readonly %s\n", pinned.StorePath)
 		return 0
 	}
 	if _, err := os.Lstat(current.InstalledPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "%s: 配置先にアプリがありません。`mug app sync %s` で欠損版を復元してください\n", name, name)
+			fmt.Fprintf(os.Stderr, "%s: app is missing from the install path. Run `mug app sync %s` to restore the missing version.\n", name, name)
 		} else {
-			printError("配置先を確認できません", err)
+			printError("cannot inspect the install location", err)
 		}
 		return 1
 	}
 	info, err := os.Lstat(current.InstalledPath)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		fmt.Fprintln(os.Stderr, "配置先が通常の管理.appではありません。置き換えません")
+		fmt.Fprintln(os.Stderr, "the install path is not a regular managed .app. It will not be replaced.")
 		return 1
 	}
 	if err := rejectEscapingSymlinks(current.InstalledPath); err != nil {
-		printError("配置bundleのリンクを安全に確認できません", err)
+		printError("cannot safely inspect links in the installed bundle", err)
 		return 1
 	}
 	running, err := appRunningCode(current.BundleID)
 	if err != nil || running.Found {
 		if err != nil {
-			printError("起動状態が不明なため復元を中止しました", err)
+			printError("restore stopped because the running state of the app is unknown", err)
 		} else {
-			fmt.Fprintf(os.Stderr, "PID %d が起動中のため復元を中止しました\n", running.PID)
+			fmt.Fprintf(os.Stderr, "restore aborted because PID %d is running\n", running.PID)
 		}
 		return 1
 	}
 	_, diskStatus := appDiskInspector(current.InstalledPath, current)
-	if !strings.HasPrefix(diskStatus, "Nix記録と一致") {
-		fmt.Fprintf(os.Stderr, "%s: 現在のアプリを記録と照合できません (%s)。既存アプリを置き換えません\n", name, diskStatus)
+	if !strings.HasPrefix(diskStatus, "matches Nix record") {
+		fmt.Fprintf(os.Stderr, "%s: the current app does not match its Nix record (%s). The existing app will not be replaced.\n", name, diskStatus)
 		if name == "nani" || name == "paco" {
-			fmt.Fprintf(os.Stderr, "\t対処: 自己更新版を公式情報で検証して `mug app adopt %s` した後、`mug app restore %s --previous` を実行してください\n", name, name)
+			fmt.Fprintf(os.Stderr, "\tAction: Verify and adopt the self-updated version with `mug app adopt %s`, then run `mug app restore %s --previous`.\n", name, name)
 		}
 		return 1
 	}
 	if !previous {
-		fmt.Printf("%s: ディスク版は記録済み復元版 %s (%s build %s) と一致しています。変更はありません\n", name, current.Version, current.BundleVersion, current.BundleBuild)
+		fmt.Printf("%s: on-disk version matches the restore version in the Nix record, %s (%s build %s). No changes were made.\n", name, current.Version, current.BundleVersion, current.BundleBuild)
 		return 0
 	}
 
-	fmt.Printf("復元対象: %s\n現在の版: %s (%s build %s)\n復元先: %s (%s build %s)\nアプリデータや他のパスは変更しません。既存bundleだけを明示的に切り替えます。\n", name, current.Version, current.BundleVersion, current.BundleBuild, selected.Version, selected.BundleVersion, selected.BundleBuild)
+	fmt.Printf("App: %s\nCurrent version: %s (%s build %s)\nRestore version: %s (%s build %s)\nApp data and other paths will not be changed. Only the existing bundle will be switched after confirmation.\n", name, current.Version, current.BundleVersion, current.BundleBuild, selected.Version, selected.BundleVersion, selected.BundleBuild)
 	if source := appSourceSummary(current); source != "" {
-		fmt.Printf("現在版の配布元: %s\n", source)
+		fmt.Printf("Current version source: %s\n", source)
 	}
 	if source := appSourceSummary(selected); source != "" {
-		fmt.Printf("復元先の配布元: %s\n", source)
+		fmt.Printf("Restore version source: %s\n", source)
 	}
 	if !appRestoreConfirm() {
-		fmt.Fprintln(os.Stderr, "確認されなかったため変更していません")
+		fmt.Fprintln(os.Stderr, "Confirmation declined. No changes were made.")
 		return 1
 	}
 
 	unlock, err := lockApps(dir)
 	if err != nil {
-		printError("アプリ操作を開始できません", err)
+		printError("cannot start the app operation", err)
 		return 1
 	}
 	defer unlock()
 	if err := refusePendingAppRestore(dir); err != nil {
-		printError("未完了のアプリ復元があります", err)
+		printError("an app restore is incomplete", err)
 		return 1
 	}
 	lockedState, err := readAppState(statePath)
 	if err != nil {
-		printError("アプリ記録を再確認できません", err)
+		printError("cannot recheck Nix record", err)
 		return 1
 	}
 	lockedCurrent, ok := lockedState.Apps[name]
 	if !ok || !reflect.DeepEqual(lockedCurrent, current) {
-		fmt.Fprintln(os.Stderr, "確認後に管理記録が変わりました。再確認してから実行してください")
+		fmt.Fprintln(os.Stderr, "the Nix record changed after confirmation. Review it and try again.")
 		return 1
 	}
 	if err := verifyStoppedAndMatching(current); err != nil {
-		printError("確認後にアプリ状態が変わったため復元を中止しました", err)
+		printError("restore stopped because app state changed after confirmation", err)
 		return 1
 	}
 
 	currentPinned, err := appRestorePin(dir, roots, current)
 	if err != nil {
-		printError("現在版のNix固定入力を確認できません", err)
+		printError("cannot verify the pinned input for the current version", err)
 		return 1
 	}
 	selectedPinned, err := appRestorePin(dir, roots, selected)
 	if err != nil {
-		printError("前回版のNix固定入力を確認できません", err)
+		printError("cannot verify the pinned input for the previous version", err)
 		return 1
 	}
 	currentPinned.extraFields = current.extraFields
 	selectedPinned.extraFields = selected.extraFields
 	currentHash, currentDigest, err := inspectPinnedApp(currentPinned)
 	if err != nil {
-		printError("現在版のNix入力を再検証できません", err)
+		printError("cannot reverify the Nix input for the current version", err)
 		return 1
 	}
 	selectedHash, selectedDigest, err := inspectPinnedApp(selectedPinned)
 	if err != nil {
-		printError("前回版のNix入力を再検証できません", err)
+		printError("cannot reverify the Nix input for the previous version", err)
 		return 1
 	}
 	diskHash, diskDigest, err := appBundleInspector(current.InstalledPath, currentPinned)
 	if err != nil || !strings.EqualFold(diskHash, currentHash) || diskDigest != currentDigest {
-		fmt.Fprintln(os.Stderr, "配置中のアプリが現在のNix入力と完全一致しません。自己更新版は `mug app adopt` 後に復元してください。既存アプリは維持しました")
+		fmt.Fprintln(os.Stderr, "the installed app does not exactly match the current Nix input. Adopt a self-updated version with `mug app adopt` before restoring. The existing app is unchanged.")
 		return 1
 	}
 
 	if err := ensureDirectoryChain(os.Getenv("HOME"), dest, 0700); err != nil {
-		printError("アプリ配置先を確認できません", err)
+		printError("cannot inspect app destination", err)
 		return 1
 	}
 	stagingDir, err := os.MkdirTemp(dest, ".nixmug-restore-"+name+"-")
 	if err != nil {
-		printError("復元用stageを準備できません", err)
+		printError("cannot prepare restore staging directory", err)
 		return 1
 	}
 	stagePath := filepath.Join(stagingDir, selectedPinned.BundleName)
@@ -315,47 +315,47 @@ func restoreApp(name string, previous bool) int {
 	journal := appRestoreJournal{Version: 1, Name: name, Phase: "prepared", TargetPath: current.InstalledPath, StagingDir: stagingDir, StagingPath: stagePath, Before: before, After: after, BeforeCDHash: currentHash, BeforeDigest: currentDigest, AfterCDHash: selectedHash, AfterDigest: selectedDigest}
 	if err := appRestoreJournalWriter(journalPath, journal); err != nil {
 		if cleanupErr := appRestoreDirectoryRemover(stagingDir); cleanupErr != nil {
-			fmt.Fprintf(os.Stderr, "復元journalを保存できず、空のstageも片付けられませんでした: %v; %v\n", err, cleanupErr)
+			fmt.Fprintf(os.Stderr, "could not save restore journal or remove empty staging directory: %v, %v\n", err, cleanupErr)
 		} else if _, journalErr := os.Lstat(journalPath); journalErr == nil {
-			fmt.Fprintf(os.Stderr, "復元journalを確実に保存できず、journalが残りました。アプリは変更していません。手動でjournalを確認してください: %v\n", err)
+			fmt.Fprintf(os.Stderr, "could not confirm that the restore journal was saved. The journal remains. The app is unchanged. Inspect the journal manually: %v\n", err)
 		} else {
-			printError("復元journalを保存できません", err)
+			printError("cannot save restore journal", err)
 		}
 		return 1
 	}
 	preSwapCleanup := func(cause error) int {
 		if cleanupErr := appRestoreDirectoryRemover(stagingDir); cleanupErr != nil {
-			fmt.Fprintf(os.Stderr, "%s: %v。stageとjournalを残しました。手動復旧してください: %v\n", name, cause, cleanupErr)
+			fmt.Fprintf(os.Stderr, "%s: %v. Staging directory and journal were preserved for manual recovery: %v\n", name, cause, cleanupErr)
 			return 1
 		}
 		if removeErr := appRestoreJournalRemover(journalPath); removeErr != nil {
-			fmt.Fprintf(os.Stderr, "%s: %v。journalを削除できません。手動復旧してください: %v\n", name, cause, removeErr)
+			fmt.Fprintf(os.Stderr, "%s: %v. Could not remove journal. Manual recovery is required: %v\n", name, cause, removeErr)
 			return 1
 		}
-		fmt.Fprintf(os.Stderr, "%s: %v。既存アプリは変更していません\n", name, cause)
+		fmt.Fprintf(os.Stderr, "%s: %v. The existing app is unchanged.\n", name, cause)
 		return 1
 	}
 	if err := appRestoreMaterializer(selectedPinned, roots, dest, stagePath); err != nil {
-		return preSwapCleanup(fmt.Errorf("前回版を検証・配置できません: %w", err))
+		return preSwapCleanup(fmt.Errorf("cannot verify or stage previous version: %w", err))
 	}
 	stageHash, stageDigest, err := appBundleInspector(stagePath, selectedPinned)
 	if err != nil || !strings.EqualFold(stageHash, selectedHash) || stageDigest != selectedDigest {
-		return preSwapCleanup(errors.New("配置stageが検証済み前回版と一致しません"))
+		return preSwapCleanup(errors.New("staged bundle does not match the verified previous version"))
 	}
 	if err := verifyStoppedAndMatching(current); err != nil {
-		return preSwapCleanup(fmt.Errorf("配置直前に現在版が変化しました: %w", err))
+		return preSwapCleanup(fmt.Errorf("current version changed immediately before installation: %w", err))
 	}
 	checkHash, checkDigest, err := appBundleInspector(current.InstalledPath, currentPinned)
 	if err != nil || !strings.EqualFold(checkHash, currentHash) || checkDigest != currentDigest {
-		return preSwapCleanup(errors.New("配置直前に現在版が変化しました"))
+		return preSwapCleanup(errors.New("current version changed immediately before installation"))
 	}
 	if err := appBundleSwap(stagePath, current.InstalledPath); err != nil {
 		stillOldHash, stillOldDigest, oldErr := appBundleInspector(current.InstalledPath, currentPinned)
 		stillStageHash, stillStageDigest, stageErr := appBundleInspector(stagePath, selectedPinned)
 		if oldErr == nil && stageErr == nil && strings.EqualFold(stillOldHash, currentHash) && stillOldDigest == currentDigest && strings.EqualFold(stillStageHash, selectedHash) && stillStageDigest == selectedDigest {
-			return preSwapCleanup(fmt.Errorf("同一volumeの安全なswapが失敗しました: %w", err))
+			return preSwapCleanup(fmt.Errorf("safe swap on the same volume failed: %w", err))
 		}
-		fmt.Fprintf(os.Stderr, "%s: swap結果が不明です。両bundleとjournalを残しました。手動復旧してください: %v\n", name, err)
+		fmt.Fprintf(os.Stderr, "%s: swap outcome is unknown. Both bundles and the journal were preserved for manual recovery: %v\n", name, err)
 		return 1
 	}
 	if err := verifySwappedRestore(journal); err != nil {
@@ -363,41 +363,41 @@ func restoreApp(name string, previous bool) int {
 	}
 	journal.Phase = "swapped"
 	if err := appRestoreJournalWriter(journalPath, journal); err != nil {
-		return rollbackRestore(journalPath, journal, fmt.Errorf("swap後journalを更新できません: %w", err))
+		return rollbackRestore(journalPath, journal, fmt.Errorf("cannot update journal after swap: %w", err))
 	}
 	if run, runErr := appRunningCode(current.BundleID); runErr != nil || run.Found {
-		fmt.Fprintf(os.Stderr, "%s: swap直後に起動状態が変わりました。両bundleと復旧journalを残し、終了後に手動確認してください\n", name)
+		fmt.Fprintf(os.Stderr, "%s: running state changed immediately after swap. Both bundles and the restore journal were preserved. Inspect manually after the app exits.\n", name)
 		return 1
 	}
 	if err := verifySwappedRestore(journal); err != nil {
-		return rollbackRestore(journalPath, journal, fmt.Errorf("記録保存直前のbundle再照合に失敗しました: %w", err))
+		return rollbackRestore(journalPath, journal, fmt.Errorf("bundle recheck failed immediately before saving the Nix record: %w", err))
 	}
 	lockedState.Apps[name] = after
 	if err := appRestoreStateWriter(statePath, lockedState); err != nil {
-		return rollbackRestore(journalPath, journal, fmt.Errorf("アプリ記録を保存できません: %w", err))
+		return rollbackRestore(journalPath, journal, fmt.Errorf("cannot save Nix record: %w", err))
 	}
 	if run, runErr := appRunningCode(current.BundleID); runErr != nil || run.Found {
-		fmt.Fprintf(os.Stderr, "%s: 記録更新後に起動状態が変わりました。新しい記録と両bundle、復旧journalを残し、終了後に手動確認してください\n", name)
+		fmt.Fprintf(os.Stderr, "%s: running state changed after the Nix record was updated. The new record, both bundles, and restore journal were preserved. Inspect manually after the app exits.\n", name)
 		return 1
 	}
 	journal.Phase = "committed"
 	if err := appRestoreJournalWriter(journalPath, journal); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: 版の切替は記録しましたが、復旧journalを確定できません。両bundleとjournalを残し、手動確認してください: %v\n", name, err)
+		fmt.Fprintf(os.Stderr, "%s: version switch was recorded, but the restore journal could not be committed. Both bundles and journal were preserved for manual inspection: %v\n", name, err)
 		return 1
 	}
 	if err := verifySwappedRestore(journal); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: 切替後にbundleが変化しました。stageと復旧journalを残し、手動確認してください: %v\n", name, err)
+		fmt.Fprintf(os.Stderr, "%s: bundle changed after the switch. Staging directory and restore journal were preserved for manual inspection: %v\n", name, err)
 		return 1
 	}
 	if err := appRestoreDirectoryRemover(stagingDir); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: 版の切替は完了しましたが旧bundleのstageを片付けられません。journalとstageを残しました: %v\n", name, err)
+		fmt.Fprintf(os.Stderr, "%s: version switch completed, but the old bundle staging directory could not be removed. Journal and staging directory were preserved: %v\n", name, err)
 		return 1
 	}
 	if err := appRestoreJournalRemover(journalPath); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: 版の切替は完了しましたがjournalを削除できません。手動確認してください: %v\n", name, err)
+		fmt.Fprintf(os.Stderr, "%s: version switch completed, but the journal could not be removed. Inspect it manually: %v\n", name, err)
 		return 1
 	}
-	fmt.Printf("%s: %s (%s build %s) に明示的に切り替えました。以前の版も復元記録に保持しています\n", name, after.Version, after.BundleVersion, after.BundleBuild)
+	fmt.Printf("%s: explicitly switched to %s (%s build %s). The previous version is available in the Nix record.\n", name, after.Version, after.BundleVersion, after.BundleBuild)
 	return 0
 }
 
@@ -407,32 +407,32 @@ func verifyStoppedAndMatching(rec appRecord) error {
 		return err
 	}
 	if running.Found {
-		return fmt.Errorf("アプリが起動中です (PID %d)", running.PID)
+		return fmt.Errorf("app is running (PID %d)", running.PID)
 	}
 	_, status := appDiskInspector(rec.InstalledPath, rec)
-	if !strings.HasPrefix(status, "Nix記録と一致") {
-		return fmt.Errorf("現物がNix復元記録と一致しません: %s", status)
+	if !strings.HasPrefix(status, "matches Nix record") {
+		return fmt.Errorf("installed app does not match the Nix record: %s", status)
 	}
 	return nil
 }
 
 func inspectPinnedApp(rec appRecord) (string, string, error) {
 	if !filepath.IsAbs(rec.StorePath) || !strings.HasPrefix(filepath.Clean(rec.StorePath), "/nix/store/") {
-		return "", "", errors.New("Nix store pathが不正です")
+		return "", "", errors.New("invalid Nix store path")
 	}
 	d := appDistributionFromRecord(rec)
 	if err := appRestoreDMGVerifier(rec.StorePath, d); err != nil {
-		return "", "", fmt.Errorf("固定DMGが記録と一致しません: %w", err)
+		return "", "", fmt.Errorf("pinned DMG does not match the Nix record: %w", err)
 	}
 	hash, digest, err := appCandidateInspector(rec.StorePath, rec)
 	if err != nil {
 		return "", "", err
 	}
 	if rec.BundleCDHash != "" && !strings.EqualFold(hash, rec.BundleCDHash) {
-		return "", "", errors.New("Nix DMGのCDHashが記録と一致しません")
+		return "", "", errors.New("CDHash in Nix DMG does not match the Nix record")
 	}
 	if rec.BundleDigest != "" && digest != rec.BundleDigest {
-		return "", "", errors.New("Nix DMGのbundle内容が記録と一致しません")
+		return "", "", errors.New("bundle contents in Nix DMG do not match the Nix record")
 	}
 	return hash, digest, nil
 }
@@ -440,11 +440,11 @@ func inspectPinnedApp(rec appRecord) (string, string, error) {
 func verifySwappedRestore(j appRestoreJournal) error {
 	h, d, err := appBundleInspector(j.TargetPath, j.After)
 	if err != nil || !strings.EqualFold(h, j.AfterCDHash) || d != j.AfterDigest {
-		return errors.New("公開先が検証済みの復元版と一致しません")
+		return errors.New("installed path does not match the verified restore version")
 	}
 	h, d, err = appBundleInspector(j.StagingPath, j.Before)
 	if err != nil || !strings.EqualFold(h, j.BeforeCDHash) || d != j.BeforeDigest {
-		return errors.New("stage側のbundleが現在版と一致しません")
+		return errors.New("staged bundle does not match the current version")
 	}
 	return nil
 }
@@ -452,31 +452,31 @@ func verifySwappedRestore(j appRestoreJournal) error {
 func rollbackRestore(journalPath string, journal appRestoreJournal, cause error) int {
 	// Never swap blindly: a self-updater or outside actor may have changed either path.
 	if running, err := appRunningCode(journal.Before.BundleID); err != nil || running.Found {
-		fmt.Fprintf(os.Stderr, "%s: %v。起動状態が不明または実行中のため逆交換しません。両bundleと復旧journalを残し、手動復旧してください\n", journal.Name, cause)
+		fmt.Fprintf(os.Stderr, "%s: %v. Skipping reverse swap because running state is unknown or the app is running. Both bundles and the restore journal were preserved for manual recovery.\n", journal.Name, cause)
 		return 1
 	}
 	if err := verifySwappedRestore(journal); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v。逆交換前検証に失敗しました。両bundleとjournalを残し、手動復旧してください: %v\n", journal.Name, cause, err)
+		fmt.Fprintf(os.Stderr, "%s: %v. Pre-swap verification failed. Both bundles and the journal were preserved for manual recovery: %v\n", journal.Name, cause, err)
 		return 1
 	}
 	if err := appBundleSwap(journal.StagingPath, journal.TargetPath); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v。逆交換に失敗しました。両bundleと復旧journalを残し、手動復旧してください: %v\n", journal.Name, cause, err)
+		fmt.Fprintf(os.Stderr, "%s: %v. Reverse swap failed. Both bundles and the restore journal were preserved for manual recovery: %v\n", journal.Name, cause, err)
 		return 1
 	}
 	oldHash, oldDigest, oldErr := appBundleInspector(journal.TargetPath, journal.Before)
 	newHash, newDigest, newErr := appBundleInspector(journal.StagingPath, journal.After)
 	if oldErr != nil || newErr != nil || !strings.EqualFold(oldHash, journal.BeforeCDHash) || oldDigest != journal.BeforeDigest || !strings.EqualFold(newHash, journal.AfterCDHash) || newDigest != journal.AfterDigest {
-		fmt.Fprintf(os.Stderr, "%s: 逆交換後の照合に失敗しました。両bundleと復旧journalを残し、手動復旧してください\n", journal.Name)
+		fmt.Fprintf(os.Stderr, "%s: post-swap verification failed. Both bundles and the restore journal were preserved for manual recovery.\n", journal.Name)
 		return 1
 	}
 	if err := appRestoreDirectoryRemover(journal.StagingDir); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: 元の版へ戻しましたがstageを片付けられません。journalとstageを残しました: %v\n", journal.Name, err)
+		fmt.Fprintf(os.Stderr, "%s: restored the original version, but could not remove the staging directory. Journal and staging directory were preserved: %v\n", journal.Name, err)
 		return 1
 	}
 	if err := appRestoreJournalRemover(journalPath); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: 元の版へ戻しましたがjournalを削除できません。手動確認してください: %v\n", journal.Name, err)
+		fmt.Fprintf(os.Stderr, "%s: restored the original version, but could not remove the journal. Inspect it manually: %v\n", journal.Name, err)
 		return 1
 	}
-	fmt.Fprintf(os.Stderr, "%s: %v。逆交換で元の版に戻しました。既存アプリ記録を維持しています\n", journal.Name, cause)
+	fmt.Fprintf(os.Stderr, "%s: %v. Reverse swap restored the original version. The existing Nix record is unchanged.\n", journal.Name, cause)
 	return 1
 }

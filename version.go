@@ -124,16 +124,16 @@ var fixedVersionCatalog = []fixedVersionCandidate{
 func parsePackageVersionCondition(input string) (packageVersionCondition, error) {
 	if strings.Count(input, "@") == 0 {
 		if !validName(input) {
-			return packageVersionCondition{}, fmt.Errorf("パッケージ名が不正です: %q", input)
+			return packageVersionCondition{}, fmt.Errorf("invalid package name: %q", input)
 		}
 		return packageVersionCondition{Name: input}, nil
 	}
 	if strings.Count(input, "@") != 1 {
-		return packageVersionCondition{}, fmt.Errorf("バージョン指定は name@22 または name@22.1.0 の形式にしてください: %q", input)
+		return packageVersionCondition{}, fmt.Errorf("version must use the form name@22 or name@22.1.0: %q", input)
 	}
 	parts := strings.SplitN(input, "@", 2)
 	if !validName(parts[0]) {
-		return packageVersionCondition{}, fmt.Errorf("パッケージ名が不正です: %q", parts[0])
+		return packageVersionCondition{}, fmt.Errorf("invalid package name: %q", parts[0])
 	}
 	condition := packageVersionCondition{Name: parts[0], Requested: "@" + parts[1]}
 	switch {
@@ -144,7 +144,7 @@ func parsePackageVersionCondition(input string) (packageVersionCondition, error)
 		condition.Kind = versionConditionExact
 		condition.Major = strings.SplitN(parts[1], ".", 2)[0]
 	default:
-		return packageVersionCondition{}, fmt.Errorf("バージョン指定は @22 または @22.1.0 の形式にしてください: %q", input)
+		return packageVersionCondition{}, fmt.Errorf("version must use the form @22 or @22.1.0: %q", input)
 	}
 	return condition, nil
 }
@@ -163,7 +163,7 @@ func parsePackageVersionInputs(inputs []string) ([]packageVersionCondition, []er
 		if previous, exists := seen[condition.Name]; exists {
 			if previous.Requested != condition.Requested {
 				if !conflicted[condition.Name] {
-					failures = append(failures, fmt.Errorf("同じパッケージに異なる指定があります: %s", condition.Name))
+					failures = append(failures, fmt.Errorf("conflicting version conditions for package %s", condition.Name))
 				}
 				conflicted[condition.Name] = true
 			}
@@ -194,7 +194,7 @@ func parseInstallRequests(args []string) ([]installRequest, []error) {
 		arg := args[i]
 		if arg == "--as" {
 			if lastRequest < 0 || i+1 >= len(args) || requests[lastRequest].Alias != "" {
-				failures = append(failures, errors.New("--as NAME は直前のパッケージ指定に1回だけ指定できます"))
+				failures = append(failures, errors.New("--as NAME can be used only once after a package specifier"))
 				fatalParse = true
 				lastRequest = -1
 				continue
@@ -202,7 +202,7 @@ func parseInstallRequests(args []string) ([]installRequest, []error) {
 			i++
 			alias := args[i]
 			if !validName(alias) || alias == "mug" || alias == "nixmug" {
-				failures = append(failures, fmt.Errorf("別名が不正または予約されています: %q", alias))
+				failures = append(failures, fmt.Errorf("invalid or reserved alias: %q", alias))
 				invalid[lastRequest] = true
 				lastRequest = -1
 				continue
@@ -233,7 +233,7 @@ func parseInstallRequests(args []string) ([]installRequest, []error) {
 		}
 		condition := request.Condition
 		if request.Alias != "" && condition.Kind == versionConditionNone {
-			failures = append(failures, fmt.Errorf("別名はバージョン指定と一緒に使ってください: %s", condition.Name))
+			failures = append(failures, fmt.Errorf("an alias requires a version condition: %s", condition.Name))
 			conflicts[installIdentity(request)] = true
 			continue
 		}
@@ -241,7 +241,7 @@ func parseInstallRequests(args []string) ([]installRequest, []error) {
 		if previous, exists := seen[identity]; exists {
 			if previous.Condition.Name != condition.Name || previous.Condition.Requested != condition.Requested || previous.Alias != request.Alias {
 				if !conflicts[identity] {
-					failures = append(failures, fmt.Errorf("同じ管理名に異なる指定があります: %s", identity))
+					failures = append(failures, fmt.Errorf("conflicting conditions for managed name %s", identity))
 				}
 				conflicts[identity] = true
 			}
@@ -269,7 +269,7 @@ func resolvePackageVersion(ctx context.Context, nixBinary, latestRevision string
 		return resolvedPackageVersion{Attribute: condition.Name, Revision: latestRevision}, nil
 	}
 	if !validRevision(latestRevision) {
-		return resolvedPackageVersion{}, errors.New("最新の nixpkgs revision が不正です")
+		return resolvedPackageVersion{}, errors.New("invalid latest nixpkgs revision")
 	}
 	if nixBinary == "" {
 		nixBinary = "nix"
@@ -299,7 +299,7 @@ func resolvePackageVersion(ctx context.Context, nixBinary, latestRevision string
 				continue
 			}
 			if !validRevision(candidate.Revision) || !validNixAttribute(candidate.Attribute) || candidate.Source == "" {
-				return resolvedPackageVersion{}, errors.New("固定バージョンカタログの項目が不正です")
+				return resolvedPackageVersion{}, errors.New("invalid fixed-version catalog entry")
 			}
 			version, available, err := evalPackageVersion(ctx, nixBinary, candidate.Revision, candidate.Attribute)
 			if err != nil {
@@ -318,7 +318,7 @@ func resolvePackageVersion(ctx context.Context, nixBinary, latestRevision string
 			}, nil
 		}
 	}
-	return resolvedPackageVersion{}, fmt.Errorf("指定したバージョン %q を取得可能な nixpkgs 属性から確認できません", condition.Requested)
+	return resolvedPackageVersion{}, fmt.Errorf("cannot find version %q in an available Nix attribute", condition.Requested)
 }
 
 func candidateAttributes(condition packageVersionCondition) []string {
@@ -353,7 +353,7 @@ func (condition packageVersionCondition) matches(version string) bool {
 
 func compareSemver(left, right string) (int, error) {
 	if !semverPattern.MatchString(left) || !semverPattern.MatchString(right) {
-		return 0, errors.New("比較するバージョンが不正です")
+		return 0, errors.New("invalid version for comparison")
 	}
 	leftCore, leftPre := semverParts(left)
 	rightCore, rightPre := semverParts(right)
@@ -467,20 +467,20 @@ func evalMainProgram(ctx context.Context, nixBinary, revision, attribute string)
 		return "", err
 	}
 	if value != "" && !validCommand(value) {
-		return "", fmt.Errorf("nixpkgs 属性 %s の meta.mainProgram が不正です: %q", attribute, value)
+		return "", fmt.Errorf("invalid meta.mainProgram for Nix attribute %s: %q", attribute, value)
 	}
 	return value, nil
 }
 
 func evalNixString(ctx context.Context, nixBinary, revision, attribute, field string) (string, bool, error) {
 	if !validRevision(revision) {
-		return "", false, fmt.Errorf("nixpkgs revision が不正です: %q", revision)
+		return "", false, fmt.Errorf("invalid nixpkgs revision: %q", revision)
 	}
 	if !validNixAttribute(attribute) {
-		return "", false, fmt.Errorf("nixpkgs 属性名が許可されていません: %q", attribute)
+		return "", false, fmt.Errorf("Nix attribute is not allowed: %q", attribute)
 	}
 	if field != "version" && field != "meta.mainProgram" {
-		return "", false, errors.New("nix eval の項目が許可されていません")
+		return "", false, errors.New("nix eval field is not allowed")
 	}
 	ref := "github:NixOS/nixpkgs/" + revision + "#" + legacyAarch64DarwinPackageSet + "." + attribute + "." + field
 	cmd := exec.CommandContext(ctx, nixBinary, "eval", "--json", ref)
@@ -492,25 +492,25 @@ func evalNixString(ctx context.Context, nixBinary, revision, attribute, field st
 		if isMissingNixAttribute(stderr.String()) {
 			return "", true, nil
 		}
-		return "", false, fmt.Errorf("nix eval %s に失敗しました: %w: %s", ref, err, strings.TrimSpace(stderr.String()))
+		return "", false, fmt.Errorf("nix eval %s failed: %w: %s", ref, err, strings.TrimSpace(stderr.String()))
 	}
 	var value *string
 	decoder := json.NewDecoder(bytes.NewReader(output))
 	if err := decoder.Decode(&value); err != nil {
-		return "", false, fmt.Errorf("nix eval %s の JSON が不正です: %w", ref, err)
+		return "", false, fmt.Errorf("invalid JSON from nix eval %s: %w", ref, err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return "", false, fmt.Errorf("nix eval %s の JSON に余分な値があります", ref)
+			return "", false, fmt.Errorf("nix eval %s returned trailing JSON data", ref)
 		}
-		return "", false, fmt.Errorf("nix eval %s の JSON が不正です: %w", ref, err)
+		return "", false, fmt.Errorf("invalid JSON from nix eval %s: %w", ref, err)
 	}
 	if value == nil {
 		if field == "meta.mainProgram" {
 			return "", false, nil
 		}
-		return "", false, fmt.Errorf("nix eval %s は文字列を返しませんでした", ref)
+		return "", false, fmt.Errorf("nix eval %s did not return a string", ref)
 	}
 	return *value, false, nil
 }

@@ -24,11 +24,11 @@ func inventoryJSONLimit(path string, value any, limit int64) error {
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-		return errors.New("管理情報の形式が不正です")
+		return errors.New("management data has an invalid format")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || int64(len(b)) > limit {
-		return errors.New("管理情報を読み込めません")
+		return errors.New("cannot read management data")
 	}
 	return json.Unmarshal(b, value)
 }
@@ -59,7 +59,7 @@ func brewInstallations(prefix string) ([]inventoryItem, []string) {
 		root := filepath.Join(prefix, kind)
 		entries, err := os.ReadDir(root)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			warnings = append(warnings, "Homebrew の "+kind+" を読めません")
+			warnings = append(warnings, "Cannot read Homebrew "+kind)
 		}
 		for _, e := range entries {
 			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
@@ -76,19 +76,19 @@ func brewInstallations(prefix string) ([]inventoryItem, []string) {
 					dir := filepath.Join(base, v.Name())
 					var r struct{ Source struct{ Tap string } }
 					if inventoryJSON(filepath.Join(dir, "INSTALL_RECEIPT.json"), &r) != nil {
-						warnings = append(warnings, "Homebrew formula の導入記録を読めません: "+name)
+						warnings = append(warnings, "Cannot read Homebrew formula install record: "+name)
 						continue
 					}
 					commands, _ := packageCommands(dir)
-					items = append(items, inventoryItem{Name: name, Source: "homebrew-formula", Kind: "package", Path: dir, Commands: commands, Version: v.Name(), tap: r.Source.Tap, Next: "Homebrew の formula を確認"})
+					items = append(items, inventoryItem{Name: name, Source: "homebrew-formula", Kind: "package", Path: dir, Commands: commands, Version: v.Name(), tap: r.Source.Tap, Next: "Check the Homebrew formula"})
 				}
 				continue
 			}
 			var r struct{ Source struct{ Tap, Version string } }
-			it := inventoryItem{Name: name, Kind: "package", Source: "homebrew-cask", Path: base, cask: name, Next: "Homebrew の Cask を確認"}
+			it := inventoryItem{Name: name, Kind: "package", Source: "homebrew-cask", Path: base, cask: name, Next: "Check the Homebrew Cask"}
 			if inventoryJSON(filepath.Join(base, ".metadata", "INSTALL_RECEIPT.json"), &r) != nil ||
 				!filepath.IsLocal(r.Source.Version) || filepath.Base(r.Source.Version) != r.Source.Version || r.Source.Version == "." {
-				warnings = append(warnings, "Cask の導入記録を読めません: "+name)
+				warnings = append(warnings, "Cannot read Cask install record: "+name)
 				it.Status = "unknown"
 				items = append(items, it)
 				continue
@@ -99,7 +99,7 @@ func brewInstallations(prefix string) ([]inventoryItem, []string) {
 			dir := filepath.Join(base, r.Source.Version)
 			artifacts, err := os.ReadDir(dir)
 			if err != nil {
-				it.Notes = append(it.Notes, "Cask の保管先を読めません")
+				it.Notes = append(it.Notes, "Cannot read the Cask install location")
 			}
 			var targets []string
 			for _, a := range artifacts {
@@ -173,7 +173,7 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 			continue
 		}
 		uv[root] = len(items)
-		items = append(items, inventoryItem{Source: "uv", Kind: "cli", Path: root, Name: tool.Name(), Version: uvToolVersion(root, tool.Name()), Next: "uv tool list --outdated で確認"})
+		items = append(items, inventoryItem{Source: "uv", Kind: "cli", Path: root, Name: tool.Name(), Version: uvToolVersion(root, tool.Name()), Next: "Check with `uv tool list --outdated`"})
 	}
 	mise := filepath.Join(home, ".local/share/mise/installs")
 	plugins, _ := os.ReadDir(mise)
@@ -184,7 +184,7 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 		versions, _ := os.ReadDir(filepath.Join(mise, plugin.Name()))
 		for _, v := range versions {
 			if v.IsDir() && !strings.HasPrefix(v.Name(), ".") {
-				items = append(items, inventoryItem{Name: plugin.Name(), Version: v.Name(), Source: "mise", Kind: "package", Path: filepath.Join(mise, plugin.Name(), v.Name()), Next: "mise で固定条件を確認"})
+				items = append(items, inventoryItem{Name: plugin.Name(), Version: v.Name(), Source: "mise", Kind: "package", Path: filepath.Join(mise, plugin.Name(), v.Name()), Next: "Check the pin with `mise`"})
 			}
 		}
 	}
@@ -229,7 +229,7 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 					continue
 				}
 				npm[key] = len(items)
-				items = append(items, inventoryItem{Name: m.Package, Version: m.Version, Commands: []string{name}, Path: p, Kind: "cli", Source: "npm", Next: "mug migrate " + name + " で移行内容を確認"})
+				items = append(items, inventoryItem{Name: m.Package, Version: m.Version, Commands: []string{name}, Path: p, Kind: "cli", Source: "npm", Next: "Review migration with `mug migrate " + name + "`"})
 				continue
 			}
 			if seen[resolved] || strings.Contains(resolved, ".app/Contents/") || strings.HasPrefix(resolved, "/usr/local/Cellar/") {

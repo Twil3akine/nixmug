@@ -128,7 +128,7 @@ func TestCollectFlakePinsReportsActiveAndRecordedRevisions(t *testing.T) {
 		t.Fatalf("items=%#v warnings=%v", items, warnings)
 	}
 	for _, item := range items {
-		if !item.Changed || item.Status != "changed" || item.Recorded == item.Version || item.Next == "" || !strings.Contains(item.Next, "まだ反映") {
+		if !item.Changed || item.Status != "changed" || item.Recorded == item.Version || item.Next == "" || !strings.Contains(item.Next, "not yet reflected") {
 			t.Fatalf("flake drift was not represented as active vs locked: %#v", item)
 		}
 	}
@@ -256,7 +256,7 @@ func TestCheckNixInventoryCommandTimeoutIsPartialAndNonfatal(t *testing.T) {
 	t.Cleanup(func() { nixCheckTimeout = previous })
 	items := []inventoryItem{{Name: "ripgrep", Kind: "cli", Source: "nix-profile", Version: "16.0.0", Status: "unknown", nixAttr: "ripgrep", nixRef: "nixpkgs-unstable"}}
 	warnings := checkNixInventory(context.Background(), items)
-	if items[0].Status != "unknown" || len(warnings) == 0 || !strings.Contains(strings.Join(warnings, " "), "時間切れ") {
+	if items[0].Status != "unknown" || len(warnings) == 0 || !strings.Contains(strings.Join(warnings, " "), "timed out") {
 		t.Fatalf("timeout status=%q warnings=%v", items[0].Status, warnings)
 	}
 }

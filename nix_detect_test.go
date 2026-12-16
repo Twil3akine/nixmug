@@ -50,7 +50,7 @@ func TestNixInstallConsentRequiresExplicitYesAndNewline(t *testing.T) {
 		if err == nil {
 			t.Errorf("confirmNixInstall(%q) unexpectedly accepted", input)
 		}
-		if !strings.Contains(output.String(), "/nix") || !strings.Contains(output.String(), "管理者認証") {
+		if !strings.Contains(output.String(), "/nix") || !strings.Contains(output.String(), "Administrator authentication") {
 			t.Errorf("preview omitted system changes: %q", output.String())
 		}
 	}

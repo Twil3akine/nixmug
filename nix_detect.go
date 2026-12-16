@@ -30,7 +30,7 @@ func inspectNix() nixInspection {
 		return nixInspection{kind: nixAvailable, binary: binary}
 	}
 	if runtime.GOOS != "darwin" {
-		return nixInspection{kind: nixMissing, detail: "Apple Silicon macOS 以外では自動導入しません"}
+		return nixInspection{kind: nixMissing, detail: "automatic installation is only available on Apple Silicon macOS"}
 	}
 	markers := []string{
 		"/nix",
@@ -41,19 +41,19 @@ func inspectNix() nixInspection {
 	}
 	for _, path := range markers {
 		if _, err := os.Lstat(path); err == nil {
-			return nixInspection{kind: nixPartial, detail: fmt.Sprintf("Nix の残存物を検出しました (%s)。状態を確認し、公式復旧手順に従ってください", path)}
+			return nixInspection{kind: nixPartial, detail: fmt.Sprintf("found a remnant of a Nix installation at %s. Inspect the current state and follow the official recovery instructions", path)}
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return nixInspection{kind: nixUnknown, detail: fmt.Sprintf("%s を確認できません: %v", path, err)}
+			return nixInspection{kind: nixUnknown, detail: fmt.Sprintf("could not inspect %s: %v", path, err)}
 		}
 	}
 	for _, path := range []string{"/etc/synthetic.conf", "/etc/fstab"} {
 		contents, err := os.ReadFile(path)
 		if err == nil {
 			if strings.Contains(strings.ToLower(string(contents)), "nix") {
-				return nixInspection{kind: nixPartial, detail: fmt.Sprintf("%s に Nix 関連の設定があります。再導入せず状態を確認してください", path)}
+				return nixInspection{kind: nixPartial, detail: fmt.Sprintf("%s contains Nix-related configuration. Inspect the current state before reinstalling", path)}
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return nixInspection{kind: nixUnknown, detail: fmt.Sprintf("%s を確認できません: %v", path, err)}
+			return nixInspection{kind: nixUnknown, detail: fmt.Sprintf("could not inspect %s: %v", path, err)}
 		}
 	}
 	return nixInspection{kind: nixMissing}

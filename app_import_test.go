@@ -174,7 +174,7 @@ func TestSyncExternalAppIsReadOnlyNoOpWhenMatching(t *testing.T) {
 	appRunningCode = func(string) (runningCode, error) { return runningCode{}, nil }
 	appManagedAppAuditor = func() {}
 	appDiskInspector = func(string, appRecord) (diskAppIdentity, string) {
-		return diskAppIdentity{}, "Nix記録と一致（1.0 build 10）"
+		return diskAppIdentity{}, "matches Nix record (1.0 build 10)"
 	}
 	statePath := filepath.Join(home, ".local/share/nixmug/apps/apps.json")
 	if err := os.MkdirAll(filepath.Dir(statePath), 0700); err != nil {

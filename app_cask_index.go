@@ -53,24 +53,24 @@ var signedCaskIndexHTTPClient = &http.Client{
 func fetchSignedCaskIndex() (map[string]json.RawMessage, error) {
 	req, err := http.NewRequest(http.MethodGet, signedCaskIndexURL, nil)
 	if err != nil {
-		return nil, errors.New("Homebrewカタログを取得できません")
+		return nil, errors.New("could not download the Homebrew catalog")
 	}
 	req.Header.Set("Accept", "application/json")
 	resp, err := signedCaskIndexHTTPClient.Do(req)
 	if err != nil {
-		return nil, errors.New("Homebrewカタログを取得できません")
+		return nil, errors.New("could not download the Homebrew catalog")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, errors.New("Homebrewカタログを取得できません")
+		return nil, errors.New("could not download the Homebrew catalog")
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSignedCaskIndexBytes+1))
 	if err != nil || len(body) > maxSignedCaskIndexBytes {
-		return nil, errors.New("Homebrewカタログを取得できません")
+		return nil, errors.New("could not download the Homebrew catalog")
 	}
 	index, err := verifySignedCaskIndex(body)
 	if err != nil {
-		return nil, errors.New("Homebrewカタログを検証できません")
+		return nil, errors.New("could not verify the Homebrew catalog")
 	}
 	return index, nil
 }

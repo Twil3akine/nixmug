@@ -35,13 +35,13 @@ func officialFeedURL(name string) (string, error) {
 	case "paco":
 		return "https://paco-assets.kiok.jp/appcast.xml", nil
 	default:
-		return "", errors.New("このアプリのself-update採用は未対応です")
+		return "", errors.New("self-update adoption is not supported for this app")
 	}
 }
 
 func fetchOfficialAppFeed(feedURL string) ([]byte, error) {
 	if err := appSourceURLValidator(feedURL); err != nil {
-		return nil, errors.New("公開HTTPS feed以外は取得しません")
+		return nil, errors.New("only public HTTPS feeds are fetched")
 	}
 	req, err := http.NewRequest(http.MethodGet, feedURL, nil)
 	if err != nil {
@@ -49,22 +49,22 @@ func fetchOfficialAppFeed(feedURL string) ([]byte, error) {
 	}
 	resp, err := appSourceClientFactory().Do(req)
 	if err != nil {
-		return nil, errors.New("公式feedを取得できません")
+		return nil, errors.New("cannot fetch official feed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("公式feedがHTTP %sを返しました", resp.Status)
+		return nil, fmt.Errorf("official feed returned HTTP %s", resp.Status)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxOfficialFeedBytes+1))
 	if err != nil || len(data) > maxOfficialFeedBytes {
-		return nil, errors.New("公式feedを安全に読み取れません")
+		return nil, errors.New("cannot safely read official feed")
 	}
 	return data, nil
 }
 
 func downloadOfficialAppDMG(candidate appFeedCandidate, path string) error {
 	if appSourceURLValidator(candidate.URL) != nil || candidate.Size <= 0 || candidate.Size > maxOfficialAppDMGBytes || (candidate.SHA512 == "" && candidate.SparkleEd25519 == "") {
-		return errors.New("更新feedのDMG候補に公開HTTPS URLとサイズおよび完全性情報が必要です")
+		return errors.New("DMG candidate in update feed must include a public HTTPS URL, size, and integrity data")
 	}
 	req, err := http.NewRequest(http.MethodGet, candidate.URL, nil)
 	if err != nil {
@@ -72,11 +72,11 @@ func downloadOfficialAppDMG(candidate appFeedCandidate, path string) error {
 	}
 	resp, err := appSourceClientFactory().Do(req)
 	if err != nil {
-		return errors.New("公式DMG候補を取得できません")
+		return errors.New("cannot fetch official DMG candidate")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("公式DMGがHTTP %sを返しました", resp.Status)
+		return fmt.Errorf("official DMG returned HTTP %s", resp.Status)
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -92,23 +92,23 @@ func downloadOfficialAppDMG(candidate appFeedCandidate, path string) error {
 		return closeErr
 	}
 	if n != candidate.Size {
-		return errors.New("公式DMG候補のサイズがfeedと一致しません")
+		return errors.New("official DMG candidate size does not match feed")
 	}
 	if candidate.SHA512 != "" {
 		want, err := decodeFeedSHA512(candidate.SHA512)
 		if err != nil || hex.EncodeToString(h512.Sum(nil)) != want {
-			return errors.New("公式DMG候補のSHA-512がfeedと一致しません")
+			return errors.New("official DMG candidate SHA-512 does not match feed")
 		}
 	}
 	if candidate.SHA512 == "" && candidate.SparkleEd25519 == "" {
-		return errors.New("更新DMGの署名またはSHA-512がありません")
+		return errors.New("update DMG has no signature or SHA-512")
 	}
 	if candidate.SparkleEd25519 != "" {
 		key, keyErr := base64.StdEncoding.DecodeString(candidate.SparklePublicKey)
 		signature, signatureErr := base64.StdEncoding.DecodeString(candidate.SparkleEd25519)
 		message, messageErr := os.ReadFile(path)
 		if keyErr != nil || len(key) != ed25519.PublicKeySize || signatureErr != nil || len(signature) != ed25519.SignatureSize || messageErr != nil || !ed25519.Verify(ed25519.PublicKey(key), message, signature) {
-			return errors.New("公式DMG候補のSparkle署名が一致しません")
+			return errors.New("official DMG candidate Sparkle signature does not match")
 		}
 	}
 	return nil
@@ -117,7 +117,7 @@ func downloadOfficialAppDMG(candidate appFeedCandidate, path string) error {
 func decodeFeedSHA512(encoded string) (string, error) {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	if err != nil || len(data) != sha512.Size {
-		return "", errors.New("SHA-512形式が不正です")
+		return "", errors.New("invalid SHA-512 format")
 	}
 	return hex.EncodeToString(data), nil
 }
@@ -153,13 +153,13 @@ func inspectCandidateAppDMGWith(dmgPath string, rec appRecord, visit func(string
 	for _, entry := range entries {
 		if strings.HasSuffix(entry.Name(), ".app") {
 			if appPath != "" {
-				return "", "", errors.New("DMGに複数の.appがあります")
+				return "", "", errors.New("DMG contains multiple .app bundles")
 			}
 			appPath = filepath.Join(mount, entry.Name())
 		}
 	}
 	if appPath == "" || filepath.Base(appPath) != rec.BundleName {
-		return "", "", errors.New("DMG内の.app名が期待値と一致しません")
+		return "", "", errors.New(".app name in DMG does not match expected name")
 	}
 	if err := rejectEscapingSymlinks(appPath); err != nil {
 		return "", "", err
@@ -198,7 +198,7 @@ func inspectAppBundleForAdoption(path string, rec appRecord) (string, string, er
 func appBundleDigest(root string) (string, error) {
 	rootInfo, err := os.Lstat(root)
 	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("bundleは通常のディレクトリではありません")
+		return "", errors.New("bundle is not a regular directory")
 	}
 	if err := rejectEscapingSymlinks(root); err != nil {
 		return "", err
@@ -254,7 +254,7 @@ func appBundleDigest(root string) (string, error) {
 				return "", closeErr
 			}
 		default:
-			return "", fmt.Errorf("未対応のbundle内ファイル種別です: %s", rel)
+			return "", fmt.Errorf("unsupported file type inside bundle: %s", rel)
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
@@ -262,89 +262,89 @@ func appBundleDigest(root string) (string, error) {
 
 func adoptApp(name string) int {
 	if appOS != "darwin" || appArch != "arm64" {
-		fmt.Fprintln(os.Stderr, "app管理はApple Silicon macOSでのみ利用できます")
+		fmt.Fprintln(os.Stderr, "app management is available only on Apple Silicon macOS")
 		return 1
 	}
 	catalog, err := loadAppCatalog()
 	if err != nil {
-		printError("アプリ定義を確認できません", err)
+		printError("cannot read app definitions", err)
 		return 1
 	}
 	base, ok := catalog[name]
 	legacyFeed := ok && (name == "nani" || name == "paco")
 	if legacyFeed {
 		if err := base.validate(); err != nil {
-			printError("組み込み配布定義が不正です", err)
+			printError("built-in distribution definition is invalid", err)
 			return 1
 		}
 	}
 	dir, roots, dest, err := appStatePaths()
 	if err != nil {
-		printError("アプリ領域を確認できません", err)
+		printError("cannot inspect the app directories", err)
 		return 1
 	}
 	unlock, err := lockApps(dir)
 	if err != nil {
-		printError("アプリ操作を開始できません", err)
+		printError("cannot start the app operation", err)
 		return 1
 	}
 	defer unlock()
 	if err := refusePendingAppRestore(dir); err != nil {
-		printError("未完了のアプリ復元があるため採用を止めました", err)
+		printError("adoption stopped because an app restore is incomplete", err)
 		return 1
 	}
 	statePath := filepath.Join(dir, "apps.json")
 	state, err := readAppState(statePath)
 	if err != nil {
-		printError("アプリ記録を確認できません", err)
+		printError("cannot read app records", err)
 		return 1
 	}
 	old, ok := state.Apps[name]
 	if !ok {
-		fmt.Fprintf(os.Stderr, "%s: 既存の管理記録がありません\n", name)
+		fmt.Fprintf(os.Stderr, "%s: no existing Nix record\n", name)
 		return 1
 	}
 	if !legacyFeed {
 		base = appDistributionFromRecord(old)
 	}
 	if err := validateAppRecord(old, roots, dest); err != nil {
-		printError("既存記録を検証できません", err)
+		printError("cannot verify existing Nix record", err)
 		return 1
 	}
 	oldRoot := filepath.Join(roots, old.Name+"-"+old.DMGSHA256)
 	rootTarget, err := os.Readlink(oldRoot)
 	if err != nil || rootTarget != old.StorePath {
-		fmt.Fprintln(os.Stderr, "現在の復元rootが記録と一致しません。採用前の状態を保ちます")
+		fmt.Fprintln(os.Stderr, "current restore root does not match the Nix record. State is unchanged.")
 		return 1
 	}
 	if _, err := appStorePathStat(old.StorePath); err != nil {
-		fmt.Fprintln(os.Stderr, "現在の復元DMGがNix storeにありません。採用を中止します")
+		fmt.Fprintln(os.Stderr, "current restore DMG is missing from the Nix store. Adoption aborted.")
 		return 1
 	}
 	if legacyFeed && (old.BundleID != base.BundleID || old.BundleName != base.BundleName) {
-		fmt.Fprintln(os.Stderr, "既存記録と組み込み配布定義の識別子が一致しません")
+		fmt.Fprintln(os.Stderr, "identifiers in the existing record and built-in distribution definition do not match")
 		return 1
 	}
 	if _, err := os.Lstat(old.InstalledPath); err != nil {
-		printError("管理対象ディスク版を確認できません", err)
+		printError("cannot inspect managed on-disk version", err)
 		return 1
 	}
 	running, err := appRunningCode(old.BundleID)
 	if err != nil {
-		printError("起動中コードを確認できません", err)
+		printError("cannot inspect running code", err)
 		return 1
 	}
 	if running.Found && (filepath.Clean(running.BundlePath) != filepath.Clean(old.InstalledPath) || running.Identifier != old.BundleID) {
-		fmt.Fprintln(os.Stderr, "起動中アプリが管理対象ディスク版と同一と確認できないため採用しません")
+		fmt.Fprintln(os.Stderr, "cannot adopt the update without matching the running app to the app on disk")
 		return 1
 	}
 	diskIdentity, err := diskBundleIdentity(old.InstalledPath)
 	if err != nil {
-		printError("ディスク版のidentityを確認できません", err)
+		printError("cannot inspect on-disk identity", err)
 		return 1
 	}
 	if diskIdentity.ID != old.BundleID || diskIdentity.Version == "" || diskIdentity.Build == "" {
-		fmt.Fprintln(os.Stderr, "ディスク版のidentityを確認できません")
+		fmt.Fprintln(os.Stderr, "cannot inspect on-disk identity")
 		return 1
 	}
 	dynamic := base
@@ -354,16 +354,16 @@ func adoptApp(name string) int {
 	diskRecord.BundleCDHash, diskRecord.BundleDigest = "", ""
 	diskHash, diskDigest, err := appBundleInspector(old.InstalledPath, diskRecord)
 	if err != nil {
-		printError("ディスク版bundleを検証できません", err)
+		printError("cannot verify on-disk bundle", err)
 		return 1
 	}
 	if diskIdentity.Version == old.BundleVersion && diskIdentity.Build == old.BundleBuild {
 		oldCDHash, oldDigest, err := appCandidateInspector(old.StorePath, old)
 		if err == nil && old.BundleCDHash != "" && strings.EqualFold(diskHash, old.BundleCDHash) && strings.EqualFold(oldCDHash, old.BundleCDHash) && diskDigest == oldDigest && (old.BundleDigest == "" || old.BundleDigest == diskDigest) {
-			fmt.Printf("%s: ディスク版はすでに復元記録と一致します。変更しません\n", name)
+			fmt.Printf("%s: on-disk version already matches the Nix restore record. No changes were made.\n", name)
 			return 0
 		}
-		fmt.Fprintln(os.Stderr, "同じversion/buildで内容が異なるため採用しません")
+		fmt.Fprintln(os.Stderr, "cannot adopt an app with different contents and the same version and build")
 		return 1
 	}
 	feedURL := ""
@@ -375,12 +375,12 @@ func adoptApp(name string) int {
 		feedURL = settings.FeedURL
 	}
 	if err != nil || feedURL == "" {
-		printError("信頼済みアプリの更新feedを確認できません", err)
+		printError("cannot inspect update feed for trusted app", err)
 		return 1
 	}
 	feed, err := appOfficialFeedFetcher(feedURL)
 	if err != nil {
-		printError("公式feedを取得できません", err)
+		printError("cannot fetch official feed", err)
 		return 1
 	}
 	var candidate appFeedCandidate
@@ -391,22 +391,22 @@ func adoptApp(name string) int {
 		parsed, err = sparkleCandidateFromAppcast(sparkleFeedConfig{FeedURL: settings.FeedURL, PublicKey: settings.SparklePublicKey, RequireSignedFeed: settings.RequireSignedFeed}, diskIdentity.Version, diskIdentity.Build, "arm64", feed)
 		candidate = parsed.Artifact
 		if err == nil && candidate.SparkleEd25519 == "" {
-			err = errors.New("Sparkle DMG Ed25519署名がありません")
+			err = errors.New("Sparkle DMG has no Ed25519 signature")
 		}
 	} else if settings.Kind == "electron" {
 		var parsed electronCandidate
 		parsed, err = electronDMGCandidateFromLatestMacYML(settings.FeedURL, diskIdentity.Version, diskIdentity.Build, "arm64", feed)
 		candidate = parsed.Artifact
 	} else {
-		err = errors.New("未対応の更新方式です")
+		err = errors.New("unsupported update method")
 	}
 	if err != nil {
-		printError("信頼済みfeedにディスク版の検証可能なDMGがありません", err)
+		printError("trusted feed has no verifiable DMG for the on-disk version", err)
 		return 1
 	}
 	tmp, err := os.CreateTemp("", "nixmug-adopt-*.dmg")
 	if err != nil {
-		printError("一時DMGを準備できません", err)
+		printError("cannot prepare temporary DMG", err)
 		return 1
 	}
 	tmpPath := tmp.Name()
@@ -414,17 +414,17 @@ func adoptApp(name string) int {
 	_ = os.Remove(tmpPath)
 	defer os.Remove(tmpPath)
 	if err := appOfficialDMGFetcher(candidate, tmpPath); err != nil {
-		printError("公式DMGを取得・照合できません", err)
+		printError("cannot fetch or verify official DMG", err)
 		return 1
 	}
 	info, err := os.Stat(tmpPath)
 	if err != nil || info.Size() != candidate.Size {
-		fmt.Fprintln(os.Stderr, "取得DMGのsizeを確認できません")
+		fmt.Fprintln(os.Stderr, "cannot verify downloaded DMG size")
 		return 1
 	}
 	hash, sha512hex, err := hashFileSHA256SHA512(tmpPath)
 	if err != nil {
-		printError("取得DMGのhashを計算できません", err)
+		printError("cannot calculate downloaded DMG hash", err)
 		return 1
 	}
 	if !legacyFeed {
@@ -436,7 +436,7 @@ func adoptApp(name string) int {
 	dynamic.DMGSHA512 = sha512hex
 	dynamic.SparklePublicKey, dynamic.SparkleEd25519 = candidate.SparklePublicKey, candidate.SparkleEd25519
 	if err := verifyDMGIdentity(tmpPath, dynamic); err != nil {
-		printError("候補DMGの署名・hashを確認できません", err)
+		printError("cannot verify candidate DMG signature or hash", err)
 		return 1
 	}
 	newRec := appRecord{Name: name, BundleName: old.BundleName, SourceURL: candidate.URL, Version: diskIdentity.Version, BundleVersion: diskIdentity.Version, BundleBuild: diskIdentity.Build, BundleID: old.BundleID, TeamID: old.TeamID, SignatureSubject: old.SignatureSubject, AdHoc: old.AdHoc, MinimumOS: diskIdentity.MinimumOS, Architectures: append([]string(nil), old.Architectures...), DMGSHA256: hash, DMGSHA512: sha512hex, SparklePublicKey: candidate.SparklePublicKey, SparkleEd25519: candidate.SparkleEd25519, DMGSize: candidate.Size, InstalledPath: old.InstalledPath, SourceKind: dynamic.SourceKind}
@@ -455,37 +455,37 @@ func adoptApp(name string) int {
 	newRec.BundleCDHash = diskHash
 	candidateCDHash, candidateDigest, err := appCandidateInspector(tmpPath, newRec)
 	if err != nil {
-		printError("DMG内bundleを検証できません", err)
+		printError("cannot verify bundle in DMG", err)
 		return 1
 	}
 	if !strings.EqualFold(diskHash, candidateCDHash) || diskDigest != candidateDigest {
-		fmt.Fprintln(os.Stderr, "DMG内bundleとディスク版の完全な内容が一致しません")
+		fmt.Fprintln(os.Stderr, "bundle in DMG does not exactly match the on-disk version")
 		return 1
 	}
 	newRec.BundleDigest = candidateDigest
 	currentHash, currentDigest, err := appBundleInspector(old.InstalledPath, newRec)
 	if err != nil || !strings.EqualFold(currentHash, diskHash) || currentDigest != diskDigest {
-		fmt.Fprintln(os.Stderr, "検証中にディスク版が変化しました。管理記録と復元rootは維持しました")
+		fmt.Fprintln(os.Stderr, "on-disk version changed during verification. Nix record and restore root are unchanged.")
 		return 1
 	}
 	if err := cacheVerifiedCandidate(dir, tmpPath, hash); err != nil {
-		printError("検証済みDMGをNix固定用に準備できません", err)
+		printError("cannot prepare verified DMG for pinning in Nix", err)
 		return 1
 	}
 	pinned, err := appPinDistribution(dir, roots, dynamic)
 	if err != nil {
-		printError("公式DMGを固定できません", err)
+		printError("cannot pin official DMG", err)
 		return 1
 	}
 	if !pinnedMatchesDistribution(pinned, dynamic) {
 		removeOwnedAppRoot(roots, pinned)
-		fmt.Fprintln(os.Stderr, "Nix固定結果が検証済み配布情報と一致しないため、以前の記録を維持しました")
+		fmt.Fprintln(os.Stderr, "pinned Nix result does not match verified distribution data. Previous Nix record is unchanged.")
 		return 1
 	}
 	postPinHash, postPinDigest, postPinErr := appBundleInspector(old.InstalledPath, newRec)
 	if postPinErr != nil || !strings.EqualFold(postPinHash, diskHash) || postPinDigest != diskDigest {
 		removeOwnedAppRoot(roots, pinned)
-		fmt.Fprintln(os.Stderr, "Nix固定中にディスク版が変化しました。以前の記録と復元rootを維持しました")
+		fmt.Fprintln(os.Stderr, "on-disk version changed while pinning in Nix. Previous record and restore root are unchanged.")
 		return 1
 	}
 	pinned.InstalledPath, pinned.Placement, pinned.BundleCDHash = old.InstalledPath, old.Placement, diskHash
@@ -500,16 +500,16 @@ func adoptApp(name string) int {
 	if err := appStateWriter(statePath, state); err != nil {
 		removeOwnedAppRoot(roots, pinned)
 		state.Apps[name] = old
-		printError("採用版の記録を保存できませんでした。以前の記録と復元rootを維持しました", err)
+		printError("could not save adopted version. Previous Nix record and restore root are unchanged.", err)
 		return 1
 	}
 	if old.Previous != nil {
 		removeOwnedAppRoot(roots, *old.Previous)
 	}
 	if running.Found {
-		fmt.Printf("%s %s を復元対象に採用しました。起動中プロセス (PID %d) は現在のコードを継続し、次回起動以降はディスク版が対象です\n", name, diskIdentity.Version, running.PID)
+		fmt.Printf("adopted %s %s as the restore version. Running process (PID %d) continues with its current code, launches from now on use the on-disk version.\n", name, diskIdentity.Version, running.PID)
 	} else {
-		fmt.Printf("%s %s を検証・復元対象に採用しました\n", name, diskIdentity.Version)
+		fmt.Printf("verified and adopted %s %s as the restore version\n", name, diskIdentity.Version)
 	}
 	return 0
 }
@@ -535,7 +535,7 @@ func diskBundleIdentity(path string) (diskIdentity, error) {
 	str := func(key string) string { value, _ := p[key].(string); return value }
 	out := diskIdentity{ID: str("CFBundleIdentifier"), Version: str("CFBundleShortVersionString"), Build: str("CFBundleVersion"), MinimumOS: str("LSMinimumSystemVersion")}
 	if out.ID == "" || out.Version == "" || out.Build == "" || out.MinimumOS == "" {
-		return diskIdentity{}, errors.New("bundle identityが不足しています")
+		return diskIdentity{}, errors.New("bundle identity is incomplete")
 	}
 	return out, nil
 }
@@ -565,11 +565,11 @@ func cacheVerifiedCandidate(dir, source, sha string) error {
 	if _, err := os.Lstat(target); err == nil {
 		info, statErr := os.Lstat(target)
 		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("既存DMG cacheが通常ファイルではありません")
+			return errors.New("existing DMG cache is not a regular file")
 		}
 		actual, _, hashErr := hashFileSHA256SHA512(target)
 		if hashErr != nil || actual != sha {
-			return errors.New("既存DMG cacheが同じSHA-256ではありません")
+			return errors.New("existing DMG cache SHA-256 does not match")
 		}
 		return nil
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -605,7 +605,7 @@ func cacheVerifiedCandidate(dir, source, sha string) error {
 	}
 	actual, _, err := hashFileSHA256SHA512(tmp)
 	if err != nil || actual != sha {
-		return errors.New("stage後のDMG SHA-256が変化しました")
+		return errors.New("DMG SHA-256 changed after staging")
 	}
 	if err := os.Link(tmp, target); err != nil {
 		return err

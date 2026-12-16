@@ -45,7 +45,7 @@ func parseAppSourceDeniedPrefixes() []netip.Prefix {
 func validateAppSourceURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u == nil {
-		return errors.New("配布URLを解析できません")
+		return errors.New("could not parse the distribution URL")
 	}
 	if err := validateAppSourceURLParts(u, false); err != nil {
 		return err
@@ -59,10 +59,10 @@ func validateAppSourceRedirectURL(u *url.URL) error {
 
 func validateAppSourceURLParts(u *url.URL, allowQuery bool) error {
 	if u == nil || u.Scheme != "https" || u.Opaque != "" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawFragment != "" {
-		return errors.New("公開HTTPS URLだけを使用できます")
+		return errors.New("only public HTTPS URLs are allowed")
 	}
 	if !allowQuery && (u.RawQuery != "" || u.ForceQuery) {
-		return errors.New("保存する配布URLにqueryは指定できません")
+		return errors.New("saved distribution URLs cannot include a query")
 	}
 	host := u.Hostname()
 	if err := validateAppSourceHost(host); err != nil {
@@ -70,7 +70,7 @@ func validateAppSourceURLParts(u *url.URL, allowQuery bool) error {
 	}
 	port := u.Port()
 	if port != "" && port != "443" {
-		return errors.New("HTTPSのportは443だけを使用できます")
+		return errors.New("HTTPS is allowed only on port 443")
 	}
 	authority := host
 	if strings.Contains(host, ":") {
@@ -80,45 +80,45 @@ func validateAppSourceURLParts(u *url.URL, allowQuery bool) error {
 		authority += ":443"
 	}
 	if u.Host != authority {
-		return errors.New("URL authorityの表記が曖昧です")
+		return errors.New("ambiguous URL authority")
 	}
 	return nil
 }
 
 func validateAppSourceHost(host string) error {
 	if host == "" || strings.ContainsAny(host, "%\\\x00\r\n\t ") || host != strings.ToLower(host) || strings.HasSuffix(host, ".") {
-		return errors.New("host表記が不正です")
+		return errors.New("invalid host format")
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if ip.Zone() != "" || !isPublicAppSourceIP(ip) {
-			return errors.New("public IP以外には接続できません")
+			return errors.New("connections to non-public IP addresses are not allowed")
 		}
 		return nil
 	}
 	if len(host) > 253 || strings.Contains(host, ":") {
-		return errors.New("public DNS hostが不正です")
+		return errors.New("invalid public DNS hostname")
 	}
 	labels := strings.Split(host, ".")
 	if len(labels) < 2 {
-		return errors.New("単一ラベルのhostには接続できません")
+		return errors.New("single-label hostnames are not allowed")
 	}
 	for _, label := range labels {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return errors.New("DNS labelが不正です")
+			return errors.New("invalid DNS label")
 		}
 		for _, c := range label {
 			if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
-				return errors.New("ASCII DNS hostだけを使用できます")
+				return errors.New("DNS hostname must use ASCII characters")
 			}
 		}
 	}
 	tld := labels[len(labels)-1]
 	if len(tld) < 2 || allDigits(tld) {
-		return errors.New("public DNS suffixが不正です")
+		return errors.New("invalid public DNS suffix")
 	}
 	for _, suffix := range []string{".localhost", ".local", ".localdomain", ".internal", ".lan", ".home", ".test", ".invalid", ".example", ".onion", ".arpa"} {
 		if host == strings.TrimPrefix(suffix, ".") || strings.HasSuffix(host, suffix) {
-			return errors.New("internalまたは予約済みhostには接続できません")
+			return errors.New("internal or reserved hostnames are not allowed")
 		}
 	}
 	return nil
@@ -151,11 +151,11 @@ func isPublicAppSourceIP(ip netip.Addr) bool {
 
 func dialPublicAppSource(ctx context.Context, network, address string) (net.Conn, error) {
 	if network != "tcp" && network != "tcp4" && network != "tcp6" {
-		return nil, errors.New("HTTP sourceはTCPだけを使用できます")
+		return nil, errors.New("HTTP sources may use TCP only")
 	}
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || port != "443" {
-		return nil, errors.New("HTTPS destinationが不正です")
+		return nil, errors.New("invalid HTTPS destination")
 	}
 	if err := validateAppSourceHost(host); err != nil {
 		return nil, err
@@ -166,11 +166,11 @@ func dialPublicAppSource(ctx context.Context, network, address string) (net.Conn
 	// The trailing dot suppresses search-domain expansion in the OS resolver.
 	ips, err := appSourceLookupIP(ctx, host+".")
 	if err != nil || len(ips) == 0 {
-		return nil, errors.New("public DNS hostを解決できません")
+		return nil, errors.New("could not resolve public DNS hostname")
 	}
 	for _, ip := range ips {
 		if !isPublicAppSourceIP(ip) {
-			return nil, errors.New("DNS応答にprivateまたは予約済みIPが含まれています")
+			return nil, errors.New("DNS response contains a private or reserved IP address")
 		}
 	}
 	var lastErr error
@@ -182,21 +182,21 @@ func dialPublicAppSource(ctx context.Context, network, address string) (net.Conn
 		lastErr = err
 	}
 	if lastErr != nil {
-		return nil, errors.New("public HTTPS endpointへの接続に失敗しました")
+		return nil, errors.New("could not connect to the public HTTPS endpoint")
 	}
-	return nil, errors.New("public HTTPS endpointに接続できません")
+	return nil, errors.New("cannot connect to the public HTTPS endpoint")
 }
 
 func checkAppSourceRedirect(req *http.Request, via []*http.Request) error {
 	if req == nil || req.URL == nil || len(via) >= appSourceMaxRedirects {
-		return errors.New("配布元redirectを拒否しました")
+		return errors.New("distribution redirect was rejected")
 	}
 	if err := validateAppSourceRedirectURL(req.URL); err != nil {
-		return errors.New("配布元redirectを拒否しました")
+		return errors.New("distribution redirect was rejected")
 	}
 	for _, previous := range via {
 		if previous != nil && previous.URL != nil && previous.URL.String() == req.URL.String() {
-			return errors.New("配布元redirect loopを拒否しました")
+			return errors.New("distribution redirect loop was rejected")
 		}
 	}
 	return nil

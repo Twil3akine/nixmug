@@ -21,48 +21,48 @@ func inspectDiskApp(path string, rec appRecord) (diskAppIdentity, string) {
 	var out diskAppIdentity
 	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return out, "不明（管理配置先が通常の.appディレクトリではありません）"
+		return out, "unknown (managed install path is not a regular .app directory)"
 	}
 	if err := rejectEscapingSymlinks(path); err != nil {
-		return out, "不明（bundle内のリンクを安全に確認できません）"
+		return out, "unknown (cannot safely inspect links inside bundle)"
 	}
 	infoPath := filepath.Join(path, "Contents", "Info.plist")
 	text, err := runAppTool("plutil", "-convert", "json", "-o", "-", infoPath)
 	if err != nil {
-		return out, "不明（Info.plistを読めません）"
+		return out, "unknown (cannot read Info.plist)"
 	}
 	var p map[string]any
 	if json.Unmarshal([]byte(text), &p) != nil {
-		return out, "不明（Info.plistが不正です）"
+		return out, "unknown (invalid Info.plist)"
 	}
 	str := func(k string) string { s, _ := p[k].(string); return s }
 	out = diskAppIdentity{ID: str("CFBundleIdentifier"), Version: str("CFBundleShortVersionString"), Build: str("CFBundleVersion"), MinimumOS: str("LSMinimumSystemVersion"), Executable: str("CFBundleExecutable")}
 	if out.ID != rec.BundleID || out.Version == "" || out.Build == "" || out.Executable == "" {
-		return out, fmt.Sprintf("不明（bundle IDまたは版/buildを照合できません; disk=%s %s build %s）", out.ID, out.Version, out.Build)
+		return out, fmt.Sprintf("unknown (cannot verify bundle ID or version/build, on disk ID=%s, version=%s build %s)", out.ID, out.Version, out.Build)
 	}
 	probe := rec
 	probe.BundleVersion, probe.BundleBuild, probe.MinimumOS = out.Version, out.Build, out.MinimumOS
 	probe.BundleCDHash = ""
 	if err := verifyAppBundle(path, probe); err != nil {
-		return out, fmt.Sprintf("未検証（disk=%s build %s; 署名または内容の照合失敗: %v）", out.Version, out.Build, err)
+		return out, fmt.Sprintf("unverified (on disk=%s build %s, signature or content verification failed: %v)", out.Version, out.Build, err)
 	}
 	hash, err := bundleCDHash(path)
 	if err != nil {
-		return out, "不明/未検証（ディスクCDHashを取得できません）"
+		return out, "unverified (cannot read on-disk CDHash)"
 	}
 	if rec.BundleCDHash == "" {
-		return out, fmt.Sprintf("未検証（Nix記録にCDHashなし; disk=%s build %s）", out.Version, out.Build)
+		return out, fmt.Sprintf("unverified (Nix record has no CDHash, on disk=%s build %s)", out.Version, out.Build)
 	}
 	if !strings.EqualFold(hash, rec.BundleCDHash) {
-		return out, fmt.Sprintf("未検証の差分あり（disk=%s build %s; Nix復元=%s build %s）", out.Version, out.Build, rec.BundleVersion, rec.BundleBuild)
+		return out, fmt.Sprintf("unverified changes (on disk=%s build %s, Nix record=%s build %s)", out.Version, out.Build, rec.BundleVersion, rec.BundleBuild)
 	}
 	if rec.BundleDigest != "" {
 		digest, err := appBundleDigest(path)
 		if err != nil || digest != rec.BundleDigest {
-			return out, fmt.Sprintf("未検証のbundle内容差分（disk=%s build %s）", out.Version, out.Build)
+			return out, fmt.Sprintf("unverified bundle content changes (on disk=%s build %s)", out.Version, out.Build)
 		}
 	}
-	return out, fmt.Sprintf("Nix記録と一致（%s build %s）", out.Version, out.Build)
+	return out, fmt.Sprintf("matches Nix record (%s build %s)", out.Version, out.Build)
 }
 
 func bundleCDHash(path string) (string, error) {
@@ -99,59 +99,59 @@ func auditManagedApps() {
 		return
 	}
 	if err := refusePendingAppRestore(dir); err != nil {
-		fmt.Printf("アプリ復元journal: 未完了のため手動復旧が必要です (%v)\n", err)
+		fmt.Printf("App restore is incomplete. Manual recovery is required (%v)\n", err)
 	}
 	state, err := readAppState(filepath.Join(dir, "apps.json"))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "管理アプリ状態: 不明（%v）\n", err)
+		fmt.Fprintf(os.Stderr, "Managed app state: unknown (%v)\n", err)
 		return
 	}
 	for _, name := range sortedAppNames(state.Apps) {
 		rec := state.Apps[name]
 		if err := validateAppRecord(rec, roots, dest); err != nil {
-			fmt.Printf("%s: 状態不明（Nix記録を検証できません）\n", name)
+			fmt.Printf("%s: state unknown (cannot verify Nix record)\n", name)
 			continue
 		}
-		disk := "不在"
+		disk := "absent"
 		if _, err := os.Lstat(rec.InstalledPath); err == nil {
 			_, disk = inspectDiskApp(rec.InstalledPath, rec)
 		} else if !os.IsNotExist(err) {
-			disk = "不明（配置先を確認できません）"
+			disk = "unknown (cannot inspect install path)"
 		}
 		run, runErr := appRunningCode(rec.BundleID)
-		live := "停止中"
+		live := "stopped"
 		switch {
 		case runErr != nil:
-			live = "不明（起動中コードを検証できません）"
+			live = "unknown (cannot verify running code)"
 		case run.Found && filepath.Clean(run.BundlePath) != filepath.Clean(rec.InstalledPath):
-			live = fmt.Sprintf("別物（PID %d、管理配置先とは別パス）", run.PID)
+			live = fmt.Sprintf("different app (PID %d, path differs from managed install)", run.PID)
 		case run.Found && !pathWithin(filepath.Join(rec.InstalledPath, "Contents", "MacOS"), run.ExecutablePath):
-			live = fmt.Sprintf("不明（PID %d; 実行ファイルが管理.appのMacOS内ではありません）", run.PID)
+			live = fmt.Sprintf("unknown (PID %d, executable is outside managed .app/Contents/MacOS)", run.PID)
 		case run.Found && run.Identifier != rec.BundleID:
-			live = "不明（実行コードのbundle ID不一致）"
+			live = "unknown (running code has a different bundle ID)"
 		case run.Found && rec.BundleCDHash == "":
-			live = fmt.Sprintf("不明（PID %d; 旧Nix記録にCDHashなし）", run.PID)
+			live = fmt.Sprintf("unknown (PID %d, legacy Nix record has no CDHash)", run.PID)
 		case run.Found && !strings.EqualFold(run.CDHash, rec.BundleCDHash):
-			live = fmt.Sprintf("不明/未検証の実行版差分（PID %d; Nix復元=%s build %s）", run.PID, rec.BundleVersion, rec.BundleBuild)
+			live = fmt.Sprintf("unverified running version (PID %d, Nix record=%s build %s)", run.PID, rec.BundleVersion, rec.BundleBuild)
 		case run.Found:
-			live = fmt.Sprintf("Nix記録と一致（PID %d、%s build %s）", run.PID, rec.BundleVersion, rec.BundleBuild)
+			live = fmt.Sprintf("matches Nix record (PID %d, %s build %s)", run.PID, rec.BundleVersion, rec.BundleBuild)
 		}
-		placement := "NixMug配置"
+		placement := "NixMug install"
 		if rec.Placement == "external" {
-			placement = "外部.app(read-only): " + rec.InstalledPath
+			placement = "external .app (read-only): " + rec.InstalledPath
 		}
-		fmt.Printf("%s: 管理場所=%s; 起動中=%s; ディスク=%s; Nix復元=%s build %s\n", name, placement, live, disk, rec.BundleVersion, rec.BundleBuild)
+		fmt.Printf("%s: location=%s | running=%s | on disk=%s | Nix record=%s build %s\n", name, placement, live, disk, rec.BundleVersion, rec.BundleBuild)
 		if source := appSourceSummary(rec); source != "" {
-			fmt.Printf("\t配布元記録: %s\n", source)
+			fmt.Printf("\tDistribution source: %s\n", source)
 		}
-		diskDrift := strings.Contains(disk, "未検証の差分あり")
-		liveConflict := strings.Contains(live, "未検証") || strings.Contains(live, "不明") || strings.Contains(live, "別物")
+		diskDrift := strings.Contains(disk, "unverified changes")
+		liveConflict := strings.Contains(live, "unverified") || strings.Contains(live, "unknown") || strings.Contains(live, "different app")
 		if liveConflict {
-			fmt.Println("\t対処: 起動中コードの場所や識別情報が一致しません。状態を再確認し、同じbundle IDのアプリを終了してから `mug sync` を再実行してください。別パスのプロセスにはadoptを使えません。")
+			fmt.Println("\tAction: Running code does not match the expected location or identity. Check its state, quit the app with the same bundle ID, then run `mug sync` again. You cannot adopt a process running from another path.")
 		} else if diskDrift && (name == "nani" || name == "paco") {
-			fmt.Printf("\t対処: 既存アプリとNix記録を維持します。ディスク版が公式配布物と一致する場合だけ `mug app adopt %s` で検証・採用できます。\n", name)
+			fmt.Printf("\tAction: The existing app and Nix record are unchanged. You can verify and adopt the on-disk version with `mug app adopt %s` if it matches an official release.\n", name)
 		} else if diskDrift {
-			fmt.Println("\t対処: 既存アプリとNix記録を維持します。ディスク版の不明点を確認してから操作してください。")
+			fmt.Println("\tAction: The existing app and Nix record are unchanged. Investigate the on-disk version before taking action.")
 		}
 	}
 }

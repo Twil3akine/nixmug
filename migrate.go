@@ -25,12 +25,12 @@ func migrateCommand(args []string) int {
 	}
 	paths, err := pathsForUser()
 	if err != nil {
-		printError("ユーザー状態の場所を確認できません", err)
+		printError("Cannot locate the NixMug state directory", err)
 		return 1
 	}
 	state, err := loadState(paths)
 	if err != nil {
-		printError("ユーザー状態を読み込めませんでした", err)
+		printError("Could not read NixMug state", err)
 		return 1
 	}
 	code := previewMigration(paths, state, command, fromPath, nixAttribute)
@@ -38,12 +38,12 @@ func migrateCommand(args []string) int {
 		return code
 	}
 	if fromPath == "" {
-		fmt.Fprintln(os.Stderr, "実行には --from で移行する npm 候補を明示してください。変更はありません。")
+		fmt.Fprintln(os.Stderr, "Use --from to select the npm executable to migrate. No changes were made.")
 		return 1
 	}
 	confirmation := bufio.NewReader(os.Stdin)
 	if !confirmMigration(confirmation) {
-		fmt.Println("移行を取り消しました。変更はありません。")
+		fmt.Println("Migration canceled. No changes were made.")
 		return 0
 	}
 	return applyMigration(command, fromPath, nixAttribute, confirmation)
@@ -51,28 +51,28 @@ func migrateCommand(args []string) int {
 
 func parseMigrationArgs(args []string) (command, fromPath, nixAttribute string, apply bool, err error) {
 	if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
-		return "", "", "", false, errors.New("migrate には有効なコマンド名が必要です")
+		return "", "", "", false, errors.New("migrate requires a valid command name")
 	}
 	command = args[0]
 	if !validCommand(command) {
-		return "", "", "", false, errors.New("migrate には有効なコマンド名が必要です")
+		return "", "", "", false, errors.New("migrate requires a valid command name")
 	}
 	seen := map[string]bool{}
 	for i := 1; i < len(args); i++ {
 		flag := args[i]
 		if flag == "--apply" {
 			if seen[flag] {
-				return "", "", "", false, errors.New("--apply は1回だけ指定できます")
+				return "", "", "", false, errors.New("--apply can only be specified once")
 			}
 			seen[flag] = true
 			apply = true
 			continue
 		}
 		if flag != "--from" && flag != "--to" {
-			return "", "", "", false, fmt.Errorf("migrate のオプションが不正です: %s", flag)
+			return "", "", "", false, fmt.Errorf("invalid migrate option: %s", flag)
 		}
 		if seen[flag] || i+1 >= len(args) {
-			return "", "", "", false, fmt.Errorf("%s には値を1つ指定してください", flag)
+			return "", "", "", false, fmt.Errorf("%s requires one value", flag)
 		}
 		seen[flag] = true
 		i++
@@ -80,12 +80,12 @@ func parseMigrationArgs(args []string) (command, fromPath, nixAttribute string, 
 		switch flag {
 		case "--from":
 			if !filepath.IsAbs(value) || filepath.Clean(value) != value || filepath.Base(value) != command {
-				return "", "", "", false, errors.New("--from にはコマンド名と一致する絶対パスを指定してください")
+				return "", "", "", false, errors.New("--from requires an absolute path that ends with the command name")
 			}
 			fromPath = value
 		case "--to":
 			if !validName(value) {
-				return "", "", "", false, errors.New("--to には有効な Nix 属性名を指定してください")
+				return "", "", "", false, errors.New("--to requires a valid Nix attribute")
 			}
 			nixAttribute = value
 		}
@@ -97,12 +97,12 @@ func parseMigrationArgs(args []string) (command, fromPath, nixAttribute string, 
 }
 
 func confirmMigration(input *bufio.Reader) bool {
-	fmt.Fprint(os.Stderr, "表示内容を確認しましたか。選択した npm コマンド入口を切り替えますか? [yes/no] ")
+	fmt.Fprint(os.Stderr, "Switch the selected npm command to NixMug as shown above? [yes/no] ")
 	return confirmMigrationPrompt(input)
 }
 
 func confirmOlderMigration(input *bufio.Reader, npmVersion, nixVersion string) bool {
-	fmt.Fprintf(os.Stderr, "警告: 準備した Nix 版 %s は npm 版 %s より古い数値版です。古い版へ切り替えてよいですか? [yes/no] ", nixVersion, npmVersion)
+	fmt.Fprintf(os.Stderr, "Warning: Nix version %s is older than npm version %s. Switch to the older version? [yes/no] ", nixVersion, npmVersion)
 	return confirmMigrationPrompt(input)
 }
 
@@ -141,14 +141,14 @@ func previewMigration(paths userPaths, state lockState, command, fromPath, nixAt
 		}
 	}
 
-	fmt.Printf("%s の npm グローバルCLI移行プレビュー\n", command)
-	fmt.Printf("Nix 属性: %s\n", nixAttribute)
-	fmt.Printf("移行後の公開先: %s\n", filepath.Join(paths.BinDir, command))
-	fmt.Println("このプレビューは対象CLIや npm を実行せず、ファイルと管理記録だけを読み取ります。")
-	fmt.Println("npm package と設定は残し、選択したコマンド入口だけを切り替える予定です。")
+	fmt.Printf("Migration preview for the global npm command %s\n", command)
+	fmt.Printf("Nix attribute: %s\n", nixAttribute)
+	fmt.Printf("New command path: %s\n", filepath.Join(paths.BinDir, command))
+	fmt.Println("This preview reads files and records without running npm or the command.")
+	fmt.Println("NixMug will keep the npm package and its settings and switch only the selected command link.")
 	if len(npmCandidates) == 0 {
-		fmt.Println("npm グローバル候補: ありません（現在の PATH 上で確認できる候補がありません）")
-		fmt.Println("復旧: 変更はありません。PATH と mug doctor の候補を確認してください。")
+		fmt.Println("Global npm candidates: none found on PATH")
+		fmt.Println("No changes were made. Check PATH and run mug doctor for this command.")
 		return 1
 	}
 
@@ -161,8 +161,8 @@ func previewMigration(paths userPaths, state lockState, command, fromPath, nixAt
 			}
 		}
 		if selected < 0 {
-			fmt.Printf("指定した --from は確認済みの npm 候補ではありません: %s\n", fromPath)
-			fmt.Println("復旧: 変更はありません。表示された npm 候補の絶対パスを指定してください。")
+			fmt.Printf("The --from path does not match a verified npm candidate: %s\n", fromPath)
+			fmt.Println("No changes were made. Use the absolute path of a listed npm candidate.")
 			return 1
 		}
 	} else if len(npmCandidates) == 1 {
@@ -170,17 +170,17 @@ func previewMigration(paths userPaths, state lockState, command, fromPath, nixAt
 	}
 
 	for i, candidate := range npmCandidates {
-		label := "移行後も残す候補"
+		label := "keep"
 		if i == selected {
-			label = "選択候補"
+			label = "selected"
 		}
 		prefix := filepath.Dir(filepath.Dir(candidate.path))
-		fmt.Printf("npm候補 #%d (%s): %s\n", i+1, label, candidate.path)
+		fmt.Printf("npm candidate #%d (%s): %s\n", i+1, label, candidate.path)
 		fmt.Printf("  prefix: %s / package: %s / version: %s\n", prefix, candidate.metadata.Package, candidate.metadata.Version)
 	}
 	if selected < 0 {
-		fmt.Println("移行対象: 未選択です。1件を --from で指定してください。")
-		fmt.Println("復旧: 変更はありません。選択を誤った場合は別の --from で再実行してください。")
+		fmt.Println("Migration source: none selected. Choose one with --from.")
+		fmt.Println("No changes were made. To select a different source, run the preview again with --from.")
 		return 0
 	}
 
@@ -190,23 +190,23 @@ func previewMigration(paths userPaths, state lockState, command, fromPath, nixAt
 	destinationBlocked := false
 	if _, err := os.Lstat(destination); err == nil {
 		destinationBlocked = true
-		future = "移行不可（公開先に既存項目があります）"
-		explanation = "NixMug の公開先を上書きしません"
+		future = "blocked (destination already exists)"
+		explanation = "NixMug will not overwrite the existing destination"
 	} else if !errors.Is(err, os.ErrNotExist) {
 		destinationBlocked = true
-		future = "不明"
-		explanation = "NixMug の公開先を確認できません"
+		future = "unknown"
+		explanation = "Cannot inspect the NixMug destination"
 	}
-	fmt.Printf("移行対象: %s\n", chosen.path)
-	fmt.Printf("PATH上で選ばれる予定: %s\n", future)
-	fmt.Printf("PATHの確認: %s\n", explanation)
-	fmt.Println("注意: PATH の優先順、Nix のビルド結果、選択元リンクの状態は実行直前に再確認が必要です。")
-	fmt.Println("復旧: 切替に失敗した場合は選択元のリンクを戻し、NixMug の公開リンクと一時 GC root を片付けます。")
-	fmt.Println("状態保存後の中断: mug sync はNixMugの公開リンクを再構築し、mug remove は元のnpm binリンクを復元します。")
+	fmt.Printf("Migration source: %s\n", chosen.path)
+	fmt.Printf("Expected first match on PATH: %s\n", future)
+	fmt.Printf("PATH check: %s\n", explanation)
+	fmt.Println("Before switching, recheck PATH order, the Nix build output, and the source link.")
+	fmt.Println("If the switch fails, NixMug will try to restore the npm link and remove its own link and temporary GC root.")
+	fmt.Println("If interrupted after saving state, use mug sync to rebuild NixMug links or mug remove to restore the original npm link.")
 	if destinationBlocked {
-		fmt.Println("実行できません: 公開先を確認または整理してからプレビューをやり直してください。")
+		fmt.Println("Inspect the destination and resolve any conflict before running the preview again.")
 	} else {
-		fmt.Printf("実行: mug migrate %s --from %s --to %s --apply\n", shellQuote(command), shellQuote(chosen.path), shellQuote(nixAttribute))
+		fmt.Printf("Apply: mug migrate %s --from %s --to %s --apply\n", shellQuote(command), shellQuote(chosen.path), shellQuote(nixAttribute))
 	}
 	return 0
 }
@@ -214,12 +214,12 @@ func previewMigration(paths userPaths, state lockState, command, fromPath, nixAt
 func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.Reader) int {
 	canonicalSource, err := canonicalBinPath(fromPath)
 	if err != nil {
-		printError("選択した npm bin ディレクトリを確認できません", err)
+		printError("Cannot inspect the selected npm bin directory", err)
 		return 1
 	}
 	fromPath = canonicalSource
 	if err := requireNix(); err != nil {
-		printError("Nix が必要です。変更は行っていません", err)
+		printError("Nix is required. No changes were made", err)
 		return 1
 	}
 	paths, unlock, state, code := beginMutation()
@@ -228,75 +228,75 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 	}
 	defer unlock()
 	if _, exists := state.Packages[nixAttribute]; exists {
-		fmt.Fprintf(os.Stderr, "%s はすでに NixMug で管理されています。変更はありません。\n", nixAttribute)
+		fmt.Fprintf(os.Stderr, "NixMug already manages %s. No changes were made.\n", nixAttribute)
 		return 1
 	}
 	if _, exists := findCommandOwner(state, command); exists {
-		fmt.Fprintf(os.Stderr, "%s は別の NixMug パッケージが管理しています。変更はありません。\n", command)
+		fmt.Fprintf(os.Stderr, "Another NixMug package already manages %s. No changes were made.\n", command)
 		return 1
 	}
 	if winner, _ := migrationPathWinner(paths, command, fromPath); winner != filepath.Join(paths.BinDir, command) {
-		fmt.Fprintf(os.Stderr, "移行後も別の PATH 候補が先に選ばれるため移行できません (%s)。PATH を確認してください。変更はありません。\n", winner)
+		fmt.Fprintf(os.Stderr, "Another executable would still take precedence on PATH (%s). Check PATH. No changes were made.\n", winner)
 		return 1
 	}
 	backup, _, err := verifyMigrationSource(paths, state, command, fromPath)
 	if err != nil {
-		printError("選択した npm 候補を安全に切り替えられません。変更はありません", err)
+		printError("Cannot safely switch the selected npm command. No changes were made", err)
 		return 1
 	}
 	if _, err := os.Lstat(filepath.Join(paths.BinDir, command)); err == nil {
-		fmt.Fprintf(os.Stderr, "NixMug の公開先に既存のファイルまたはリンクがあります: %s。変更はありません。\n", filepath.Join(paths.BinDir, command))
+		fmt.Fprintf(os.Stderr, "A file or link already exists at the NixMug destination %s. No changes were made.\n", filepath.Join(paths.BinDir, command))
 		return 1
 	} else if !errors.Is(err, os.ErrNotExist) {
-		printError("NixMug の公開先を確認できません。変更はありません", err)
+		printError("Cannot inspect the NixMug destination. No changes were made", err)
 		return 1
 	}
 	stateExisted := true
 	if _, err := os.Lstat(paths.LockFile); errors.Is(err, os.ErrNotExist) {
 		stateExisted = false
 	} else if err != nil {
-		printError("ユーザー状態ファイルを確認できません。変更はありません", err)
+		printError("Cannot inspect the NixMug state file. No changes were made", err)
 		return 1
 	}
 
 	revision, err := latestRevision()
 	if err != nil {
-		printError("最新の nixpkgs を取得できませんでした。変更はありません", err)
+		printError("Could not fetch the latest nixpkgs revision. No changes were made", err)
 		return 1
 	}
 	rootName, err := uniqueRootName(paths, nixAttribute, revision)
 	if err != nil {
-		printError("一時 GC root 名を準備できません。変更はありません", err)
+		printError("Cannot allocate a temporary GC root name. No changes were made", err)
 		return 1
 	}
 	newRecord, err := buildPackageAt(paths, nixAttribute, revision, rootName, "")
 	if err != nil {
-		printError("Nix パッケージの準備に失敗しました。npm のコマンド入口は変更していません", err)
+		printError("Failed to prepare the Nix package. The npm command link is unchanged", err)
 		return 1
 	}
 	if len(newRecord.Commands) != 1 || newRecord.Commands[0] != command {
 		discardMigrationRoot(paths, nixAttribute, newRecord)
-		fmt.Fprintf(os.Stderr, "Nix パッケージ %s が公開するコマンドは %s だけではありません。未対応のため移行を中止し、npm は変更していません。\n", nixAttribute, command)
+		fmt.Fprintf(os.Stderr, "Migration requires the Nix package %s to provide exactly one command named %s. The npm installation is unchanged.\n", nixAttribute, command)
 		return 1
 	}
 	nixVersion := nixOutputVersion(nixAttribute, filepath.Join(newRecord.Output, "bin", command))
-	fmt.Printf("移行前の版確認: npm版 %s → 準備した Nix 実版 %s\n", migrationVersionLabel(backup.Version), migrationVersionLabel(nixVersion))
+	fmt.Printf("Version check: npm %s → Nix %s\n", migrationVersionLabel(backup.Version), migrationVersionLabel(nixVersion))
 	if older, comparable := migrationNixVersionIsOlder(backup.Version, nixVersion); comparable && older {
 		if !confirmOlderMigration(confirmation, backup.Version, nixVersion) {
 			discardMigrationRoot(paths, nixAttribute, newRecord)
-			fmt.Println("古い Nix 版への切替を取り消しました。npm の入口と管理状態は変更していません。")
+			fmt.Println("Downgrade canceled. The npm link and NixMug state are unchanged.")
 			return 0
 		}
 	}
 	if err := checkMigrationConflicts(paths, nixAttribute, command, state, fromPath); err != nil {
 		discardMigrationRoot(paths, nixAttribute, newRecord)
-		printError("移行を中止しました。npm のコマンド入口は変更していません", err)
+		printError("Migration aborted. The npm command link is unchanged", err)
 		return 1
 	}
 	backup, _, err = verifyMigrationSource(paths, state, command, fromPath)
 	if err != nil {
 		discardMigrationRoot(paths, nixAttribute, newRecord)
-		printError("選択した npm 候補が準備中に変わりました。変更はありません", err)
+		printError("The selected npm command changed during preparation. No changes were made", err)
 		return 1
 	}
 	publicPath := filepath.Join(paths.BinDir, command)
@@ -306,15 +306,15 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 	updated.Packages[nixAttribute] = newRecord
 	if err := saveState(paths, updated); err != nil {
 		discardMigrationRoot(paths, nixAttribute, newRecord)
-		printError("NixMug の状態を保存できませんでした。npm は変更していません", err)
+		printError("Failed to save NixMug state. The npm installation is unchanged", err)
 		return 1
 	}
 	if err := os.Symlink(target, publicPath); err != nil {
 		rollbackErr := rollbackMigration(paths, state, updated, stateExisted, newRecord, publicPath, target)
 		if rollbackErr != nil {
-			printError("NixMug の公開リンクを作成できず、自動復旧も完了しませんでした", errors.Join(err, rollbackErr))
+			printError("Could not create the NixMug link. Automatic recovery was incomplete", errors.Join(err, rollbackErr))
 		} else {
-			printError("NixMug の公開リンクを作成できず、変更を戻しました", err)
+			printError("Could not create the NixMug link. Changes were rolled back", err)
 		}
 		return 1
 	}
@@ -323,12 +323,12 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 		if verifyMigrationSourceIdentity(backup, os.Geteuid()) == nil {
 			rollbackErr := rollbackMigration(paths, state, updated, stateExisted, newRecord, publicPath, target)
 			if rollbackErr != nil {
-				printError("選択した npm リンクを切り替えられず、自動復旧も完了しませんでした", errors.Join(err, rollbackErr))
+				printError("Could not switch the selected npm link. Automatic recovery was incomplete", errors.Join(err, rollbackErr))
 			} else {
-				printError("選択した npm リンクを切り替えられず、変更を戻しました", err)
+				printError("Could not switch the selected npm link. Changes were rolled back", err)
 			}
 		} else {
-			fmt.Fprintf(os.Stderr, "npm の元リンクを再確認できないためNixMugの公開リンクと復旧記録を残しました。npm bin パス %s と NixMug の公開先 %s を確認し、復旧後に mug remove %s を実行してください（切替時のエラー: %v）。\n", backup.Path, publicPath, shellQuote(nixAttribute), err)
+			fmt.Fprintf(os.Stderr, "Could not recheck the original npm link. NixMug kept its link and recovery record. Check the npm path %s and the NixMug path %s. Once recovered, run mug remove %s. Switch error: %v\n", backup.Path, publicPath, shellQuote(nixAttribute), err)
 		}
 		return 1
 	}
@@ -336,25 +336,25 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 	if err != nil || !selected {
 		restoreErr := restoreMigrationSource(backup, os.Geteuid())
 		if restoreErr != nil {
-			fmt.Fprintf(os.Stderr, "切替後の確認に失敗しましたが、npm 元リンクを復元できないためNixMugの公開リンクと復旧記録を残しました。npm bin パス %s と NixMug の公開先 %s を確認し、復旧後に mug remove %s を実行してください（復元エラー: %v）。\n", backup.Path, publicPath, shellQuote(nixAttribute), restoreErr)
+			fmt.Fprintf(os.Stderr, "Verification failed after switching. NixMug could not restore the npm link and kept its own link and recovery record. Check the npm path %s and the NixMug path %s. Once recovered, run mug remove %s. Restore error: %v\n", backup.Path, publicPath, shellQuote(nixAttribute), restoreErr)
 			return 1
 		}
 		rollbackErr := rollbackMigration(paths, state, updated, stateExisted, newRecord, publicPath, target)
 		if rollbackErr != nil {
-			fmt.Fprintf(os.Stderr, "切替後の確認に失敗し、元リンクは復元しましたがNixMugの自動ロールバックが完了しませんでした。公開先 %s と復旧記録 %s を確認してください（ロールバック: %v）。\n", publicPath, paths.LockFile, rollbackErr)
+			fmt.Fprintf(os.Stderr, "Verification failed after switching. The original link was restored, but NixMug could not finish rolling back. Check the link at %s and the recovery record at %s. Rollback error: %v\n", publicPath, paths.LockFile, rollbackErr)
 			return 1
 		}
-		fmt.Fprintln(os.Stderr, "切替後に NixMug が PATH で選ばれないため、元に戻しました。")
+		fmt.Fprintln(os.Stderr, "NixMug was not first on PATH after the switch. Changes were rolled back.")
 		return 1
 	}
-	fmt.Printf("%s を NixMug に切り替えました (%s)。npm版 %s から Nix 実版 %s へ入口を切り替え、npm package と設定は残しています。\n", command, shortRevision(revision), migrationVersionLabel(backup.Version), migrationVersionLabel(nixVersion))
-	fmt.Printf("復旧: mug remove %s は、元の npm bin リンクが空いていて所有を確認できる場合に復元します。\n", shellQuote(nixAttribute))
+	fmt.Printf("Switched %s to NixMug (%s), from npm %s to Nix %s. The npm package and settings are unchanged.\n", command, shortRevision(revision), migrationVersionLabel(backup.Version), migrationVersionLabel(nixVersion))
+	fmt.Printf("To undo, run mug remove %s. NixMug can restore the original npm link if its path is free and ownership can be verified.\n", shellQuote(nixAttribute))
 	return 0
 }
 
 func migrationVersionLabel(version string) string {
 	if version == "" {
-		return "不明"
+		return "unknown"
 	}
 	return version
 }
@@ -396,20 +396,20 @@ func numericMigrationVersion(version string) ([3]uint64, bool) {
 
 func checkMigrationConflicts(paths userPaths, nixAttribute, command string, state lockState, sourcePath string) error {
 	if command == "mug" || command == "nixmug" {
-		return fmt.Errorf("%s は予約されたコマンド名です", command)
+		return fmt.Errorf("%s is a reserved command name", command)
 	}
 	if _, exists := state.Packages[nixAttribute]; exists {
-		return fmt.Errorf("Nix 属性 %s はすでに管理されています", nixAttribute)
+		return fmt.Errorf("NixMug already manages Nix attribute %s", nixAttribute)
 	}
 	if owner, exists := findCommandOwner(state, command); exists {
-		return fmt.Errorf("%s はパッケージ %s が管理しています", command, owner)
+		return fmt.Errorf("%s is managed by package %s", command, owner)
 	}
 	future, _ := migrationPathWinner(paths, command, sourcePath)
 	if future != filepath.Join(paths.BinDir, command) {
-		return fmt.Errorf("移行後も別の PATH 候補が先に選ばれます (%s)", future)
+		return fmt.Errorf("another executable would still take precedence on PATH (%s)", future)
 	}
 	if _, err := os.Lstat(filepath.Join(paths.BinDir, command)); err == nil {
-		return fmt.Errorf("NixMug の公開先に既存項目があります: %s", filepath.Join(paths.BinDir, command))
+		return fmt.Errorf("the NixMug destination already exists: %s", filepath.Join(paths.BinDir, command))
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -418,7 +418,7 @@ func checkMigrationConflicts(paths userPaths, nixAttribute, command string, stat
 
 func verifyMigrationSource(paths userPaths, state lockState, command, sourcePath string) (npmMigrationBackup, candidateMetadata, error) {
 	if !filepath.IsAbs(sourcePath) || filepath.Clean(sourcePath) != sourcePath || filepath.Base(sourcePath) != command {
-		return npmMigrationBackup{}, candidateMetadata{}, errors.New("選択元パスが不正です")
+		return npmMigrationBackup{}, candidateMetadata{}, errors.New("invalid migration source path")
 	}
 	var selected *pathCandidate
 	for _, candidate := range pathCandidates(command) {
@@ -433,15 +433,15 @@ func verifyMigrationSource(paths userPaths, state lockState, command, sourcePath
 		}
 	}
 	if selected == nil {
-		return npmMigrationBackup{}, candidateMetadata{}, errors.New("選択元が現在の PATH 候補ではありません")
+		return npmMigrationBackup{}, candidateMetadata{}, errors.New("the selected source is no longer on PATH")
 	}
 	metadata := inspectPathCandidate(paths, state, *selected)
 	if metadata.Owner != ownerNPM || metadata.Package == "" || metadata.Version == "" {
-		return npmMigrationBackup{}, candidateMetadata{}, errors.New("npm の所有元・パッケージ・版を確認できません")
+		return npmMigrationBackup{}, candidateMetadata{}, errors.New("cannot verify the npm owner, package, or version")
 	}
 	linkInfo, err := os.Lstat(sourcePath)
 	if err != nil || linkInfo.Mode()&os.ModeSymlink == 0 {
-		return npmMigrationBackup{}, candidateMetadata{}, errors.New("選択元は通常の symlink ではありません")
+		return npmMigrationBackup{}, candidateMetadata{}, errors.New("the selected source is not a standard symlink")
 	}
 	if err := verifyManagedFileOwner(linkInfo, sourcePath); err != nil {
 		return npmMigrationBackup{}, candidateMetadata{}, err
@@ -455,7 +455,7 @@ func verifyMigrationSource(paths userPaths, state lockState, command, sourcePath
 	}
 	resolvedTarget, err := filepath.EvalSymlinks(sourcePath)
 	if err != nil || filepath.Clean(resolvedTarget) != filepath.Clean(selected.resolvedPath) {
-		return npmMigrationBackup{}, candidateMetadata{}, errors.New("npm bin symlink の実体が診断結果と一致しません")
+		return npmMigrationBackup{}, candidateMetadata{}, errors.New("the npm bin symlink points to a different executable than the one identified earlier")
 	}
 	return npmMigrationBackup{Path: sourcePath, Target: linkTarget, ResolvedTarget: filepath.Clean(resolvedTarget), Package: metadata.Package, Version: metadata.Version}, metadata, nil
 }
@@ -470,29 +470,29 @@ func removeMigrationSource(backup npmMigrationBackup, uid int) error {
 func verifyMigrationSourceIdentity(backup npmMigrationBackup, uid int) error {
 	info, err := os.Lstat(backup.Path)
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
-		return errors.New("npm bin パスが symlink ではないため変更しません")
+		return errors.New("refusing to modify the npm bin path because it is not a symlink")
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || int(stat.Uid) != uid {
-		return errors.New("npm bin symlink の所有者が現在のユーザーではありません")
+		return errors.New("the current user does not own the npm bin symlink")
 	}
 	if err := verifyNPMInstallOwner(backup.Path, backup.Package, uid); err != nil {
 		return err
 	}
 	target, err := os.Readlink(backup.Path)
 	if err != nil || target != backup.Target {
-		return errors.New("npm bin symlink が診断時から変わったため変更しません")
+		return errors.New("refusing to modify the npm bin symlink because it changed after inspection")
 	}
 	resolved, err := filepath.EvalSymlinks(backup.Path)
 	if err != nil || filepath.Clean(resolved) != backup.ResolvedTarget {
-		return errors.New("npm bin symlink の実体が診断時から変わったため変更しません")
+		return errors.New("refusing to modify the npm bin symlink because its target changed after inspection")
 	}
 	return verifyNPMBackupPackage(backup)
 }
 
 func restoreMigrationSource(backup npmMigrationBackup, uid int) error {
 	if _, err := os.Lstat(backup.Path); err == nil {
-		return errors.New("npm bin の元パスが埋まっているため上書きしません")
+		return errors.New("refusing to overwrite a file at the original npm bin path")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -535,12 +535,12 @@ func verifyNPMBackupPackage(backup npmMigrationBackup) error {
 	}
 	resolved, err := filepath.EvalSymlinks(backup.ResolvedTarget)
 	if err != nil || filepath.Clean(resolved) != backup.ResolvedTarget {
-		return errors.New("元の npm package bin が残っていないため復元できません")
+		return errors.New("cannot restore the link because the original npm package executable is missing")
 	}
 	candidate := pathCandidate{path: backup.Path, resolvedPath: backup.ResolvedTarget, state: pathCandidateExecutable, sameAs: -1}
 	metadata, ok := npmMetadata(filepath.Base(backup.Path), candidate)
 	if !ok || metadata.Owner != ownerNPM || metadata.Package != backup.Package || metadata.Version != backup.Version {
-		return errors.New("元の npm package identity を確認できないため復元しません")
+		return errors.New("cannot restore the link because the identity of the original npm package could not be verified")
 	}
 	return nil
 }
@@ -549,11 +549,11 @@ func verifyNPMInstallOwner(binPath, packageName string, uid int) error {
 	binDir := filepath.Dir(binPath)
 	binInfo, err := os.Lstat(binDir)
 	if err != nil || !binInfo.IsDir() || binInfo.Mode()&os.ModeSymlink != 0 {
-		return errors.New("npm global bin ディレクトリを確認できません")
+		return errors.New("cannot inspect the global npm bin directory")
 	}
 	stat, ok := binInfo.Sys().(*syscall.Stat_t)
 	if !ok || int(stat.Uid) != uid {
-		return errors.New("npm global bin ディレクトリの所有者が現在のユーザーではありません")
+		return errors.New("the current user does not own the global npm bin directory")
 	}
 	prefix := filepath.Dir(binDir)
 	for _, modules := range []string{filepath.Join(prefix, "lib", "node_modules"), filepath.Join(prefix, "node_modules")} {
@@ -571,7 +571,7 @@ func verifyNPMInstallOwner(binPath, packageName string, uid int) error {
 			return nil
 		}
 	}
-	return errors.New("npm global package の所有者が現在のユーザーではないか確認できません")
+	return errors.New("cannot verify that the current user owns the global npm package")
 }
 
 func removeOwnedLink(path, target string) error {
@@ -580,7 +580,7 @@ func removeOwnedLink(path, target string) error {
 		return nil
 	}
 	if err != nil || current != target {
-		return errors.New("リンクの所有状態が変わったため削除しません")
+		return errors.New("refusing to remove the link because its ownership changed")
 	}
 	return os.Remove(path)
 }
@@ -594,30 +594,30 @@ func discardMigrationRoot(paths userPaths, name string, record packageRecord) {
 func rollbackMigration(paths userPaths, oldState, committedState lockState, stateExisted bool, record packageRecord, publicPath, publicTarget string) error {
 	currentState, err := loadState(paths)
 	if err != nil {
-		return fmt.Errorf("現在の状態を確認できません: %w", err)
+		return fmt.Errorf("cannot inspect current state: %w", err)
 	}
 	if !reflect.DeepEqual(currentState, committedState) {
-		return errors.New("状態が移行時から変わったため上書きしません")
+		return errors.New("refusing to overwrite state that changed after migration")
 	}
 	if err := removeOwnedLink(publicPath, publicTarget); err != nil {
-		return fmt.Errorf("NixMug の公開リンクを戻せません: %w", err)
+		return fmt.Errorf("cannot roll back the NixMug command link: %w", err)
 	}
 	if stateExisted {
 		if err := saveState(paths, oldState); err != nil {
-			return fmt.Errorf("状態を戻せません: %w", err)
+			return fmt.Errorf("cannot restore the previous state: %w", err)
 		}
 	} else {
 		info, err := os.Lstat(paths.LockFile)
 		if err != nil {
-			return fmt.Errorf("状態ファイルを確認できません: %w", err)
+			return fmt.Errorf("cannot inspect the state file: %w", err)
 		} else if err := verifyManagedFileOwner(info, paths.LockFile); err != nil {
 			return err
 		} else if err := os.Remove(paths.LockFile); err != nil {
-			return fmt.Errorf("新しく作成した状態ファイルを戻せません: %w", err)
+			return fmt.Errorf("cannot remove the newly created state file: %w", err)
 		}
 	}
 	if err := forgetRoot(paths, record.Root, record.Output); err != nil {
-		return fmt.Errorf("GC root を片付けられません: %w", err)
+		return fmt.Errorf("cannot remove the GC root: %w", err)
 	}
 	return nil
 }
@@ -634,18 +634,18 @@ func migrationSelectedNix(paths userPaths, name, command string, record packageR
 			return err == nil && normalized.path == proposed && metadata.Owner == ownerNixMug && metadata.Package == name, err
 		}
 	}
-	return false, errors.New("PATH 上に実行候補がありません")
+	return false, errors.New("no executable found on PATH")
 }
 
 func migrationPathWinner(paths userPaths, command, selectedSource string) (string, string) {
 	proposed := filepath.Join(paths.BinDir, command)
 	proposedCanonical, err := canonicalBinPath(proposed)
 	if err != nil {
-		return "不明", "NixMug の公開先ディレクトリを確認できません"
+		return "unknown", "cannot inspect the NixMug bin directory"
 	}
 	selectedCanonical, err := canonicalBinPath(selectedSource)
 	if err != nil {
-		return "不明", "選択した npm bin ディレクトリを確認できません"
+		return "unknown", "Cannot inspect the selected npm bin directory"
 	}
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		if dir == "" {
@@ -653,27 +653,27 @@ func migrationPathWinner(paths userPaths, command, selectedSource string) (strin
 		}
 		path, err := canonicalBinPath(filepath.Join(dir, command))
 		if err != nil {
-			return "不明", "PATH 候補の絶対パスを確認できません"
+			return "unknown", "cannot determine the absolute path of a PATH entry"
 		}
 		path = filepath.Clean(path)
 		if path == selectedCanonical {
 			continue
 		}
 		if filepath.Clean(filepath.Dir(path)) == filepath.Clean(filepath.Dir(proposedCanonical)) {
-			return proposed, "NixMug の公開先がこの位置に入ります"
+			return proposed, "NixMug will put the command here"
 		}
 		info, err := os.Stat(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return "不明", "PATH 上の候補を確認できません: " + path
+			return "unknown", "cannot inspect the PATH candidate at " + path
 		}
 		if info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
-			return path, "選択元を外した後も先行する実行候補があります"
+			return path, "another executable would still take precedence after removing the selected link"
 		}
 	}
-	return "該当なし", "~/.local/bin が現在の PATH にありません"
+	return "none", "~/.local/bin is missing from PATH"
 }
 
 func canonicalBinPath(path string) (string, error) {

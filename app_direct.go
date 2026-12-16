@@ -39,15 +39,15 @@ func directAppManagedName(bundleID string) string {
 
 func localDMGQuarantineOrigin(path string) (string, error) {
 	if path == "" {
-		return "", errors.New("ローカルDMG pathが空です")
+		return "", errors.New("local DMG path is empty")
 	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		return "", errors.New("ローカルDMG pathを解決できません")
+		return "", errors.New("cannot resolve local DMG path")
 	}
 	info, err := os.Lstat(abs)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("通常ファイルのDMGだけを指定できます")
+		return "", errors.New("only regular DMG files are allowed")
 	}
 	return (&url.URL{Scheme: "file", Path: abs}).String(), nil
 }
@@ -55,7 +55,7 @@ func localDMGQuarantineOrigin(path string) (string, error) {
 func validateLocalDMGOrigin(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u == nil || u.Scheme != "file" || u.Host != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !filepath.IsAbs(u.Path) || filepath.Clean(u.Path) != u.Path {
-		return errors.New("ローカルDMG originが不正です")
+		return errors.New("local DMG origin is invalid")
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func prepareDirectAppSource(source string) (appRecord, string, func(), error) {
 	if strings.HasPrefix(source, "https://") {
 		if err := appSourceURLValidator(source); err != nil {
 			cleanup()
-			return rec, "", nil, errors.New("直接HTTPS URLが許可されていません")
+			return rec, "", nil, errors.New("direct HTTPS URL is not allowed")
 		}
 		origin, kind = source, "direct-https"
 		if err := fetchDirectDMG(stage, source); err != nil {
@@ -101,7 +101,7 @@ func prepareDirectAppSource(source string) (appRecord, string, func(), error) {
 	info, err := os.Lstat(stage)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > maxDirectDMGBytes {
 		cleanup()
-		return rec, "", nil, errors.New("DMGの通常ファイルまたはサイズを確認できません")
+		return rec, "", nil, errors.New("cannot verify regular DMG file or size")
 	}
 	h := sha256.New()
 	f, err := os.Open(stage)
@@ -113,7 +113,7 @@ func prepareDirectAppSource(source string) (appRecord, string, func(), error) {
 	closeErr := f.Close()
 	if hashErr != nil || closeErr != nil {
 		cleanup()
-		return rec, "", nil, errors.New("DMGのSHA-256を計算できません")
+		return rec, "", nil, errors.New("cannot compute DMG SHA-256")
 	}
 	sha := hex.EncodeToString(h.Sum(nil))
 	candidate := caskCandidate{URL: origin}
@@ -124,7 +124,7 @@ func prepareDirectAppSource(source string) (appRecord, string, func(), error) {
 	}
 	if !validAppName(inspected.Name) || !reverseDNS.MatchString(inspected.BundleID) || inspected.TeamID == "" || inspected.SignatureSubject == "" || inspected.AdHoc || inspected.BundleCDHash == "" || inspected.BundleDigest == "" {
 		cleanup()
-		return rec, "", nil, errors.New("Developer ID署名済みのApple Siliconアプリとして検証できません")
+		return rec, "", nil, errors.New("cannot verify app as Developer ID-signed for Apple Silicon")
 	}
 	inspected.SourceURL, inspected.SourceKind = origin, kind
 	return inspected, stage, cleanup, nil
@@ -133,21 +133,21 @@ func prepareDirectAppSource(source string) (appRecord, string, func(), error) {
 func snapshotLocalDMG(destination, source string) error {
 	abs, err := filepath.Abs(source)
 	if err != nil {
-		return errors.New("ローカルDMG pathを解決できません")
+		return errors.New("cannot resolve local DMG path")
 	}
 	before, err := os.Lstat(abs)
 	if err != nil || !before.Mode().IsRegular() || before.Mode()&os.ModeSymlink != 0 || before.Size() <= 0 || before.Size() > maxDirectDMGBytes {
-		return errors.New("通常ファイルのDMGだけを指定できます")
+		return errors.New("only regular DMG files are allowed")
 	}
 	fd, err := syscall.Open(abs, syscall.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return errors.New("ローカルDMGを安全に開けません")
+		return errors.New("cannot safely open local DMG")
 	}
 	sourceFile := os.NewFile(uintptr(fd), abs)
 	defer sourceFile.Close()
 	opened, err := sourceFile.Stat()
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
-		return errors.New("ローカルDMGが確認中に差し替わりました")
+		return errors.New("local DMG changed during verification")
 	}
 	target, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -158,7 +158,7 @@ func snapshotLocalDMG(destination, source string) error {
 	afterOpen, statErr := sourceFile.Stat()
 	afterPath, pathErr := os.Lstat(abs)
 	if copyErr != nil || closeErr != nil || statErr != nil || pathErr != nil || n != opened.Size() || n > maxDirectDMGBytes || afterOpen.Size() != opened.Size() || !afterOpen.ModTime().Equal(opened.ModTime()) || !os.SameFile(opened, afterOpen) || !os.SameFile(opened, afterPath) || afterPath.Size() != opened.Size() || !afterPath.ModTime().Equal(opened.ModTime()) {
-		return errors.New("DMGがsnapshot中に変更されました")
+		return errors.New("DMG changed while being snapshotted")
 	}
 	return nil
 }
@@ -166,15 +166,15 @@ func snapshotLocalDMG(destination, source string) error {
 func fetchDirectDMG(destination, source string) error {
 	req, err := http.NewRequest(http.MethodGet, source, nil)
 	if err != nil {
-		return errors.New("HTTPS DMG要求を作成できません")
+		return errors.New("cannot create HTTPS DMG request")
 	}
 	resp, err := appDirectHTTPClientFactory().Do(req)
 	if err != nil {
-		return errors.New("HTTPS DMGを取得できません")
+		return errors.New("cannot download HTTPS DMG")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTPS DMG配布元がHTTP %sを返しました", resp.Status)
+		return fmt.Errorf("HTTPS DMG source returned HTTP %s", resp.Status)
 	}
 	f, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -183,87 +183,87 @@ func fetchDirectDMG(destination, source string) error {
 	n, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxDirectDMGBytes+1))
 	closeErr := f.Close()
 	if copyErr != nil || closeErr != nil || n <= 0 || n > maxDirectDMGBytes {
-		return errors.New("HTTPS DMGの受信サイズが許容範囲外です")
+		return errors.New("received HTTPS DMG size is out of range")
 	}
 	return nil
 }
 
 func confirmDirectAppInstall(rec appRecord) bool {
-	originType := "HTTPS直接指定（公式カタログ照合なし）"
+	originType := "Direct HTTPS (not matched against the official catalog)"
 	if rec.SourceKind == "direct-local" {
-		originType = "ローカルDMG（公式カタログ照合なし）"
+		originType = "Local DMG (not matched against the official catalog)"
 	}
-	fmt.Printf("管理名: %s\n.app名: %s\nbundle ID: %s\n版/build: %s / %s\n署名主体: %s (Team %s)\n取得元: %s — %s\nDMG SHA-256: %s (%d bytes)\nNix保存: SHA-256固定DMGとGC rootを作成\n配置先: %s\n", rec.Name, rec.BundleName, rec.BundleID, rec.BundleVersion, rec.BundleBuild, rec.SignatureSubject, rec.TeamID, originType, rec.SourceURL, rec.DMGSHA256, rec.DMGSize, rec.InstalledPath)
-	fmt.Print("検証済みアプリをNixに固定して新規配置する場合は yes と入力してください: ")
+	fmt.Printf("Managed name: %s\nApp name: %s\nBundle ID: %s\nVersion/build: %s / %s\nSigning identity: %s (Team %s)\nSource: %s — %s\nDMG SHA-256: %s (%d bytes)\nNix storage: pin the SHA-256-verified DMG and create a GC root\nInstall path: %s\n", rec.Name, rec.BundleName, rec.BundleID, rec.BundleVersion, rec.BundleBuild, rec.SignatureSubject, rec.TeamID, originType, rec.SourceURL, rec.DMGSHA256, rec.DMGSize, rec.InstalledPath)
+	fmt.Print("Type yes to pin this verified app in Nix and install a new copy: ")
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	return err == nil && strings.TrimSpace(line) == "yes"
 }
 
 func installDirectApp(source string) int {
 	if appOS != "darwin" || appArch != "arm64" {
-		fmt.Fprintln(os.Stderr, "app管理はApple Silicon macOSでのみ利用できます")
+		fmt.Fprintln(os.Stderr, "app management is available only on Apple Silicon macOS")
 		return 1
 	}
 	dir, roots, dest, err := appStatePaths()
 	if err != nil {
-		printError("アプリ領域を確認できません", err)
+		printError("cannot inspect the app directories", err)
 		return 1
 	}
 	unlock, err := lockApps(dir)
 	if err != nil {
-		printError("アプリ操作を開始できません", err)
+		printError("cannot start the app operation", err)
 		return 1
 	}
 	defer unlock()
 	if err := refusePendingAppRestore(dir); err != nil {
-		printError("未完了のアプリ復元があるため操作を止めました", err)
+		printError("cannot continue while an app restore is pending", err)
 		return 1
 	}
 	statePath := filepath.Join(dir, "apps.json")
 	state, err := readAppState(statePath)
 	if err != nil {
-		printError("アプリ管理記録を確認できません", err)
+		printError("cannot verify the app record", err)
 		return 1
 	}
 	rec, stage, cleanup, err := prepareDirectAppSource(source)
 	if err != nil {
-		printError("直接指定DMGを検証できません", err)
+		printError("cannot verify specified DMG", err)
 		return 1
 	}
 	defer cleanup()
 	rec.InstalledPath = filepath.Join(dest, rec.BundleName)
 	for existingName, existing := range state.Apps {
 		if existingName == rec.Name || existing.BundleID == rec.BundleID || existing.BundleName == rec.BundleName || filepath.Clean(existing.InstalledPath) == filepath.Clean(rec.InstalledPath) {
-			fmt.Fprintf(os.Stderr, "%s: 管理中の%sと名前・bundle IDまたは配置先が重複します。既存記録を維持しました\n", rec.Name, existingName)
+			fmt.Fprintf(os.Stderr, "%s: name, bundle ID, or install path conflicts with managed app %s. The existing Nix record was preserved.\n", rec.Name, existingName)
 			return 1
 		}
 	}
 	if _, err := os.Lstat(filepath.Join(dest, rec.BundleName)); err == nil {
-		fmt.Fprintln(os.Stderr, "配置先に既存項目があるため上書きしません")
+		fmt.Fprintln(os.Stderr, "Install path already exists. Refusing to overwrite it.")
 		return 1
 	} else if !errors.Is(err, os.ErrNotExist) {
-		printError("配置先を確認できません", err)
+		printError("cannot inspect the install location", err)
 		return 1
 	}
 	running, err := appRunningCode(rec.BundleID)
 	if err != nil || running.Found {
 		if err != nil {
-			printError("同じbundle IDの起動状態を確認できないため中止しました", err)
+			printError("cannot determine whether an app with the same bundle ID is running", err)
 		} else {
-			fmt.Fprintf(os.Stderr, "同じbundle IDのアプリが起動中です (PID %d)。終了後に再試行してください\n", running.PID)
+			fmt.Fprintf(os.Stderr, "An app with the same bundle ID is running (PID %d). Quit it and try again.\n", running.PID)
 		}
 		return 1
 	}
 	rec.InstalledPath = filepath.Join(dest, rec.BundleName)
 	if !appDirectConfirmer(rec) {
-		fmt.Fprintln(os.Stderr, "確認されなかったため、管理記録・Nix root・配置先は変更していません")
+		fmt.Fprintln(os.Stderr, "No changes were made to the Nix record, GC root, or install path because consent was not given.")
 		return 1
 	}
 	cachePath := filepath.Join(dir, "downloads", rec.DMGSHA256+".dmg")
 	_, cacheStatErr := os.Lstat(cachePath)
 	cacheExisted := cacheStatErr == nil
 	if err := cacheVerifiedCandidate(dir, stage, rec.DMGSHA256); err != nil {
-		printError("検証済みDMG cacheを作成できません", err)
+		printError("cannot cache the verified DMG", err)
 		return 1
 	}
 	cleanupCache := func() {
@@ -280,7 +280,7 @@ func installDirectApp(source string) int {
 	pinned, err := appDirectPinner(dir, roots, d, cachePath)
 	if err != nil {
 		cleanupCache()
-		printError("直接指定DMGをNix固定できません", err)
+		printError("cannot pin specified DMG in Nix", err)
 		return 1
 	}
 	pinned.InstalledPath = rec.InstalledPath
@@ -291,31 +291,31 @@ func installDirectApp(source string) int {
 	if err := appDirectStateWriter(statePath, state); err != nil {
 		removeOwnedAppRoot(roots, pinned)
 		cleanupCache()
-		printError("管理記録を保存できません", err)
+		printError("cannot save Nix record", err)
 		return 1
 	}
 	if err := appDirectMaterializer(pinned, roots, dest); err != nil {
 		delete(state.Apps, pinned.Name)
 		if rollbackErr := appDirectStateWriter(statePath, state); rollbackErr != nil {
-			fmt.Fprintf(os.Stderr, "%s: 配置失敗後の記録巻き戻しも失敗しました。Nix rootと記録を確認してください: %v\n", pinned.Name, rollbackErr)
+			fmt.Fprintf(os.Stderr, "%s: installation failed and the Nix record rollback also failed. Check the Nix root and Nix record: %v\n", pinned.Name, rollbackErr)
 			return 1
 		}
 		removeOwnedAppRoot(roots, pinned)
 		cleanupCache()
-		printError("アプリを配置できませんでした。記録・Nix rootを巻き戻しました", err)
+		printError("app installation failed. The Nix record and GC root were rolled back", err)
 		return 1
 	}
 	if _, err := appDirectInstalledVerifier(pinned); err != nil {
 		rollbackErr := rollbackUnverifiedAppInstall(statePath, roots, pinned, appDirectStateWriter)
 		if rollbackErr == nil {
-			printError("配置後のbundle再検証に失敗しました。未確認の管理記録と専用Nix rootを巻き戻しました", err)
+			printError("post-install verification failed. The unverified app record and GC root were rolled back", err)
 		} else {
-			printError("配置後のbundle再検証に失敗し、管理記録またはNix rootの巻き戻しを確認できません", rollbackErr)
+			printError("post-install verification failed. Could not confirm rollback of the app record or GC root", rollbackErr)
 		}
 		reportUnverifiedPublishedApp(pinned)
-		fmt.Fprintf(os.Stderr, "検証用DMG cacheは変更せず保全しました: %s\n", cachePath)
+		fmt.Fprintf(os.Stderr, "The verified DMG cache was preserved: %s\n", cachePath)
 		return 1
 	}
-	fmt.Printf("%s %s (build %s) を検証し、%s に配置しました\n", pinned.Name, pinned.BundleVersion, pinned.BundleBuild, pinned.InstalledPath)
+	fmt.Printf("Verified %s %s (build %s) and installed it at %s\n", pinned.Name, pinned.BundleVersion, pinned.BundleBuild, pinned.InstalledPath)
 	return 0
 }

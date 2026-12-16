@@ -36,11 +36,11 @@ type electronCandidate struct {
 // runtime overrides, credentials, channels, and signed-manifest keys fail closed.
 func electronFeedTargetFromAppUpdateConfig(raw []byte) (electronFeedTarget, error) {
 	if len(raw) == 0 || len(raw) > maxElectronUpdateConfigBytes {
-		return electronFeedTarget{}, errors.New("app-update.ymlサイズが制限外です")
+		return electronFeedTarget{}, errors.New("app-update.yml exceeds the size limit")
 	}
 	text := string(raw)
 	if strings.Contains(text, "\t") || strings.Contains(text, "\r") {
-		return electronFeedTarget{}, errors.New("app-update.ymlの形式が非対応です")
+		return electronFeedTarget{}, errors.New("unsupported app-update.yml format")
 	}
 	values := map[string]string{}
 	for i, line := range strings.Split(text, "\n") {
@@ -48,35 +48,35 @@ func electronFeedTargetFromAppUpdateConfig(raw []byte) (electronFeedTarget, erro
 			continue
 		}
 		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "-") {
-			return electronFeedTarget{}, fmt.Errorf("app-update.ymlの%d行目はflat scalarではありません", i+1)
+			return electronFeedTarget{}, fmt.Errorf("line %d of app-update.yml is not a flat scalar", i+1)
 		}
 		key, value, ok := strings.Cut(line, ": ")
 		if !ok || key == "" || value == "" {
-			return electronFeedTarget{}, fmt.Errorf("app-update.ymlの%d行目が不正です", i+1)
+			return electronFeedTarget{}, fmt.Errorf("invalid line %d in app-update.yml", i+1)
 		}
 		if _, exists := values[key]; exists {
-			return electronFeedTarget{}, fmt.Errorf("app-update.ymlの%sが重複しています", key)
+			return electronFeedTarget{}, fmt.Errorf("duplicate %s in app-update.yml", key)
 		}
 		if key != "provider" && key != "url" && key != "updaterCacheDirName" {
-			return electronFeedTarget{}, fmt.Errorf("app-update.ymlの%sは未対応です", key)
+			return electronFeedTarget{}, fmt.Errorf("unsupported %s in app-update.yml", key)
 		}
 		if strings.ContainsAny(value, "\"'[]{}&*!|>@`#") || strings.TrimSpace(value) != value {
-			return electronFeedTarget{}, fmt.Errorf("app-update.ymlの%s scalar形式が未対応です", key)
+			return electronFeedTarget{}, fmt.Errorf("unsupported scalar format for %s in app-update.yml", key)
 		}
 		values[key] = value
 	}
 	if values["provider"] != "generic" {
-		return electronFeedTarget{}, errors.New("Electron providerはgenericのみ対応です")
+		return electronFeedTarget{}, errors.New("only the generic Electron provider is supported")
 	}
 	if values["url"] == "" {
-		return electronFeedTarget{}, errors.New("generic providerのurlがありません")
+		return electronFeedTarget{}, errors.New("generic provider URL is missing")
 	}
 	u, err := url.Parse(values["url"])
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" {
-		return electronFeedTarget{}, errors.New("generic providerのHTTPS base URLが不正です")
+		return electronFeedTarget{}, errors.New("invalid generic provider HTTPS base URL")
 	}
 	if !strings.HasSuffix(u.Path, "/") || path.Clean(u.Path) != strings.TrimSuffix(u.Path, "/") || strings.Contains(u.Path, "\\") {
-		return electronFeedTarget{}, errors.New("generic providerのurlは正規化済みdirectory URLが必要です")
+		return electronFeedTarget{}, errors.New("generic provider URL must be a normalized directory URL")
 	}
 	u.Path = path.Join(u.Path, "latest-mac.yml")
 	return electronFeedTarget{Provider: "generic", FeedURL: u.String()}, nil
@@ -88,14 +88,14 @@ func electronFeedTargetFromAppUpdateConfig(raw []byte) (electronFeedTarget, erro
 // standard build field, so this function explicitly does not claim it matched.
 func electronDMGCandidateFromLatestMacYML(feedURL, expectedVersion, expectedBuild, arch string, raw []byte) (electronCandidate, error) {
 	if len(raw) == 0 || len(raw) > maxElectronUpdateFeedBytes {
-		return electronCandidate{}, errors.New("latest-mac.ymlサイズが制限外です")
+		return electronCandidate{}, errors.New("latest-mac.yml exceeds the size limit")
 	}
 	if expectedVersion == "" || expectedBuild == "" || arch != "arm64" {
-		return electronCandidate{}, errors.New("期待するversion/build/arm64が不足しています")
+		return electronCandidate{}, errors.New("expected version/build/arm64 metadata is missing")
 	}
 	base, err := url.Parse(feedURL)
 	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || base.Opaque != "" || base.RawPath != "" || path.Base(base.Path) != "latest-mac.yml" {
-		return electronCandidate{}, errors.New("既知のlatest-mac.yml URLが不正です")
+		return electronCandidate{}, errors.New("invalid known latest-mac.yml URL")
 	}
 	baseDir := path.Dir(base.Path) + "/"
 	lines := strings.Split(string(raw), "\n")

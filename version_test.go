@@ -606,7 +606,7 @@ func TestAliasesSyncUpgradeRunAndRemoveIndependently(t *testing.T) {
 	}
 	code, stdout, stderr = h.invoke(t, project, "upgrade", "node2210")
 	afterFixedUpgrade, readErr := os.ReadFile(h.logFile)
-	if code != 0 || readErr != nil || string(beforeFixedUpgrade) != string(afterFixedUpgrade) || !strings.Contains(stdout, "固定バージョン") || stderr != "" {
+	if code != 0 || readErr != nil || string(beforeFixedUpgrade) != string(afterFixedUpgrade) || !strings.Contains(stdout, "is pinned to version") || stderr != "" {
 		t.Fatalf("named fixed alias upgrade = (%d, %q, %q), readErr=%v", code, stdout, stderr, readErr)
 	}
 	code, stdout, stderr = h.invoke(t, project, "run", "node2210")
@@ -614,7 +614,7 @@ func TestAliasesSyncUpgradeRunAndRemoveIndependently(t *testing.T) {
 		t.Fatalf("run fixed alias = (%d, %q, %q)", code, stdout, stderr)
 	}
 	code, stdout, stderr = h.invoke(t, project, "doctor", "node2210")
-	if code != 0 || !strings.Contains(stdout, "別名: node2210") || !strings.Contains(stdout, "22.1.0") || stderr != "" {
+	if code != 0 || !strings.Contains(stdout, "alias: node2210") || !strings.Contains(stdout, "22.1.0") || stderr != "" {
 		t.Fatalf("doctor alias = (%d, %q, %q)", code, stdout, stderr)
 	}
 
@@ -625,7 +625,7 @@ func TestAliasesSyncUpgradeRunAndRemoveIndependently(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, stderr = h.invoke(t, project, "upgrade", "node22")
-	if code == 0 || !strings.Contains(stderr, "より古いため") {
+	if code == 0 || !strings.Contains(stderr, "is older than the current version") {
 		t.Fatalf("range upgrade should refuse an implicit downgrade: (%d, %q)", code, stderr)
 	}
 	newLink, err := os.Readlink(filepath.Join(h.publicBin, "node22"))
@@ -639,7 +639,7 @@ func TestAliasesSyncUpgradeRunAndRemoveIndependently(t *testing.T) {
 
 	h.setenv(t, "NIXMUG_TEST_NODE_VERSION", "22.25.0")
 	code, stdout, stderr = h.invoke(t, project, "upgrade", "--all")
-	if code != 0 || !strings.Contains(stdout, "node2210 は固定バージョン") || stderr != "" {
+	if code != 0 || !strings.Contains(stdout, "node2210 is pinned to version") || stderr != "" {
 		t.Fatalf("bulk range/fixed upgrade = (%d, %q, %q)", code, stdout, stderr)
 	}
 	state, err = loadState(paths)
@@ -692,12 +692,12 @@ func TestExactVersionUsesCatalogAndUpgradeSkipsPin(t *testing.T) {
 	}
 	code, stdout, stderr := h.invoke(t, project, "upgrade", "nodejs")
 	after, readErr := os.ReadFile(h.logFile)
-	if code != 0 || readErr != nil || string(before) != string(after) || !strings.Contains(stdout, "固定バージョン") || stderr != "" {
+	if code != 0 || readErr != nil || string(before) != string(after) || !strings.Contains(stdout, "is pinned to version") || stderr != "" {
 		t.Fatalf("fixed upgrade should skip without Nix lookup: (%d, %q, %q), readErr=%v", code, stdout, stderr, readErr)
 	}
 	code, stdout, stderr = h.invoke(t, project, "upgrade", "--all")
 	afterAll, readErr := os.ReadFile(h.logFile)
-	if code != 0 || readErr != nil || string(before) != string(afterAll) || !strings.Contains(stdout, "固定バージョン") || stderr != "" {
+	if code != 0 || readErr != nil || string(before) != string(afterAll) || !strings.Contains(stdout, "is pinned to version") || stderr != "" {
 		t.Fatalf("fixed bulk upgrade should skip without Nix lookup: (%d, %q, %q), readErr=%v", code, stdout, stderr, readErr)
 	}
 }

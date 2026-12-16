@@ -73,20 +73,20 @@ func TestMigratePreviewSelectsOneNPMPrefixWithoutChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"Nix 属性: codex",
-		"npm候補 #1 (選択候補): " + canonicalFirst,
+		"Nix attribute: codex",
+		"npm candidate #1 (selected): " + canonicalFirst,
 		"package: @openai/codex / version: 0.177.4",
-		"npm候補 #2 (移行後も残す候補): " + canonicalSecond,
+		"npm candidate #2 (keep): " + canonicalSecond,
 		"package: @openai/codex / version: 0.177.3",
-		"PATH上で選ばれる予定: " + filepath.Join(h.publicBin, "codex"),
-		"npm package と設定は残し",
+		"Expected first match on PATH: " + filepath.Join(h.publicBin, "codex"),
+		"keep the npm package and its settings",
 		"--apply",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("preview omitted %q:\n%s", want, stdout)
 		}
 	}
-	if strings.Count(stdout, "npm候補 #") != 2 {
+	if strings.Count(stdout, "npm candidate #") != 2 {
 		t.Fatalf("duplicate PATH entries were shown as separate copies:\n%s", stdout)
 	}
 	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
@@ -116,7 +116,7 @@ func TestMigratePreviewCanonicalizesNPMBinParentSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout, "npm候補 #1 (選択候補): "+canonicalBin) || strings.Count(stdout, "npm候補 #") != 1 {
+	if !strings.Contains(stdout, "npm candidate #1 (selected): "+canonicalBin) || strings.Count(stdout, "npm candidate #") != 1 {
 		t.Fatalf("preview did not canonicalize the parent symlink:\n%s", stdout)
 	}
 }
@@ -132,7 +132,7 @@ func TestMigratePreviewRequiresChoiceWhenMultipleNPMCopies(t *testing.T) {
 	}
 	canonicalFirst, _ := canonicalBinPath(first)
 	canonicalSecond, _ := canonicalBinPath(second)
-	if !strings.Contains(stdout, "移行対象: 未選択です") || !strings.Contains(stdout, canonicalFirst) || !strings.Contains(stdout, canonicalSecond) {
+	if !strings.Contains(stdout, "Migration source: none selected") || !strings.Contains(stdout, canonicalFirst) || !strings.Contains(stdout, canonicalSecond) {
 		t.Fatalf("preview did not show both copies and require a choice:\n%s", stdout)
 	}
 	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
@@ -154,7 +154,7 @@ func TestMigratePreviewInfersNPMAttributeAndShowsPathShadow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout, "Nix 属性: hello") || !strings.Contains(stdout, "PATH上で選ばれる予定: "+canonicalShadow) {
+	if !strings.Contains(stdout, "Nix attribute: hello") || !strings.Contains(stdout, "Expected first match on PATH: "+canonicalShadow) {
 		t.Fatalf("preview did not infer the attribute and PATH winner:\n%s", stdout)
 	}
 }
@@ -185,7 +185,7 @@ func TestMigrateApplyDeclineDoesNotChangeFilesOrState(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, stdout, _ := invokeMigrationWithInput(t, h, "no\n", "migrate", "codex", "--from", bin, "--apply")
-	if code != 0 || !strings.Contains(stdout, "変更はありません") {
+	if code != 0 || !strings.Contains(stdout, "No changes were made") {
 		t.Fatalf("declined migration = %d, output %q", code, stdout)
 	}
 	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
@@ -219,7 +219,7 @@ func TestMigrateApplySwitchesOneNPMEntryAndRemoveRestoresIt(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("migration failed (%d): stdout %s; stderr %s", code, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "npm版 0.177.4 → 準備した Nix 実版 不明") || strings.Contains(stderr, "より古い数値版") {
+	if !strings.Contains(stdout, "npm 0.177.4 → Nix unknown") || strings.Contains(stderr, "is older than npm version") {
 		t.Fatalf("unknown Nix version was reported incorrectly: stdout %s; stderr %s", stdout, stderr)
 	}
 	if _, err := os.Lstat(bin); !os.IsNotExist(err) {
@@ -338,10 +338,10 @@ func TestMigrateOlderNixVersionRequiresSecondApprovalBeforeChanges(t *testing.T)
 	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
 
 	code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\nno\n", "migrate", "codex", "--from", bin, "--apply")
-	if code != 0 || !strings.Contains(stdout, "npm版 0.177.4 → 準備した Nix 実版 0.175.0") || !strings.Contains(stdout, "npm の入口と管理状態は変更していません") {
+	if code != 0 || !strings.Contains(stdout, "npm 0.177.4 → Nix 0.175.0") || !strings.Contains(stdout, "The npm link and NixMug state are unchanged") {
 		t.Fatalf("declined older-version migration = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	if !strings.Contains(stderr, "Nix 版 0.175.0 は npm 版 0.177.4 より古い") || strings.Count(stderr, "[yes/no]") != 2 {
+	if !strings.Contains(stderr, "Nix version 0.175.0 is older than npm version 0.177.4") || strings.Count(stderr, "[yes/no]") != 2 {
 		t.Fatalf("older version did not receive a second explicit confirmation: %q", stderr)
 	}
 	if _, err := os.Lstat(bin); err != nil {
@@ -366,7 +366,7 @@ func TestMigrateOlderNixVersionEOFDeclinesAndCleansCandidateRoot(t *testing.T) {
 	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
 
 	code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
-	if code != 0 || !strings.Contains(stdout, "npm の入口と管理状態は変更していません") || strings.Count(stderr, "[yes/no]") != 2 {
+	if code != 0 || !strings.Contains(stdout, "The npm link and NixMug state are unchanged") || strings.Count(stderr, "[yes/no]") != 2 {
 		t.Fatalf("EOF at second confirmation = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if _, err := os.Lstat(bin); err != nil {
@@ -388,7 +388,7 @@ func TestMigrateNewerNixVersionUsesSingleApprovalAndReportsVersions(t *testing.T
 	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
 
 	code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
-	if code != 0 || !strings.Contains(stdout, "npm版 0.177.4 → 準備した Nix 実版 0.180.0") || !strings.Contains(stdout, "Nix 実版 0.180.0") {
+	if code != 0 || !strings.Contains(stdout, "npm 0.177.4 → Nix 0.180.0") || !strings.Contains(stdout, "Nix 0.180.0") {
 		t.Fatalf("newer-version migration = %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 	if strings.Count(stderr, "[yes/no]") != 1 {
@@ -423,7 +423,7 @@ func TestMigrateApplyStopsWhenAnotherCopyWillRemainSelected(t *testing.T) {
 	remaining, _ := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.4")
 	h.setenv(t, "PATH", strings.Join([]string{filepath.Dir(remaining), h.publicBin, filepath.Dir(selected), h.fakeBin}, string(os.PathListSeparator)))
 	code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", selected, "--apply")
-	if code == 0 || !strings.Contains(stdout, remaining) || !strings.Contains(stderr, "別の PATH 候補が先に選ばれる") {
+	if code == 0 || !strings.Contains(stdout, remaining) || !strings.Contains(stderr, "would still take precedence on PATH") {
 		t.Fatalf("migration did not stop for a remaining PATH winner: code %d, stdout %s, stderr %s", code, stdout, stderr)
 	}
 	for _, path := range []string{selected, remaining} {
@@ -451,7 +451,7 @@ func TestMigrateRemoveKeepsNixStateWhenNPMSourceCannotBeRestored(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, stderr = h.invoke(t, t.TempDir(), "remove", "codex")
-	if code == 0 || !strings.Contains(stderr, "npm 移行元を安全に復元できません") {
+	if code == 0 || !strings.Contains(stderr, "Cannot safely restore the original npm link") {
 		t.Fatalf("remove did not stop when the npm source was unavailable: %d, %s", code, stderr)
 	}
 	if _, err := os.Lstat(filepath.Join(h.publicBin, "codex")); err != nil {
@@ -478,7 +478,7 @@ func TestMigrateApplyRejectsNonSymlinkNPMEntryBeforeNixBuild(t *testing.T) {
 	}
 	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
 	code, stdout, _ := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
-	if code == 0 || !strings.Contains(stdout, "npm グローバル候補: ありません") {
+	if code == 0 || !strings.Contains(stdout, "Global npm candidates: none") {
 		t.Fatalf("migration did not reject the unrecognized npm entry: %d, %s", code, stdout)
 	}
 	if _, err := os.Lstat(bin); err != nil {

@@ -36,16 +36,16 @@ func TestMugDoctorShowsAllCandidatesReadOnlyWithoutState(t *testing.T) {
 		t.Fatalf("doctor failed (%d): %s", code, stderr)
 	}
 	for _, want := range []string{
-		"NixMug管理記録: なし（対象コマンドの登録なし）",
-		"PATH候補 #1 (選択候補): " + target,
-		"PATH候補 #2 (後続候補): " + filepath.Join(second, "codex"),
-		"実体: 同一実体 (#1)",
-		"PATH候補 #3 (後続候補): " + filepath.Join(third, "codex"),
-		"導入元: 不明",
-		"別名: 不明（対象コマンドの管理記録なし）",
-		"実バージョン: 不明",
-		"競合: 異なる実行ファイルがPATH上に複数あります",
-		"次の確認: ls -l",
+		"NixMug record: none (command is not registered)",
+		"PATH candidate #1 (selected): " + target,
+		"PATH candidate #2 (later on PATH): " + filepath.Join(second, "codex"),
+		"actual path: same executable (#1)",
+		"PATH candidate #3 (later on PATH): " + filepath.Join(third, "codex"),
+		"Source: unknown",
+		"alias: unknown (no NixMug record for this command)",
+		"version: unknown",
+		"Conflict: multiple distinct executables are available on PATH",
+		"Next step: ls -l",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("doctor output omitted %q:\n%s", want, stdout)
@@ -116,13 +116,13 @@ func TestMugDoctorReportsExternalVersionAgainstNixMugRecord(t *testing.T) {
 		t.Fatalf("doctor failed (%d): %s", code, stderr)
 	}
 	for _, want := range []string{
-		"NixMug管理記録: codex (revision " + revOne + " / 別名: 不明)",
-		"PATH候補 #1 (選択候補): " + filepath.Join(globalBin, "codex"),
-		"導入元: npm / パッケージ: codex / 別名: 不明（管理記録に別名情報なし） / 実バージョン: 2.3.4",
-		"次の確認: npm ls -g --depth=0 'codex'",
-		"PATH候補 #2 (後続候補): " + filepath.Join(paths.BinDir, "codex"),
-		"導入元: NixMug / パッケージ: codex / 別名: 不明（管理記録に別名情報なし） / 実バージョン: 0.9.0",
-		"食い違い: 管理記録 codex とPATH上で選ばれる候補が一致しません",
+		"NixMug record: codex (revision " + revOne + " / alias: unknown)",
+		"PATH candidate #1 (selected): " + filepath.Join(globalBin, "codex"),
+		"Source: npm / package: codex / alias: unknown (no alias information in the record) / version: 2.3.4",
+		"Next step: npm ls -g --depth=0 'codex'",
+		"PATH candidate #2 (later on PATH): " + filepath.Join(paths.BinDir, "codex"),
+		"Source: NixMug / package: codex / alias: unknown (no alias information in the record) / version: 0.9.0",
+		"Mismatch: NixMug record codex does not match the selected PATH candidate",
 		`printf '%s\n' "$PATH"`,
 	} {
 		if !strings.Contains(stdout, want) {
@@ -138,7 +138,7 @@ func TestMugDoctorValidatesArguments(t *testing.T) {
 	h := newMugHarness(t)
 	for _, args := range [][]string{{"doctor"}, {"doctor", "bad;command"}, {"doctor", "codex", "extra"}} {
 		code, stdout, stderr := h.invoke(t, t.TempDir(), args...)
-		if code != 2 || !strings.Contains(stderr, "doctor には有効なコマンド名") {
+		if code != 2 || !strings.Contains(stderr, "doctor requires one valid command name") {
 			t.Fatalf("runCLI(%q) = %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
 	}

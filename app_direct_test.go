@@ -18,7 +18,7 @@ type appDirectRoundTripper func(*http.Request) (*http.Response, error)
 func (f appDirectRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestLocalDMGQuarantineOriginEncodesUnicodeAndSpaces(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ローカル DMG #1.dmg")
+	path := filepath.Join(t.TempDir(), "Café DMG #1.dmg")
 	if err := os.WriteFile(path, []byte("dmg"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestLocalDMGQuarantineOriginEncodesUnicodeAndSpaces(t *testing.T) {
 
 func TestSnapshotLocalDMGRejectsSymlinksAndCopiesUnicodePath(t *testing.T) {
 	dir := t.TempDir()
-	source := filepath.Join(dir, "入力 DMG.dmg")
+	source := filepath.Join(dir, "📦 input DMG.dmg")
 	payload := []byte("verified snapshot")
 	if err := os.WriteFile(source, payload, 0600); err != nil {
 		t.Fatal(err)
@@ -213,7 +213,7 @@ func TestInstallDirectLocalDMGRecordsSourceAndPinsAfterConsent(t *testing.T) {
 	appOS, appArch = "darwin", "arm64"
 	appRunningCode = func(string) (runningCode, error) { return runningCode{}, nil }
 	appSourceURLValidator = validateAppSourceURL
-	input := filepath.Join(t.TempDir(), "Example 日本語.dmg")
+	input := filepath.Join(t.TempDir(), "Example Café.dmg")
 	if err := os.WriteFile(input, []byte("fake signed dmg"), 0600); err != nil {
 		t.Fatal(err)
 	}

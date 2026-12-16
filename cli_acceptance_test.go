@@ -92,7 +92,7 @@ func TestMugUnspecifiedUpgradeRejectsOlderStableVersion(t *testing.T) {
 	}
 	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
 	h.setenv(t, "NIXMUG_TEST_NODE_VERSION", "20.5.0")
-	if code, _, stderr := h.invoke(t, dir, "upgrade", "nodejs"); code == 0 || !strings.Contains(stderr, "明示的な rollback") {
+	if code, _, stderr := h.invoke(t, dir, "upgrade", "nodejs"); code == 0 || !strings.Contains(stderr, "Only an explicit rollback can restore an earlier version") {
 		t.Fatalf("downgrade was not rejected: code=%d stderr=%s", code, stderr)
 	}
 	if got := h.lock(t)["nodejs"]; got != revOne {

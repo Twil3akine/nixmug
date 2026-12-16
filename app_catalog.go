@@ -50,26 +50,26 @@ func (d appDistribution) validate() error {
 		validOrigin = validOrigin && appSourceURLValidator(d.DMGURL) == nil
 	}
 	if !validAppName(d.Name) || d.BundleName == "" || filepath.Base(d.BundleName) != d.BundleName || !strings.HasSuffix(d.BundleName, ".app") || d.Version == "" || !validOrigin || d.DMGSize <= 0 || !sha256Hex.MatchString(d.DMGSHA256) {
-		return errors.New("アプリ名、HTTPS配布URL、サイズ、SHA-256がそろっていません")
+		return errors.New("app name, HTTPS download URL, size, and SHA-256 are required")
 	}
 	if d.DMGSHA512 != "" && !sha512Hex.MatchString(d.DMGSHA512) {
-		return errors.New("公表SHA-512の形式が不正です")
+		return errors.New("published SHA-512 has an invalid format")
 	}
 	if (d.SparklePublicKey == "") != (d.SparkleEd25519 == "") {
-		return errors.New("Sparkle公開鍵とDMG署名は両方指定してください")
+		return errors.New("both a Sparkle public key and DMG signature are required")
 	}
 	if d.SparklePublicKey != "" {
 		key, keyErr := base64.StdEncoding.DecodeString(d.SparklePublicKey)
 		signature, signatureErr := base64.StdEncoding.DecodeString(d.SparkleEd25519)
 		if keyErr != nil || len(key) != ed25519.PublicKeySize || signatureErr != nil || len(signature) != ed25519.SignatureSize {
-			return errors.New("Sparkle Ed25519公開鍵または署名の形式が不正です")
+			return errors.New("Sparkle Ed25519 public key or signature has an invalid format")
 		}
 	}
 	if !reverseDNS.MatchString(d.BundleID) || d.BundleVersion == "" || d.BundleBuild == "" || d.MinimumOS == "" || len(d.Architectures) == 0 {
-		return errors.New("bundle ID、version/build、対応OS、アーキテクチャがそろっていません")
+		return errors.New("bundle ID, version/build, minimum OS, and architectures are required")
 	}
 	if (d.SignatureTeamID == "") == !d.AdHocSignature {
-		return errors.New("署名Team IDまたは明示的なad-hoc署名のどちらかを指定してください")
+		return errors.New("specify either a signing Team ID or an explicit ad-hoc signature")
 	}
 	return nil
 }
@@ -78,41 +78,41 @@ func (d appDistribution) validate() error {
 // A size or hash mismatch is never reported as verified.
 func verifyDMGIdentity(path string, d appDistribution) error {
 	if err := d.validate(); err != nil {
-		return fmt.Errorf("配布定義が未完成のため未検証です: %w", err)
+		return fmt.Errorf("distribution definition is incomplete and unverified: %w", err)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return fmt.Errorf("DMGを開けません: %w", err)
+		return fmt.Errorf("cannot open DMG: %w", err)
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return fmt.Errorf("DMGを確認できません: %w", err)
+		return fmt.Errorf("cannot inspect DMG: %w", err)
 	}
 	if info.Size() != d.DMGSize {
-		return fmt.Errorf("DMGサイズ不一致: expected=%d actual=%d", d.DMGSize, info.Size())
+		return fmt.Errorf("DMG size mismatch: expected=%d actual=%d", d.DMGSize, info.Size())
 	}
 	h := sha256.New()
 	h512 := sha512.New()
 	if _, err := io.Copy(io.MultiWriter(h, h512), f); err != nil {
-		return fmt.Errorf("DMGを読み取れません: %w", err)
+		return fmt.Errorf("cannot read DMG: %w", err)
 	}
 	actual := hex.EncodeToString(h.Sum(nil))
 	if actual != d.DMGSHA256 {
-		return fmt.Errorf("DMG SHA-256不一致: expected=%s actual=%s", d.DMGSHA256, actual)
+		return fmt.Errorf("DMG SHA-256 mismatch: expected=%s actual=%s", d.DMGSHA256, actual)
 	}
 	if d.DMGSHA512 != "" && hex.EncodeToString(h512.Sum(nil)) != d.DMGSHA512 {
-		return errors.New("公表DMG SHA-512と一致しません")
+		return errors.New("DMG does not match the published SHA-512")
 	}
 	if d.SparklePublicKey != "" {
 		key, _ := base64.StdEncoding.DecodeString(d.SparklePublicKey)
 		signature, _ := base64.StdEncoding.DecodeString(d.SparkleEd25519)
 		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return fmt.Errorf("Sparkle署名対象を読み戻せません: %w", err)
+			return fmt.Errorf("cannot read back Sparkle signature payload: %w", err)
 		}
 		message, err := io.ReadAll(f)
 		if err != nil || !ed25519.Verify(ed25519.PublicKey(key), message, signature) {
-			return errors.New("Sparkle Ed25519署名がDMGと一致しません")
+			return errors.New("Sparkle Ed25519 signature does not match the DMG")
 		}
 	}
 	return nil

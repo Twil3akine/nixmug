@@ -35,7 +35,7 @@ func readInventoryPlist(ctx context.Context, path string) (inventoryPlist, error
 		return p, err
 	}
 	if err = json.Unmarshal(out, &p); err != nil || p.ID == "" || !safeInventoryText(p.ID) || !safeInventoryText(p.Version) || !safeInventoryText(p.Build) {
-		return p, errors.New("アプリの識別情報が不明です")
+		return p, errors.New("app identity is unknown")
 	}
 	return p, nil
 }
@@ -85,7 +85,7 @@ func collectInstalledApps(ctx context.Context, paths userPaths, items []inventor
 	found := map[string]bool{}
 	for _, root := range []string{"/Applications", filepath.Join(paths.Home, "Applications")} {
 		if err := inventoryAppPaths(root, 2, found); err != nil && !errors.Is(err, os.ErrNotExist) {
-			warnings = append(warnings, root+" の一部を読めません")
+			warnings = append(warnings, "Could not read part of "+root)
 		}
 	}
 	dir, roots, dest, err := appStatePaths()
@@ -97,11 +97,11 @@ func collectInstalledApps(ctx context.Context, paths userPaths, items []inventor
 			for _, name := range sortedAppNames(state.Apps) {
 				rec := state.Apps[name]
 				if rec.Name != name || validateAppRecord(rec, roots, dest) != nil {
-					warnings = append(warnings, "アプリの復元記録を確認できません: "+name)
+					warnings = append(warnings, "Could not verify app restore record: "+name)
 					continue
 				}
 				if _, exists := managed[rec.InstalledPath]; exists {
-					warnings = append(warnings, "同じ配置先に複数のアプリ記録があります")
+					warnings = append(warnings, "Multiple app records point to the same install location")
 					continue
 				}
 				managed[rec.InstalledPath] = rec
@@ -110,7 +110,7 @@ func collectInstalledApps(ctx context.Context, paths userPaths, items []inventor
 		}
 	}
 	if err != nil {
-		warnings = append(warnings, "NixMug のアプリ記録を読めません")
+		warnings = append(warnings, "Cannot read NixMug app records")
 	}
 	items = mergeInstalledApps(ctx, items, found, managed, paths.Home, readInventoryPlist)
 	return items, warnings
@@ -189,7 +189,7 @@ func mergeInstalledApps(ctx context.Context, items []inventoryItem, found map[st
 				it.Aliases = append(it.Aliases, it.Name)
 			}
 			if linked {
-				it.Notes = append(it.Notes, "現在の導入元は "+it.Source+"、復元用 DMG は NixMug が管理")
+				it.Notes = append(it.Notes, "Current source: "+it.Source+", NixMug keeps the restore DMG")
 			}
 			it.Name, it.Source = rec.Name, "nixmug-app"
 			it.Recorded, it.RecordedBuild = rec.BundleVersion, rec.BundleBuild
@@ -201,18 +201,18 @@ func mergeInstalledApps(ctx context.Context, items []inventoryItem, found map[st
 		if errors.Is(err, os.ErrNotExist) {
 			it.Status = "missing"
 			it.Changed = true
-			it.Next = "元の配置先と管理記録を確認"
+			it.Next = "Check the original install location and management record"
 			continue
 		}
 		if err != nil || !fi.IsDir() {
 			it.Status = "unknown"
-			it.Notes = append(it.Notes, "配置先を確認できません")
+			it.Notes = append(it.Notes, "cannot inspect the install location")
 			continue
 		}
 		p, err := read(ctx, path)
 		if err != nil || it.app != nil && it.app.BundleID != p.ID {
 			it.Status = "unknown"
-			it.Notes = append(it.Notes, "アプリの識別情報を確認できません")
+			it.Notes = append(it.Notes, "Cannot verify app identity")
 			continue
 		}
 		it.BundleID, it.Version, it.Build = p.ID, p.Version, p.Build
@@ -224,15 +224,15 @@ func mergeInstalledApps(ctx context.Context, items []inventoryItem, found map[st
 			it.RecordedBuild != "" && it.Build != "" && it.RecordedBuild != it.Build
 		switch it.Source {
 		case "app-store":
-			it.Next = "App Store で確認"
+			it.Next = "Check the App Store"
 		case "macos":
-			it.Next = "macOS のソフトウェアアップデートで確認"
+			it.Next = "Check macOS Software Update"
 		case "home-manager", "nix-darwin":
-			it.Next = "Nix の設定とアプリ本体の両方を確認"
+			it.Next = "Check both the Nix configuration and the app bundle"
 		case "nixmug-app":
-			it.Next = "アプリ内で更新後、終了して mug app adopt " + it.Name
+			it.Next = "Update in the app, quit it, then run `mug app adopt " + it.Name + "`"
 		default:
-			it.Next = "アプリ内の更新または公式配布元を確認"
+			it.Next = "Check for an in-app update or visit the official source"
 		}
 	}
 	return items
@@ -258,7 +258,7 @@ func lockInventoryApps() (func(), error) {
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
 		f.Close()
-		return nil, errors.New("アプリ記録を読み取り専用でロックできません")
+		return nil, errors.New("Cannot lock app records for reading")
 	}
 	return func() { f.Close() }, nil
 }

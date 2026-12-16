@@ -44,19 +44,19 @@ func latestRevisionForRef(ref string) (string, error) {
 	output, err := cmd.Output()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return "", fmt.Errorf("nix コマンドが見つかりません: %w", err)
+			return "", fmt.Errorf("nix command not found: %w", err)
 		}
 		if isGitHubRateLimit(stderr.String()) {
 			rev, fallbackErr := latestRevisionFromGitForRef(ref)
 			if fallbackErr == nil {
-				fmt.Fprintf(os.Stderr, "GitHub API の制限により git ls-remote で %s の revision を取得しました\n", ref)
+				fmt.Fprintf(os.Stderr, "GitHub API rate limit reached. Fetched the %s revision with git ls-remote\n", ref)
 				return rev, nil
 			}
 			_, _ = io.WriteString(os.Stderr, stderr.String())
-			return "", fmt.Errorf("nix flake metadata に失敗しました: %w; git fallback にも失敗しました: %v", err, fallbackErr)
+			return "", fmt.Errorf("nix flake metadata failed: %w. Git fallback also failed: %v", err, fallbackErr)
 		}
 		_, _ = io.WriteString(os.Stderr, stderr.String())
-		return "", fmt.Errorf("最新の nixpkgs %s を取得できませんでした: %w", ref, err)
+		return "", fmt.Errorf("could not fetch latest nixpkgs %s: %w", ref, err)
 	}
 	_, _ = io.WriteString(os.Stderr, stderr.String())
 	var metadata struct {
@@ -65,10 +65,10 @@ func latestRevisionForRef(ref string) (string, error) {
 		} `json:"locked"`
 	}
 	if err := jsonUnmarshal(output, &metadata); err != nil {
-		return "", fmt.Errorf("nix flake metadata の JSON を読み取れません: %w", err)
+		return "", fmt.Errorf("could not read nix flake metadata JSON: %w", err)
 	}
 	if !validRevision(metadata.Locked.Rev) {
-		return "", errors.New("nix flake metadata が有効な revision を返しませんでした")
+		return "", errors.New("nix flake metadata did not return a valid revision")
 	}
 	return metadata.Locked.Rev, nil
 }
@@ -89,13 +89,13 @@ func latestRevisionFromGitForRef(ref string) (string, error) {
 	}
 	git, err := exec.LookPath("git")
 	if err != nil {
-		return "", fmt.Errorf("git コマンドが見つかりません: %w", err)
+		return "", fmt.Errorf("git command not found: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitRevisionTimeout)
 	defer cancel()
 	workDir, err := os.MkdirTemp("", "nixmug-git-")
 	if err != nil {
-		return "", fmt.Errorf("git 用の一時ディレクトリを作成できません: %w", err)
+		return "", fmt.Errorf("could not create temporary directory for git: %w", err)
 	}
 	defer os.Remove(workDir)
 	cmd := exec.CommandContext(ctx, git, "ls-remote", "--exit-code", "--refs", gitNixpkgsURL, "refs/heads/"+ref)
@@ -118,17 +118,17 @@ func latestRevisionFromGitForRef(ref string) (string, error) {
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return "", fmt.Errorf("git ls-remote が %s 以内に終了しませんでした", gitRevisionTimeout)
+			return "", fmt.Errorf("git ls-remote did not finish within %s", gitRevisionTimeout)
 		}
-		return "", fmt.Errorf("git ls-remote に失敗しました: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return "", fmt.Errorf("git ls-remote failed: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	line := strings.TrimSuffix(stdout.String(), "\n")
 	if line == "" || strings.ContainsAny(line, "\r\n") {
-		return "", errors.New("git ls-remote の出力が単一行ではありません")
+		return "", errors.New("git ls-remote output is not a single line")
 	}
 	fields := strings.Split(line, "\t")
 	if len(fields) != 2 || fields[1] != "refs/heads/"+ref || !validRevision(fields[0]) {
-		return "", errors.New("git ls-remote の出力に有効な revision と対象 ref がありません")
+		return "", errors.New("git ls-remote output does not contain a valid revision and target ref")
 	}
 	return fields[0], nil
 }
@@ -173,11 +173,11 @@ func buildPackageForState(paths userPaths, name string, record packageRecord) (p
 	root := packageRootForRecord(paths, record)
 	if info, err := os.Lstat(root); err == nil {
 		if info.Mode()&os.ModeSymlink == 0 {
-			return packageRecord{}, fmt.Errorf("GC root がシンボリックリンクではありません: %s", root)
+			return packageRecord{}, fmt.Errorf("GC root is not a symbolic link: %s", root)
 		}
 		target, err := os.Readlink(root)
 		if err != nil || target != record.Output {
-			return packageRecord{}, errors.New("GC root が登録時の出力先と一致しません")
+			return packageRecord{}, errors.New("GC root does not match the recorded output path")
 		}
 		commands, err := packageCommands(root)
 		if err != nil {
@@ -186,11 +186,11 @@ func buildPackageForState(paths userPaths, name string, record packageRecord) (p
 		if record.Alias == "" {
 			record.Commands = commands
 		} else if !contains(commands, record.MainProgram) {
-			return packageRecord{}, errors.New("別名の主コマンドが GC root にありません")
+			return packageRecord{}, errors.New("GC root does not contain the alias's main command")
 		}
 		return record, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return packageRecord{}, fmt.Errorf("GC root を確認できません: %w", err)
+		return packageRecord{}, fmt.Errorf("could not inspect GC root: %w", err)
 	}
 	newRecord, err := buildPackageAtAttribute(paths, name, packageAttribute(name, record), record.Revision, record.Root, record.Output)
 	if err != nil {
@@ -216,38 +216,38 @@ func buildPackageAt(paths userPaths, name, rev, rootName, expectedOutput string)
 
 func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, expectedOutput string) (packageRecord, error) {
 	if !validName(name) || !validRevision(rev) {
-		return packageRecord{}, errors.New("パッケージ名または revision が不正です")
+		return packageRecord{}, errors.New("invalid package name or revision")
 	}
 	if err := ensureUserDirs(paths); err != nil {
 		return packageRecord{}, err
 	}
 	if rootName == "" || filepath.Base(rootName) != rootName || !strings.HasPrefix(rootName, name+"-"+rev) {
-		return packageRecord{}, errors.New("GC root 名が不正です")
+		return packageRecord{}, errors.New("invalid GC root name")
 	}
 	root := filepath.Join(paths.StateDir, rootName)
 	if info, err := os.Lstat(root); err == nil {
 		if info.Mode()&os.ModeSymlink == 0 {
-			return packageRecord{}, fmt.Errorf("GC root がシンボリックリンクではありません: %s", root)
+			return packageRecord{}, fmt.Errorf("GC root is not a symbolic link: %s", root)
 		}
 		target, err := os.Readlink(root)
 		if err != nil {
-			return packageRecord{}, fmt.Errorf("GC root の出力先を確認できません: %w", err)
+			return packageRecord{}, fmt.Errorf("could not inspect GC root output path: %w", err)
 		}
 		if expectedOutput == "" || target != expectedOutput {
-			return packageRecord{}, errors.New("GC root は登録済みの出力先ではないため上書きしません")
+			return packageRecord{}, errors.New("will not replace GC root because it does not point to the registered output")
 		}
 		if _, err := os.Stat(root); err != nil {
-			return packageRecord{}, fmt.Errorf("GC root の参照先を確認できません: %w", err)
+			return packageRecord{}, fmt.Errorf("could not inspect GC root target: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return packageRecord{}, fmt.Errorf("GC root を確認できません: %w", err)
+		return packageRecord{}, fmt.Errorf("could not inspect GC root: %w", err)
 	}
 	// nix build names additional outputs ROOT-bin and ROOT-man. A CLI
 	// with no "out" output (e.g. ffmpeg) only gets the suffixed links.
 	// Never replace a pre-existing sibling or move an indirect GC root.
 	for _, suffix := range []string{"-bin", "-man", "-doc", "-info", "-dev"} {
 		if _, err := os.Lstat(root + suffix); !errors.Is(err, os.ErrNotExist) {
-			return packageRecord{}, fmt.Errorf("別の出力先と競合するためビルドを中止しました: %s", root+suffix)
+			return packageRecord{}, fmt.Errorf("aborting build because another output path conflicts: %s", root+suffix)
 		}
 	}
 	cmd := nixCommand("build", "--out-link", root, "github:NixOS/nixpkgs/"+rev+"#"+attribute)
@@ -255,9 +255,9 @@ func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, ex
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return packageRecord{}, fmt.Errorf("nix コマンドが見つかりません: %w", err)
+			return packageRecord{}, fmt.Errorf("nix command not found: %w", err)
 		}
-		return packageRecord{}, fmt.Errorf("nix build に失敗しました: %w", err)
+		return packageRecord{}, fmt.Errorf("nix build failed: %w", err)
 	}
 	for _, suffix := range []string{"-man", "-doc", "-info", "-dev"} {
 		// Only remove auxiliary links created for this build. The CLI
@@ -275,19 +275,19 @@ func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, ex
 	}
 	info, err := os.Lstat(root)
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
-		return packageRecord{}, fmt.Errorf("nix build が有効な GC root を作成しませんでした: %s", root)
+		return packageRecord{}, fmt.Errorf("nix build did not create a valid GC root: %s", root)
 	}
 	actualOutput, err := os.Readlink(root)
 	if err != nil || !filepath.IsAbs(actualOutput) {
-		return packageRecord{}, fmt.Errorf("nix build が有効な GC root を作成しませんでした: %s", root)
+		return packageRecord{}, fmt.Errorf("nix build did not create a valid GC root: %s", root)
 	}
 	if expectedOutput != "" && actualOutput != expectedOutput {
 		_ = forgetRoot(paths, rootName, actualOutput)
-		return packageRecord{}, errors.New("同じ revision の GC root が登録時の出力先と一致しません")
+		return packageRecord{}, errors.New("GC root for the same revision does not match the recorded output path")
 	}
 	if _, err := os.Stat(filepath.Join(root, "bin")); err != nil {
 		_ = forgetRoot(paths, rootName, actualOutput)
-		return packageRecord{}, fmt.Errorf("ビルド結果に bin ディレクトリがありません: %w", err)
+		return packageRecord{}, fmt.Errorf("build result has no bin directory: %w", err)
 	}
 	commands, err := packageCommands(root)
 	if err != nil {
@@ -300,7 +300,7 @@ func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, ex
 func buildResolvedPackage(paths userPaths, name string, resolved resolvedPackageVersion) (packageRecord, error) {
 	condition, err := parsePackageVersionCondition(name + resolved.Requested)
 	if !validRevision(resolved.Revision) || !validNixAttribute(resolved.Attribute) || err != nil || condition.Kind == versionConditionNone || !condition.matches(resolved.Version) {
-		return packageRecord{}, errors.New("解決済みパッケージ情報が不正です")
+		return packageRecord{}, errors.New("invalid resolved package information")
 	}
 	rootName, err := uniqueRootName(paths, name, resolved.Revision)
 	if err != nil {
@@ -323,15 +323,15 @@ func uniqueRootName(paths userPaths, name, rev string) (string, error) {
 	}
 	file, err := os.CreateTemp(paths.StateDir, name+"-"+rev+"-sync-*")
 	if err != nil {
-		return "", fmt.Errorf("GC root の一時名を作成できません: %w", err)
+		return "", fmt.Errorf("could not create temporary GC root name: %w", err)
 	}
 	path := file.Name()
 	if err := file.Close(); err != nil {
 		os.Remove(path)
-		return "", fmt.Errorf("GC root の一時名を閉じられません: %w", err)
+		return "", fmt.Errorf("could not close temporary GC root name: %w", err)
 	}
 	if err := os.Remove(path); err != nil {
-		return "", fmt.Errorf("GC root の一時名を確保できません: %w", err)
+		return "", fmt.Errorf("could not reserve temporary GC root name: %w", err)
 	}
 	return filepath.Base(path), nil
 }
@@ -347,20 +347,20 @@ func verifyPackageRoot(paths userPaths, name string, record packageRecord) error
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("GC root を確認できません: %w", err)
+		return fmt.Errorf("could not inspect GC root: %w", err)
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
-		return errors.New("GC root がシンボリックリンクではありません")
+		return errors.New("GC root is not a symbolic link")
 	}
 	target, err := os.Readlink(root)
 	if err != nil {
-		return fmt.Errorf("GC root の出力先を確認できません: %w", err)
+		return fmt.Errorf("could not inspect GC root output path: %w", err)
 	}
 	if target != record.Output {
-		return errors.New("GC root が登録時の Nix 出力先と異なります")
+		return errors.New("GC root does not match the recorded Nix output path")
 	}
 	if _, err := os.Stat(filepath.Join(root, "bin")); err != nil {
-		return fmt.Errorf("GC root の bin ディレクトリを確認できません: %w", err)
+		return fmt.Errorf("could not inspect GC root bin directory: %w", err)
 	}
 	return nil
 }
@@ -368,7 +368,7 @@ func verifyPackageRoot(paths userPaths, name string, record packageRecord) error
 func packageCommands(root string) ([]string, error) {
 	entries, err := os.ReadDir(filepath.Join(root, "bin"))
 	if err != nil {
-		return nil, fmt.Errorf("bin ディレクトリを読み込めません: %w", err)
+		return nil, fmt.Errorf("could not read bin directory: %w", err)
 	}
 	commands := make([]string, 0, len(entries))
 	for _, entry := range entries {
@@ -383,7 +383,7 @@ func packageCommands(root string) ([]string, error) {
 		commands = append(commands, command)
 	}
 	if len(commands) == 0 {
-		return nil, errors.New("実行可能なコマンドがありません")
+		return nil, errors.New("no executable commands found")
 	}
 	sort.Strings(commands)
 	return commands, nil
@@ -426,7 +426,7 @@ func applyPackageLinks(paths userPaths, name string, old *packageRecord, next pa
 	skipped := map[string]bool{}
 	for _, command := range touched {
 		if !validCommand(command) || command == "mug" || command == "nixmug" {
-			return nil, fmt.Errorf("公開コマンド名が不正または予約済みです: %q", command)
+			return nil, fmt.Errorf("invalid or reserved public command name: %q", command)
 		}
 		path := filepath.Join(paths.BinDir, command)
 		info, statErr := os.Lstat(path)
@@ -435,15 +435,15 @@ func applyPackageLinks(paths userPaths, name string, old *packageRecord, next pa
 			continue
 		}
 		if statErr != nil {
-			return nil, fmt.Errorf("公開先を確認できません (%s): %w", path, statErr)
+			return nil, fmt.Errorf("could not inspect publication target (%s): %w", path, statErr)
 		}
 		if info.Mode()&os.ModeSymlink == 0 {
 			if preserveChanged && oldSet[command] {
-				fmt.Fprintf(os.Stderr, "%s は外部で置き換えられているため残します: %s\n", command, path)
+				fmt.Fprintf(os.Stderr, "leaving %s in place because it was replaced externally: %s\n", command, path)
 				skipped[command] = true
 				continue
 			}
-			return nil, fmt.Errorf("公開先は既存ファイルのため変更しません: %s", path)
+			return nil, fmt.Errorf("will not change publication target because a file already exists: %s", path)
 		}
 		snapshot, err := inspectLink(path)
 		if err != nil {
@@ -459,11 +459,11 @@ func applyPackageLinks(paths userPaths, name string, old *packageRecord, next pa
 		}
 		if snapshot.target != oldTarget {
 			if preserveChanged && oldSet[command] {
-				fmt.Fprintf(os.Stderr, "%s は外部で置き換えられているため残します: %s\n", command, path)
+				fmt.Fprintf(os.Stderr, "leaving %s in place because it was replaced externally: %s\n", command, path)
 				skipped[command] = true
 				continue
 			}
-			return nil, fmt.Errorf("%s は管理対象のリンクではないため変更しません: %s", command, path)
+			return nil, fmt.Errorf("will not change %s because it is not a managed link: %s", command, path)
 		}
 	}
 	changed := make([]string, 0, len(touched))
@@ -486,7 +486,7 @@ func applyPackageLinks(paths userPaths, name string, old *packageRecord, next pa
 				} else if err != nil {
 					failures = append(failures, fmt.Sprintf("%s: %v", path, err))
 				} else {
-					failures = append(failures, fmt.Sprintf("%s: rollback先に予期しないファイルがあります", path))
+					failures = append(failures, fmt.Sprintf("%s: unexpected file at rollback target", path))
 				}
 			} else {
 				current, err := inspectLink(path)
@@ -522,7 +522,7 @@ func applyPackageLinks(paths userPaths, name string, old *packageRecord, next pa
 			}
 			if err != nil {
 				_ = rollback()
-				return nil, fmt.Errorf("%s のリンクを作成できません: %w", command, err)
+				return nil, fmt.Errorf("could not create link for %s: %w", command, err)
 			}
 			changed = append(changed, command)
 			continue
@@ -534,11 +534,11 @@ func applyPackageLinks(paths userPaths, name string, old *packageRecord, next pa
 				if err != nil {
 					return nil, err
 				}
-				return nil, fmt.Errorf("%s の所有状態が変わったため削除しません", command)
+				return nil, fmt.Errorf("will not remove %s because its ownership changed", command)
 			}
 			if err := os.Remove(path); err != nil {
 				_ = rollback()
-				return nil, fmt.Errorf("%s のリンクを削除できません: %w", command, err)
+				return nil, fmt.Errorf("could not remove link for %s: %w", command, err)
 			}
 			changed = append(changed, command)
 		}
@@ -557,14 +557,14 @@ func inspectLink(path string) (linkSnapshot, error) {
 		return linkSnapshot{}, nil
 	}
 	if err != nil {
-		return linkSnapshot{}, fmt.Errorf("公開先を確認できません (%s): %w", path, err)
+		return linkSnapshot{}, fmt.Errorf("could not inspect publication target (%s): %w", path, err)
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
-		return linkSnapshot{}, fmt.Errorf("公開先は既存ファイルのため変更しません: %s", path)
+		return linkSnapshot{}, fmt.Errorf("will not change publication target because a file already exists: %s", path)
 	}
 	target, err := os.Readlink(path)
 	if err != nil {
-		return linkSnapshot{}, fmt.Errorf("公開リンクを読み取れません (%s): %w", path, err)
+		return linkSnapshot{}, fmt.Errorf("could not read published link (%s): %w", path, err)
 	}
 	return linkSnapshot{exists: true, target: target}, nil
 }
@@ -582,7 +582,7 @@ func replaceSymlink(path, target string) error {
 		temp = ""
 	}
 	if temp == "" {
-		return errors.New("一時リンク名を確保できません")
+		return errors.New("could not reserve temporary link name")
 	}
 	if err := os.Symlink(target, temp); err != nil {
 		return err
@@ -597,10 +597,10 @@ func replaceSymlink(path, target string) error {
 func replaceOwnedSymlink(path, target, expected string) error {
 	current, err := os.Readlink(path)
 	if err != nil {
-		return fmt.Errorf("公開リンクの所有状態を確認できません: %w", err)
+		return fmt.Errorf("could not inspect published link ownership: %w", err)
 	}
 	if current != expected {
-		return errors.New("公開リンクの所有状態が変わったため変更しません")
+		return errors.New("will not change published link because its ownership changed")
 	}
 	return replaceSymlink(path, target)
 }
@@ -616,7 +616,7 @@ func ensurePackageLinks(paths userPaths, name string, record packageRecord) erro
 
 func forgetRoot(paths userPaths, rootName, expectedOutput string) error {
 	if rootName == "" || filepath.Base(rootName) != rootName {
-		return errors.New("GC root 名が不正です")
+		return errors.New("invalid GC root name")
 	}
 	root := filepath.Join(paths.StateDir, rootName)
 	info, err := os.Lstat(root)
@@ -624,22 +624,22 @@ func forgetRoot(paths userPaths, rootName, expectedOutput string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("GC root を確認できません: %w", err)
+		return fmt.Errorf("could not inspect GC root: %w", err)
 	}
 	if info.Mode()&os.ModeSymlink == 0 {
-		return errors.New("GC root がシンボリックリンクではありません")
+		return errors.New("GC root is not a symbolic link")
 	}
 	if expectedOutput != "" {
 		target, err := os.Readlink(root)
 		if err != nil {
-			return fmt.Errorf("GC root の出力先を確認できません: %w", err)
+			return fmt.Errorf("could not inspect GC root output path: %w", err)
 		}
 		if target != expectedOutput {
-			return errors.New("GC root が登録時の Nix 出力先と異なるため削除しません")
+			return errors.New("will not remove GC root because it does not match the recorded Nix output path")
 		}
 	}
 	if err := os.Remove(root); err != nil {
-		return fmt.Errorf("GC root を削除できません: %w", err)
+		return fmt.Errorf("could not remove GC root: %w", err)
 	}
 	return nil
 }
@@ -657,9 +657,9 @@ func runPackage(name, rev string, args []string) error {
 			return exitErr
 		}
 		if errors.Is(err, exec.ErrNotFound) {
-			return fmt.Errorf("nix コマンドが見つかりません: %w", err)
+			return fmt.Errorf("nix command not found: %w", err)
 		}
-		return fmt.Errorf("nix run に失敗しました: %w", err)
+		return fmt.Errorf("nix run failed: %w", err)
 	}
 	return nil
 }

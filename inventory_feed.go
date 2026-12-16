@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-var errNoUpdateFeed = errors.New("対応する安定版更新feedを確認できません")
+var errNoUpdateFeed = errors.New("no supported stable update feed found")
 
 const maxInventoryFeedBytes = 2 << 20
 
@@ -31,10 +31,10 @@ type inventoryAppIdentity struct {
 // update artifact, launches the app, or changes app state.
 func checkAppFeed(ctx context.Context, path, bundleID string, rec *appRecord) (version, build, via string, err error) {
 	if appOS != "darwin" || appArch != "arm64" {
-		return "", "", "", fmt.Errorf("%w: macOS arm64のみ対応です", errNoUpdateFeed)
+		return "", "", "", fmt.Errorf("%w: only macOS arm64 is supported", errNoUpdateFeed)
 	}
 	if ctx == nil || bundleID == "" || path == "" {
-		return "", "", "", fmt.Errorf("%w: app identityが不足しています", errNoUpdateFeed)
+		return "", "", "", fmt.Errorf("%w: app identity is incomplete", errNoUpdateFeed)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -44,7 +44,7 @@ func checkAppFeed(ctx context.Context, path, bundleID string, rec *appRecord) (v
 		return "", "", "", err
 	}
 	if rec != nil && (rec.BundleID != bundleID || filepath.Clean(rec.InstalledPath) != filepath.Clean(path)) {
-		return "", "", "", errors.New("管理記録と対象のアプリが一致しません")
+		return "", "", "", errors.New("management record does not match the app")
 	}
 	var settings trustedUpdaterSettings
 	switch {
@@ -52,7 +52,7 @@ func checkAppFeed(ctx context.Context, path, bundleID string, rec *appRecord) (v
 		name := strings.TrimPrefix(bundleID, "jp.kiok.")
 		catalog, e := loadAppCatalog()
 		if e != nil || catalog[name].SignatureTeamID != identity.teamID {
-			return "", "", "", errors.New("公式の署名元と一致しません")
+			return "", "", "", errors.New("signing team does not match the official app")
 		}
 		settings, err = updaterSettingsForOfficialName(name)
 		via = "official:" + name
@@ -103,82 +103,82 @@ func updaterSettingsForOfficialName(name string) (trustedUpdaterSettings, error)
 func inspectInventoryApp(path, bundleID string, rec *appRecord) (inventoryAppIdentity, error) {
 	var out inventoryAppIdentity
 	if err := rejectEscapingSymlinks(path); err != nil {
-		return out, errors.New("app bundleを安全に確認できません")
+		return out, errors.New("cannot safely inspect app bundle")
 	}
 	root, err := os.Lstat(path)
 	if err != nil || !root.IsDir() || root.Mode()&os.ModeSymlink != 0 {
-		return out, errors.New("app bundleが通常のdirectoryではありません")
+		return out, errors.New("app bundle is not a regular directory")
 	}
 	_, _, err = readRegularBundleFile(path, filepath.Join("Contents", "Info.plist"), 1<<20, true)
 	if err != nil {
-		return out, errors.New("Info.plistを安全に読み取れません")
+		return out, errors.New("cannot safely read Info.plist")
 	}
 	jsonText, err := runAppTool("plutil", "-convert", "json", "-o", "-", filepath.Join(path, "Contents", "Info.plist"))
 	if err != nil || len(jsonText) == 0 || len(jsonText) > maxTrustedInfoPlistJSONBytes || rejectDuplicateJSONKeys([]byte(jsonText)) != nil {
-		return out, errors.New("Info.plistが不正または重複項目を含みます")
+		return out, errors.New("Info.plist is invalid or contains duplicate keys")
 	}
 	var p map[string]any
 	if err := json.Unmarshal([]byte(jsonText), &p); err != nil || p["CFBundlePackageType"] != "APPL" {
-		return out, errors.New("Info.plistが単一app bundleではありません")
+		return out, errors.New("Info.plist does not describe a single app bundle")
 	}
 	str := func(key string) string { value, _ := p[key].(string); return value }
 	out.diskIdentity = diskIdentity{ID: str("CFBundleIdentifier"), Version: str("CFBundleShortVersionString"), Build: str("CFBundleVersion"), MinimumOS: str("LSMinimumSystemVersion")}
 	if out.ID != bundleID || out.Version == "" || out.Build == "" || out.MinimumOS == "" {
-		return out, errors.New("app bundle identityが不足または不一致です")
+		return out, errors.New("app bundle identity is incomplete or does not match")
 	}
 	executable := str("CFBundleExecutable")
 	if executable == "" || filepath.Base(executable) != executable {
-		return out, errors.New("CFBundleExecutableが不正です")
+		return out, errors.New("CFBundleExecutable is invalid")
 	}
 	archText, err := runAppTool("lipo", "-archs", filepath.Join(path, "Contents", "MacOS", executable))
 	if err != nil {
-		return out, errors.New("app bundleのarchitectureを確認できません")
+		return out, errors.New("cannot verify app bundle architectures")
 	}
 	out.archs = strings.Fields(archText)
 	if len(out.archs) == 0 || hasDuplicates(out.archs) || !contains(out.archs, "arm64") {
-		return out, errors.New("app bundleに一意なarm64 architectureがありません")
+		return out, errors.New("app bundle has no unique arm64 architecture")
 	}
 	identityText, err := runAppTool("codesign", "-dv", "--verbose=4", path)
 	if err != nil {
-		return out, errors.New("app bundleの署名情報を読み取れません")
+		return out, errors.New("cannot read app bundle signature information")
 	}
 	fields, err := parseCodeSignatureFields(identityText)
 	if err != nil || fields["Identifier"] != bundleID || fields["Signature"] == "adhoc" || !developerIDTeamPattern.MatchString(fields["TeamIdentifier"]) {
-		return out, errors.New("Developer ID署名identityが確認できません")
+		return out, errors.New("cannot verify Developer ID signing identity")
 	}
 	out.teamID = fields["TeamIdentifier"]
 	verifyRec := appRecord{BundleID: out.ID, BundleVersion: out.Version, BundleBuild: out.Build, MinimumOS: out.MinimumOS, TeamID: out.teamID, Architectures: out.archs}
 	if rec != nil {
 		if rec.TeamID == "" || rec.AdHoc || rec.TeamID != out.teamID {
-			return out, errors.New("管理記録のDeveloper IDと現物が一致しません")
+			return out, errors.New("installed app does not match the recorded Developer ID")
 		}
 		verifyRec.TeamID = rec.TeamID
 	}
 	if err := verifyAppBundle(path, verifyRec); err != nil {
-		return out, errors.New("app bundleのDeveloper ID署名を検証できません")
+		return out, errors.New("cannot verify app bundle Developer ID signature")
 	}
 	return out, nil
 }
 
 func fetchInventoryFeed(ctx context.Context, feedURL string) ([]byte, error) {
 	if appSourceURLValidator(feedURL) != nil {
-		return nil, fmt.Errorf("%w: feed URLが公開HTTPSではありません", errNoUpdateFeed)
+		return nil, fmt.Errorf("%w: feed URL is not public HTTPS", errNoUpdateFeed)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: feed requestを作成できません", errNoUpdateFeed)
+		return nil, fmt.Errorf("%w: cannot create feed request", errNoUpdateFeed)
 	}
 	resp, err := appSourceClientFactory().Do(req)
 	if err != nil {
-		return nil, errors.New("更新feedを取得できません")
+		return nil, errors.New("cannot fetch update feed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("更新feedがHTTP %dを返しました", resp.StatusCode)
+		return nil, fmt.Errorf("update feed returned HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxInventoryFeedBytes+1))
 	if err != nil || len(data) == 0 || len(data) > maxInventoryFeedBytes {
-		return nil, errors.New("更新feedを制限内で読み取れません")
+		return nil, errors.New("cannot read update feed within size limit")
 	}
 	return data, nil
 }
@@ -197,7 +197,7 @@ func inventorySparkleCandidate(settings trustedUpdaterSettings, raw []byte) (inv
 	}
 	content, _, err := extractAndVerifySparkleFeed(raw, key, settings.RequireSignedFeed)
 	if err != nil || bytes.Contains(bytes.ToUpper(content), []byte("<!DOCTYPE")) {
-		return out, errors.New("Sparkle feed署名またはXMLを検証できません")
+		return out, errors.New("cannot verify Sparkle feed signature or XML")
 	}
 	rss, err := parseSparkleRSS(content)
 	if err != nil {
@@ -255,7 +255,7 @@ func inventorySparkleCandidate(settings trustedUpdaterSettings, raw []byte) (inv
 			if strings.HasSuffix(a.URL, ".dmg") {
 				_, err = sparkleCandidateFromAppcast(sparkleFeedConfig{FeedURL: settings.FeedURL, PublicKey: settings.SparklePublicKey, RequireSignedFeed: settings.RequireSignedFeed}, item.ShortVersion, item.Version, "arm64", raw)
 				if err != nil {
-					return inventoryCandidate{}, errors.New("Sparkle の DMG 情報を確認できません")
+					return inventoryCandidate{}, errors.New("cannot verify Sparkle DMG metadata")
 				}
 				return out, nil
 			}
@@ -279,7 +279,7 @@ func inventoryElectronCandidate(feedURL string, raw []byte) (string, error) {
 		return "", err
 	}
 	if _, err := electronDMGCandidateFromLatestMacYML(feedURL, version, "unknown", "arm64", raw); err != nil {
-		return "", fmt.Errorf("%w: Electron候補を検証できません", errNoUpdateFeed)
+		return "", fmt.Errorf("%w: cannot verify Electron candidate", errNoUpdateFeed)
 	}
 	return version, nil
 }

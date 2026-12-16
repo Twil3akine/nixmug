@@ -82,18 +82,18 @@ type userPaths struct {
 func pathsForUser() (userPaths, error) {
 	home := os.Getenv("HOME")
 	if home == "" || !filepath.IsAbs(home) {
-		return userPaths{}, errors.New("HOMEには絶対パスを指定してください")
+		return userPaths{}, errors.New("HOME must be an absolute path")
 	}
 	home = filepath.Clean(home)
 	if home == string(filepath.Separator) {
-		return userPaths{}, errors.New("HOMEにファイルシステムのルートは指定できません")
+		return userPaths{}, errors.New("HOME cannot be the filesystem root")
 	}
 	info, err := os.Lstat(home)
 	if err != nil {
-		return userPaths{}, fmt.Errorf("HOMEを確認できません: %w", err)
+		return userPaths{}, fmt.Errorf("could not inspect HOME: %w", err)
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return userPaths{}, errors.New("HOMEはシンボリックリンクではないディレクトリである必要があります")
+		return userPaths{}, errors.New("HOME must be a directory, not a symbolic link")
 	}
 	if err := verifyManagedDirectory(home, false); err != nil {
 		return userPaths{}, err
@@ -135,24 +135,24 @@ func ensureUserDirs(paths userPaths) error {
 func verifyManagedDirectory(path string, private bool) error {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return fmt.Errorf("管理ディレクトリを確認できません (%s): %w", path, err)
+		return fmt.Errorf("could not inspect managed directory (%s): %w", path, err)
 	}
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return fmt.Errorf("管理パスはシンボリックリンクではないディレクトリである必要があります: %s", path)
+		return fmt.Errorf("managed path must be a directory, not a symbolic link: %s", path)
 	}
 	if info.Mode().Perm()&0o022 != 0 || (private && info.Mode().Perm()&0o077 != 0) {
-		return fmt.Errorf("管理ディレクトリの権限が安全ではありません: %s", path)
+		return fmt.Errorf("managed directory permissions are unsafe: %s", path)
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || int(stat.Uid) != os.Geteuid() {
-		return fmt.Errorf("管理ディレクトリの所有者が現在のユーザーではありません: %s", path)
+		return fmt.Errorf("managed directory is not owned by the current user: %s", path)
 	}
 	return nil
 }
 
 func ensureDirectoryChain(home, target string, mode os.FileMode) error {
 	if !filepath.IsAbs(target) || !withinDirectory(home, target) {
-		return fmt.Errorf("管理ディレクトリのパスが不正です: %s", target)
+		return fmt.Errorf("invalid managed directory path: %s", target)
 	}
 	rel, err := filepath.Rel(home, target)
 	if err != nil {
@@ -165,14 +165,14 @@ func ensureDirectoryChain(home, target string, mode os.FileMode) error {
 		}
 		current = filepath.Join(current, part)
 		if err := os.Mkdir(current, mode); err != nil && !errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("管理ディレクトリを作成できません (%s): %w", current, err)
+			return fmt.Errorf("could not create managed directory (%s): %w", current, err)
 		}
 		info, err := os.Lstat(current)
 		if err != nil {
-			return fmt.Errorf("管理ディレクトリを確認できません (%s): %w", current, err)
+			return fmt.Errorf("could not inspect managed directory (%s): %w", current, err)
 		}
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("管理パスはシンボリックリンクではないディレクトリである必要があります: %s", current)
+			return fmt.Errorf("managed path must be a directory, not a symbolic link: %s", current)
 		}
 	}
 	return nil
@@ -189,15 +189,15 @@ func lockUser(paths userPaths) (func(), error) {
 	}
 	file, err := os.OpenFile(paths.LockPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("ユーザー状態をロックできません: %w", err)
+		return nil, fmt.Errorf("could not lock user state: %w", err)
 	}
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
 		file.Close()
 		if err != nil {
-			return nil, fmt.Errorf("ユーザーロックを確認できません: %w", err)
+			return nil, fmt.Errorf("could not inspect user lock: %w", err)
 		}
-		return nil, errors.New("ユーザーロックは通常ファイルである必要があります")
+		return nil, errors.New("user lock must be a regular file")
 	}
 	if err := verifyManagedFileOwner(info, paths.LockPath); err != nil {
 		file.Close()
@@ -206,9 +206,9 @@ func lockUser(paths userPaths) (func(), error) {
 	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		file.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-			return nil, errors.New("別の nixmug 処理が実行中です")
+			return nil, errors.New("another nixmug operation is running")
 		}
-		return nil, fmt.Errorf("ユーザー状態をロックできません: %w", err)
+		return nil, fmt.Errorf("could not lock user state: %w", err)
 	}
 	var once sync.Once
 	return func() {
@@ -225,23 +225,23 @@ func loadState(paths userPaths) (lockState, error) {
 		return lockState{Version: lockVersion, Packages: map[string]packageRecord{}}, nil
 	}
 	if err != nil {
-		return lockState{}, fmt.Errorf("ユーザー状態を確認できません: %w", err)
+		return lockState{}, fmt.Errorf("could not inspect user state: %w", err)
 	}
 	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o077 != 0 {
-		return lockState{}, errors.New("nixmug.lockは通常ファイルである必要があります")
+		return lockState{}, errors.New("nixmug.lock must be a regular file")
 	}
 	if err := verifyManagedFileOwner(info, paths.LockFile); err != nil {
 		return lockState{}, err
 	}
 	data, err := os.ReadFile(paths.LockFile)
 	if err != nil {
-		return lockState{}, fmt.Errorf("ユーザー状態を読み込めません: %w", err)
+		return lockState{}, fmt.Errorf("could not read user state: %w", err)
 	}
 	var header struct {
 		Version int `json:"version"`
 	}
 	if err := json.Unmarshal(data, &header); err != nil {
-		return lockState{}, fmt.Errorf("nixmug.lockのJSONが不正です: %w", err)
+		return lockState{}, fmt.Errorf("invalid JSON in nixmug.lock: %w", err)
 	}
 	var state lockState
 	decoder := json.NewDecoder(strings.NewReader(string(data)))
@@ -249,17 +249,17 @@ func loadState(paths userPaths) (lockState, error) {
 		decoder.DisallowUnknownFields()
 	}
 	if err := decoder.Decode(&state); err != nil {
-		return lockState{}, fmt.Errorf("nixmug.lockのJSONが不正です: %w", err)
+		return lockState{}, fmt.Errorf("invalid JSON in nixmug.lock: %w", err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return lockState{}, errors.New("nixmug.lockに余分なデータがあります")
+			return lockState{}, errors.New("nixmug.lock contains trailing data")
 		}
-		return lockState{}, fmt.Errorf("nixmug.lockのJSONが不正です: %w", err)
+		return lockState{}, fmt.Errorf("invalid JSON in nixmug.lock: %w", err)
 	}
 	if !supportedLockVersion(state.Version) || state.Packages == nil {
-		return lockState{}, errors.New("nixmug.lockの形式またはバージョンが不正です")
+		return lockState{}, errors.New("nixmug.lock has an invalid format or version")
 	}
 	if err := validateState(state); err != nil {
 		return lockState{}, err
@@ -277,42 +277,42 @@ func saveState(paths userPaths, state lockState) error {
 	}
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
-		return fmt.Errorf("ユーザー状態をJSON化できません: %w", err)
+		return fmt.Errorf("could not encode user state as JSON: %w", err)
 	}
 	data = append(data, '\n')
 	file, err := os.CreateTemp(paths.StateDir, ".nixmug.lock-*")
 	if err != nil {
-		return fmt.Errorf("ユーザー状態の一時ファイルを作成できません: %w", err)
+		return fmt.Errorf("could not create temporary user-state file: %w", err)
 	}
 	tempPath := file.Name()
 	defer os.Remove(tempPath)
 	if err := file.Chmod(0o600); err != nil {
 		file.Close()
-		return fmt.Errorf("ユーザー状態の権限を設定できません: %w", err)
+		return fmt.Errorf("could not set user-state permissions: %w", err)
 	}
 	if _, err := file.Write(data); err != nil {
 		file.Close()
-		return fmt.Errorf("ユーザー状態を書き込めません: %w", err)
+		return fmt.Errorf("could not write user state: %w", err)
 	}
 	if err := file.Sync(); err != nil {
 		file.Close()
-		return fmt.Errorf("ユーザー状態を同期できません: %w", err)
+		return fmt.Errorf("could not sync user state: %w", err)
 	}
 	if err := file.Close(); err != nil {
-		return fmt.Errorf("一時ファイルを閉じられません: %w", err)
+		return fmt.Errorf("could not close temporary file: %w", err)
 	}
 	if info, err := os.Lstat(paths.LockFile); err == nil {
 		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o077 != 0 {
-			return errors.New("nixmug.lockは通常ファイルである必要があります")
+			return errors.New("nixmug.lock must be a regular file")
 		}
 		if err := verifyManagedFileOwner(info, paths.LockFile); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("ユーザー状態を確認できません: %w", err)
+		return fmt.Errorf("could not inspect user state: %w", err)
 	}
 	if err := os.Rename(tempPath, paths.LockFile); err != nil {
-		return fmt.Errorf("ユーザー状態を更新できません: %w", err)
+		return fmt.Errorf("could not update user state: %w", err)
 	}
 	return nil
 }
@@ -320,51 +320,51 @@ func saveState(paths userPaths, state lockState) error {
 func verifyManagedFileOwner(info os.FileInfo, path string) error {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || int(stat.Uid) != os.Geteuid() {
-		return fmt.Errorf("管理ファイルの所有者が現在のユーザーではありません: %s", path)
+		return fmt.Errorf("managed file is not owned by the current user: %s", path)
 	}
 	return nil
 }
 
 func validateState(state lockState) error {
 	if !supportedLockVersion(state.Version) || state.Packages == nil {
-		return errors.New("ユーザー状態の形式が不正です")
+		return errors.New("invalid user-state format")
 	}
 	owned := map[string]string{}
 	roots := map[string]string{}
 	for name, record := range state.Packages {
 		if !validName(name) {
-			return fmt.Errorf("パッケージ名が不正です: %q", name)
+			return fmt.Errorf("invalid package name: %q", name)
 		}
 		if !validRevision(record.Revision) {
-			return fmt.Errorf("リビジョンが不正です: %q", record.Revision)
+			return fmt.Errorf("invalid revision: %q", record.Revision)
 		}
 		if !validNixpkgsRef(record.NixpkgsRef) {
-			return errors.New("nixpkgs branch が不正です")
+			return errors.New("invalid nixpkgs branch")
 		}
 		if record.Root == "" || filepath.Base(record.Root) != record.Root || record.Root == "." || record.Root == ".." || !strings.HasPrefix(record.Root, name+"-"+record.Revision) {
-			return fmt.Errorf("GC root 名が不正です: %q", record.Root)
+			return fmt.Errorf("invalid GC root name: %q", record.Root)
 		}
 		if record.Output == "" || !filepath.IsAbs(record.Output) {
-			return fmt.Errorf("Nix 出力先が不正です: %q", record.Output)
+			return fmt.Errorf("invalid Nix output path: %q", record.Output)
 		}
 		if owner, exists := roots[record.Root]; exists {
-			return fmt.Errorf("GC root %q は %s と %s で重複しています", record.Root, owner, name)
+			return fmt.Errorf("GC root %q is shared by %s and %s", record.Root, owner, name)
 		}
 		roots[record.Root] = name
 		if record.Previous != nil {
 			previous := record.Previous
 			if !validRevision(previous.Revision) || previous.Root == "" || filepath.Base(previous.Root) != previous.Root || previous.Root == "." || previous.Root == ".." || !strings.HasPrefix(previous.Root, name+"-"+previous.Revision) || previous.Output == "" || !filepath.IsAbs(previous.Output) {
-				return fmt.Errorf("以前の版の記録が不正です: %q", name)
+				return fmt.Errorf("invalid previous-version record: %q", name)
 			}
 			if !validNixpkgsRef(previous.NixpkgsRef) {
-				return fmt.Errorf("以前の版のnixpkgs branchが不正です: %q", name)
+				return fmt.Errorf("invalid nixpkgs branch in previous-version record: %q", name)
 			}
 			if owner, exists := roots[previous.Root]; exists {
-				return fmt.Errorf("GC root %q は %s と %s の間で重複しています", previous.Root, owner, name)
+				return fmt.Errorf("GC root %q is shared by %s and %s", previous.Root, owner, name)
 			}
 			roots[previous.Root] = name
 			if previous.Attribute != "" && !validNixAttribute(previous.Attribute) || previous.MainProgram != "" && !validCommand(previous.MainProgram) {
-				return fmt.Errorf("以前の版のNix属性または主コマンドが不正です: %q", name)
+				return fmt.Errorf("invalid Nix attribute or main command in previous-version record: %q", name)
 			}
 			if previous.VersionSpec != "" {
 				requestedPackage := record.PackageName
@@ -373,24 +373,24 @@ func validateState(state lockState) error {
 				}
 				condition, err := parsePackageVersionCondition(requestedPackage + previous.VersionSpec)
 				if err != nil || condition.Kind == versionConditionNone || previous.Attribute == "" || !condition.matches(previous.ResolvedVersion) {
-					return fmt.Errorf("以前の版のバージョン指定が不正です: %q", name)
+					return fmt.Errorf("invalid version condition in previous-version record: %q", name)
 				}
 			} else if previous.ResolvedVersion != "" {
-				return fmt.Errorf("以前の版の解決済みバージョンに指定条件がありません: %q", name)
+				return fmt.Errorf("resolved previous version has no version condition: %q", name)
 			}
 			if len(previous.Commands) == 0 {
-				return fmt.Errorf("以前の版のコマンド一覧が空です: %q", name)
+				return fmt.Errorf("previous-version command list is empty: %q", name)
 			}
 			seen := map[string]bool{}
 			for _, command := range previous.Commands {
 				if !validCommand(command) || command == "mug" || command == "nixmug" || seen[command] {
-					return fmt.Errorf("以前の版のコマンド一覧が不正です: %q", name)
+					return fmt.Errorf("invalid previous-version command list: %q", name)
 				}
 				seen[command] = true
 			}
 		}
 		if record.Attribute != "" && !validNixAttribute(record.Attribute) {
-			return fmt.Errorf("nixpkgs 属性名が不正です: %q", record.Attribute)
+			return fmt.Errorf("invalid Nix attribute: %q", record.Attribute)
 		}
 		if record.VersionSpec != "" {
 			requestedPackage := record.PackageName
@@ -399,38 +399,38 @@ func validateState(state lockState) error {
 			}
 			condition, err := parsePackageVersionCondition(requestedPackage + record.VersionSpec)
 			if err != nil || condition.Kind == versionConditionNone || record.Attribute == "" || !condition.matches(record.ResolvedVersion) {
-				return fmt.Errorf("バージョン指定の記録が不正です: %q", name)
+				return fmt.Errorf("invalid version condition record: %q", name)
 			}
 		} else if record.ResolvedVersion != "" {
-			return fmt.Errorf("解決済みバージョンに指定条件がありません: %q", name)
+			return fmt.Errorf("resolved version has no version condition: %q", name)
 		}
 		if record.MainProgram != "" && !validCommand(record.MainProgram) {
-			return fmt.Errorf("主コマンド名が不正です: %q", record.MainProgram)
+			return fmt.Errorf("invalid main command: %q", record.MainProgram)
 		}
 		if record.Alias != "" {
 			if name != record.Alias || !validName(record.Alias) || record.Alias == "mug" || record.Alias == "nixmug" || !validName(record.PackageName) || record.VersionSpec == "" || record.MainProgram == "" || record.MainProgram == "mug" || record.MainProgram == "nixmug" || len(record.Commands) != 1 || record.Commands[0] != record.Alias {
-				return fmt.Errorf("別名の記録が不正です: %q", name)
+				return fmt.Errorf("invalid alias record: %q", name)
 			}
 		} else if record.PackageName != "" {
-			return fmt.Errorf("別名の元パッケージ名がありません: %q", name)
+			return fmt.Errorf("alias has no source package name: %q", name)
 		}
 		if record.Migration != nil {
 			migration := record.Migration
 			if !filepath.IsAbs(migration.Path) || filepath.Clean(migration.Path) != migration.Path || filepath.Base(migration.Path) == "" || migration.Target == "" || !filepath.IsAbs(migration.ResolvedTarget) || !validNPMName(migration.Package) || knownVersion(migration.Version) == "" || len(record.Commands) != 1 || filepath.Base(migration.Path) != record.Commands[0] {
-				return fmt.Errorf("npm 移行元の記録が不正です: %q", name)
+				return fmt.Errorf("invalid npm migration source record: %q", name)
 			}
 		}
 		commands := append([]string(nil), record.Commands...)
 		sort.Strings(commands)
 		for i, command := range commands {
 			if !validCommand(command) || command == "mug" || command == "nixmug" {
-				return fmt.Errorf("公開コマンド名が不正または予約済みです: %q", command)
+				return fmt.Errorf("invalid or reserved public command name: %q", command)
 			}
 			if i > 0 && commands[i-1] == command {
-				return fmt.Errorf("公開コマンドが重複しています: %q", command)
+				return fmt.Errorf("duplicate public command: %q", command)
 			}
 			if owner, exists := owned[command]; exists && owner != name {
-				return fmt.Errorf("公開コマンド %q は複数のパッケージに登録されています", command)
+				return fmt.Errorf("public command %q is registered to multiple packages", command)
 			}
 			owned[command] = name
 		}
