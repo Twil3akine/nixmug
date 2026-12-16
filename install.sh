@@ -68,6 +68,32 @@ path_contains_local_bin() {
   return 1
 }
 
+# When the script comes from stdin, $0 is the shell. Build a fresh checkout
+# in a private directory and never use the caller's working tree as source.
+install_from_github() (
+  command -v git >/dev/null 2>&1 || fail 'Git is required to download the NixMug source.'
+  command -v go >/dev/null 2>&1 || fail 'Go 1.22 or later is required to build NixMug.'
+  case ${TMPDIR:-/tmp} in
+    /*) ;;
+    *) fail 'TMPDIR must be an absolute path.' ;;
+  esac
+  work=$(mktemp -d "${TMPDIR:-/tmp}/nixmug-install.XXXXXXXX") || fail 'could not create a temporary checkout.'
+  trap 'rm -rf "$work"' 0
+  trap 'exit 1' HUP INT TERM
+  printf 'Downloading NixMug source for this installation...\n'
+  GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 --branch main --single-branch \
+    https://github.com/Twil3akine/nixmug.git "$work/source" </dev/null ||
+    fail 'could not download NixMug. Check your connection and GitHub repository access.'
+  GOWORK=off /bin/sh "$work/source/install.sh" </dev/null
+)
+
+case ${0##*/} in
+  sh|-sh|bash|-bash|dash|zsh|-zsh|ksh)
+    install_from_github
+    exit $?
+    ;;
+esac
+
 [ -n "${HOME-}" ] || fail 'HOME is empty; set it to an absolute home directory and retry.'
 case $HOME in
   /*) ;;
@@ -82,10 +108,12 @@ done
 [ "$HOME" != / ] || fail 'HOME cannot be the filesystem root.'
 [ ! -L "$HOME" ] || fail 'HOME cannot be a symbolic link.'
 [ -d "$HOME" ] || fail "HOME is not an existing directory: $HOME"
-resolved_home=$(CDPATH= cd -P "$HOME" 2>/dev/null && pwd -P) || fail 'HOME cannot be resolved as a physical directory.'
+resolved_home=$(CDPATH='' cd -P "$HOME" 2>/dev/null && pwd -P) || fail 'HOME cannot be resolved as a physical directory.'
 [ "$resolved_home" != / ] || fail 'HOME cannot resolve to the filesystem root.'
 
-SCRIPT_DIR=$(CDPATH= cd "$(dirname "$0")" 2>/dev/null && pwd -P) || fail 'could not locate the source directory.'
+SCRIPT_DIR=$(CDPATH='' cd "$(dirname "$0")" 2>/dev/null && pwd -P) || fail 'could not locate the source directory.'
+[ -f "$SCRIPT_DIR/go.mod" ] && [ -f "$SCRIPT_DIR/main.go" ] && [ -f "$SCRIPT_DIR/internal/cli/run.go" ] ||
+  fail 'expected a NixMug source checkout. Run ./install.sh inside the repository or pipe the installer to sh.'
 BIN_DIR=$HOME/.local/bin
 SHARE_DIR=$HOME/.local/share
 APP_DIR=$SHARE_DIR/nixmug
@@ -142,7 +170,7 @@ if [ "$owned" -eq 0 ]; then
   printf '%s\n' 'nixmug-development-install-v1' > "$tmp_marker"
 fi
 
-(CDPATH= cd "$SCRIPT_DIR" && go build -o "$tmp_bin" .) || fail 'go build failed.'
+(CDPATH='' cd "$SCRIPT_DIR" && go build -trimpath -o "$tmp_bin" .) || fail 'go build failed.'
 chmod 755 "$tmp_bin" || fail "could not set executable permissions: $tmp_bin"
 
 if [ "$owned" -eq 0 ]; then
@@ -169,7 +197,7 @@ if [ "$mug_destination_conflict" -eq 0 ] && [ "$mug_path_conflict" -eq 0 ] && ! 
   ln -s "$REAL_BIN" "$MUG_LINK" || fail "could not create command link: $MUG_LINK"
 fi
 
-printf 'Installed development CLI: %s\n' "$REAL_BIN"
+printf 'Installed NixMug at %s\n' "$REAL_BIN"
 if [ "$mug_destination_conflict" -eq 1 ] || [ "$mug_path_conflict" -eq 1 ]; then
   printf 'An existing mug command was preserved; use the full command: %s\n' "$NIXMUG_LINK"
 fi

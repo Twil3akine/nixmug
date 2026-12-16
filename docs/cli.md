@@ -6,6 +6,21 @@ NixMug keeps one set of packages per user. The working directory does not affect
 
 Check which NixMug build you are running with `mug --version` or `nixmug --version`. A development build shows `dev` and the short Git commit ID when available. A build from a modified checkout also shows `modified`.
 
+## Install from a checkout
+
+The [one-line commands](../README.md#quick-start) run the current installer and build the head of `main`. To review the code before running it, clone the repository yourself. For a specific revision, check it out before reviewing the files.
+
+```sh
+git clone https://github.com/Twil3akine/nixmug.git
+cd nixmug
+git log -1 --oneline
+less install.sh
+./install.sh
+"$HOME/.local/bin/nixmug" --version
+```
+
+The CLI installer needs no administrator access. It leaves Nix and shell settings alone. If Git cannot access a private checkout, confirm that both `gh auth status` and `git ls-remote https://github.com/Twil3akine/nixmug.git HEAD` work. Keep credentials out of command lines and URLs.
+
 ## Setting up Nix
 
 The [source installer](../install.sh) builds NixMug itself and links the CLI into `~/.local/bin`. You can inspect your Mac before installing Nix. To prepare for package management, run the following command.

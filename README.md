@@ -35,14 +35,24 @@ The new `node22` command follows the 22.x series. Your existing `node`, `npm`, a
 
 ## Quick start
 
-NixMug is in early development. Build it from source on an **Apple Silicon Mac** with **Git** and **Go 1.22+**. Mac app management also needs cgo and Apple's command line tools.
+NixMug is in early development for **Apple Silicon Macs**. The [installer](install.sh) builds from source with **Git** and **Go 1.22+**. Use a [current Go patch release](https://go.dev/dl/). Mac app management also needs cgo and Apple's command line tools.
+
+**Private access** · Sign in with [GitHub CLI](https://cli.github.com/) and make sure Git can clone this repository over HTTPS.
 
 ```sh
-git clone https://github.com/Twil3akine/nixmug.git
-cd nixmug
-./install.sh
+gh api repos/Twil3akine/nixmug/contents/install.sh -H 'Accept: application/vnd.github.raw+json' | /bin/sh
+```
+
+**Public access** · The following command works only when the repository is public.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Twil3akine/nixmug/main/install.sh | /bin/sh
+```
+
+Both commands build the latest `main` in a temporary checkout and remove it afterwards. To inspect or pin the source first, follow the [manual installation steps](docs/cli.md#install-from-a-checkout).
+
+```sh
 "$HOME/.local/bin/nixmug" --version
-"$HOME/.local/bin/nixmug" help
 ```
 
 The installer puts `nixmug` in `~/.local/bin` and adds the shorter `mug` if that name is free. Both commands use the same records. If another tool owns `mug`, use `nixmug` in the examples below.
@@ -78,7 +88,7 @@ You can inspect your Mac without Nix. The first `mug install` reuses an existing
 <details>
 <summary><strong>How do I update NixMug itself?</strong></summary>
 
-Rerun `./install.sh` from an updated checkout. Your registered tools and app records stay in place.
+Rerun the same installation command or run `./install.sh` from an updated checkout. Your registered tools and app records stay in place.
 
 </details>
 

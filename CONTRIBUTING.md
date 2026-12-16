@@ -36,12 +36,15 @@ go test -count=1 ./...
 go test -race -count=1 ./...
 CGO_ENABLED=0 go test -count=1 ./...
 go vet ./...
+sh tests/install.sh
 git diff --check
 ```
 
 On macOS 26.2, Go 1.22.12 can produce test binaries that fail to start with `missing LC_UUID load command`. [Go 1.24 and later](https://go.dev/doc/go1.24#linker) include the identifier by default. If you need to test with Go 1.22.12, run `CGO_ENABLED=1 go test -count=1 -ldflags=-linkmode=external ./...` to use Apple's linker.
 
 Format changed Go files with `gofmt`. Keep unrelated changes out of the diff. The cgo-disabled tests cover fallback paths. Test signing, quarantine, running-app identity, and bundle exchange on macOS with cgo enabled.
+
+The installer test simulates a GitHub checkout locally and builds the real CLI in a temporary home. It checks cleanup after a failed download, isolation from the caller's working directory, and preservation of the existing binary after a failed rebuild.
 
 For a local CLI smoke test, use a temporary home and an existing working Nix installation. Avoid putting the host's `~/.local/bin` on the test path. In a fresh directory, install `ripgrep`, open another shell using the same temporary home, and run `rg --version`. Confirm that `mug doctor rg` selects the test link, `mug sync` can repair a missing managed link, and `mug remove ripgrep` leaves unrelated files intact. If the environment already supplies `rg`, test the refusal to overwrite it.
 
