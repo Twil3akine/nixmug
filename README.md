@@ -1,6 +1,6 @@
 # NixMug CLI
 
-このリポジトリ名は `nixbrew` のままです。`mug` と `nixmug` で `setup`、`install`、`upgrade`、`list`、`remove`、`sync`、`run` を実行し、状態は `$HOME/.local/share/nixmug/nixmug.lock` に保存します。
+NixMug は、Apple Silicon Mac でソフトの導入元や更新候補をまとめて確認し、Nix を使って CLI の版を管理するツールです。`mug` と `nixmug` は同じコマンドです。
 
 ## 必要なもの
 
@@ -47,6 +47,9 @@ mug install ripgrep fd
 mug install nodejs@22 --as node22          # 主コマンドを node22 で公開
 mug install nodejs@22.1.0 --as node2210    # 22.1.0 を別名で固定
 mug list
+mug list --all           # Mac 上のほかの管理元も含めて表示
+mug update               # 更新候補や重複を確認
+mug update codex rg      # 複数の名前やコマンドに絞って確認
 mug doctor codex
 mug migrate codex
 mug migrate codex --from /opt/homebrew/bin/codex --to codex
@@ -65,7 +68,9 @@ mug run ripgrep --version
 mug remove ripgrep fd
 ```
 
-`install` と `remove` は複数のパッケージ名を指定できます。`upgrade` は指定した対象だけを更新し、名前を省略するか `--all` を付けると NixMug 管理下の全パッケージを更新します。既存の `rg` などと競合する場合は、既存コマンドを上書きしたり実行先を自動で切り替えたりしません。
+`mug update` は [導入元と更新候補の一括確認](docs/updates.md) を行います。Home Manager、Homebrew、App Store、アプリ内更新なども調べます。ソフトや設定は変更しません。
+
+`install` と `remove` には複数のパッケージ名を指定できます。`mug upgrade` は NixMug に登録した CLI を更新します。対象名を省略するか `--all` を付けると、固定版を除く登録済みの CLI が対象です。既存の `rg` などと競合する場合、既存コマンドを上書きしたり実行先を自動で切り替えたりしません。
 
 `mug app list` はアプリ別DMG定義とNixMugが記録したアプリの状態を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。管理アプリの状態では、起動中コード・配置先のディスク版・Nixから復元できる記録版を分けて示します。起動中コードはPIDに対応する署名情報のCDHashを既知の記録と照合し、ディスク上のInfo.plistだけから起動版を推測しません。旧記録、複数プロセス、別パス、署名やCDHashの照合不能は「不明」または「未検証」と表示します。検出は管理記録にあるbundle IDとパスだけを使い、ネット照会やアプリ起動はしません。トップレベルの `mug list` と `mug sync` でも状態を表示します。`mug app sync [NAME]` は差分を表示し、記録版と完全一致する場合は何も変更せず成功します。既存bundleは自動で置き換えません。`mug app adopt NAME` は管理記録のNix固定DMGを再検証し、そのDMG内の署名済みアプリからSparkleまたはElectron generic HTTPSの更新設定を読みます。Nani/Pacoは従来の組み込み公式feed経路を使い、他の管理済みアプリは固定DMG内に対応する署名済み設定がある場合に限り採用できます。Sparkleでは `SURequireSignedFeed` が省略された場合に既定値falseを使います。trueならfeed署名を必須にし、feed署名が提示されれば設定にかかわらず検証します。DMGのEd25519署名は常に必須です。Electronではgeneric HTTPS feedのサイズ・SHA-512を照合します。どちらもDeveloper ID署名、bundle ID/version/build/アーキテクチャとアプリ全体のファイルおよびsymlinkを照合した後、自己更新版を復元対象に採用します。設定や署名方式が未対応または不完全な場合は拒否します。外部.appを記録した場合、adoptとrestoreはその.app自体を書き換えません。直前の復元可能版を1世代保持します。自己更新版と起動中コードの別パス・照合不能はadoptで取り込まず、終了後に再確認します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。
 
