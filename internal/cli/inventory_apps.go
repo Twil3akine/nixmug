@@ -48,9 +48,6 @@ func readInventoryPlist(ctx context.Context, path string) (inventoryPlist, error
 // into bundles, hidden folders or linked directories.
 func inventoryAppPaths(root string, depth int, out map[string]bool) error {
 	files, err := os.ReadDir(root)
-	if err != nil {
-		return err
-	}
 	for _, f := range files {
 		if strings.HasPrefix(f.Name(), ".") {
 			continue
@@ -73,12 +70,12 @@ func inventoryAppPaths(root string, depth int, out map[string]bool) error {
 			continue
 		}
 		if depth > 0 && f.IsDir() {
-			if err := inventoryAppPaths(path, depth-1, out); err != nil {
-				return err
+			if childErr := inventoryAppPaths(path, depth-1, out); childErr != nil && !errors.Is(childErr, os.ErrNotExist) && err == nil {
+				err = childErr
 			}
 		}
 	}
-	return nil
+	return err
 }
 
 func collectInstalledApps(ctx context.Context, paths userPaths, items []inventoryItem) ([]inventoryItem, []string) {

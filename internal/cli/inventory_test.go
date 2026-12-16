@@ -93,6 +93,26 @@ func TestInventoryConflictsShowExecutableOnPath(t *testing.T) {
 	}
 }
 
+func TestInventoryContinuesAfterUnreadableAppFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires ordinary directory permissions")
+	}
+	root := t.TempDir()
+	locked := filepath.Join(root, "A_Locked")
+	app := filepath.Join(root, "Tools", "Z_Demo.app")
+	if err := os.MkdirAll(app, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(locked, 0000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
+	found := map[string]bool{}
+	if err := inventoryAppPaths(root, 2, found); !os.IsPermission(err) || !found[app] {
+		t.Fatalf("expected a partial result with a warning: %v %v", found, err)
+	}
+}
+
 func TestInventoryHomebrewAndInstalledBundleDrift(t *testing.T) {
 	root := t.TempDir()
 	cask := filepath.Join(root, "Caskroom", "demo")
