@@ -191,6 +191,87 @@ func copyTree(src, dst string) error {
 	})
 }
 
+func TestCatalogInstallRollsBackOnlyNewRecordAndRoot(t *testing.T) {
+	f := setupRestoreFixture(t)
+	rec := setupImportFixture(t).record
+	payload := []byte("cached dmg")
+	hash := sha256.Sum256(payload)
+	rec.DMGSHA256, rec.DMGSize = hex.EncodeToString(hash[:]), int64(len(payload))
+	data, err := json.Marshal([]Distribution{appDistributionFromRecord(rec)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldFile, oldTool := appCatalogFile, appToolRunner
+	t.Cleanup(func() { appCatalogFile, appToolRunner = oldFile, oldTool })
+	appCatalogFile = filepath.Join(f.dir, "catalog.json")
+	if err := os.WriteFile(appCatalogFile, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cache := filepath.Join(f.dir, "downloads")
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cache, rec.DMGSHA256+".dmg"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	attempted := false
+	appToolRunner = func(name string, args ...string) (string, error) {
+		switch name {
+		case "nix-store":
+			if args[0] == "--add-root" {
+				return "", os.Symlink("/nix/store/test-catalog", args[1])
+			}
+			return "/nix/store/test-catalog", nil
+		case "hdiutil":
+			attempted = true
+		}
+		return "", errors.New("simulated installation failure")
+	}
+	if code := installApp(rec.Name); code == 0 || !attempted {
+		t.Fatalf("install exit=%d attempted=%v", code, attempted)
+	}
+	state, err := readAppState(f.statePath)
+	if err != nil || len(state.Apps) != 1 || state.Apps[f.current.Name].StorePath != f.current.StorePath {
+		t.Fatalf("unexpected records after failure: %+v %v", state, err)
+	}
+	if _, err := os.Lstat(filepath.Join(f.roots, rec.Name+"-"+rec.DMGSHA256)); !os.IsNotExist(err) {
+		t.Fatalf("failed install left a new root: %v", err)
+	}
+}
+
+func TestCatalogInstallRecoversOnlyStoppedMissingManagedApps(t *testing.T) {
+	f := setupRestoreFixture(t)
+	if err := os.Rename(f.target, filepath.Join(t.TempDir(), "removed.app")); err != nil {
+		t.Fatal(err)
+	}
+	oldTool := appToolRunner
+	t.Cleanup(func() { appToolRunner = oldTool })
+	attempts := 0
+	appToolRunner = func(name string, args ...string) (string, error) {
+		if name == "hdiutil" && args[0] == "attach" {
+			attempts++
+		}
+		return "", errors.New("stop before mounting")
+	}
+	stopped := appRunningCode
+	appRunningCode = func(string) (macos.RunningCode, error) { return macos.RunningCode{Found: true}, nil }
+	if installApp(f.current.Name) == 0 || attempts != 0 {
+		t.Fatal("attempted to restore a running app")
+	}
+	appRunningCode = stopped
+	if installApp(f.current.Name) == 0 || attempts != 1 {
+		t.Fatal("a stopped, missing managed app should reach DMG verification")
+	}
+	rec := f.current
+	rec.InstalledPath, rec.Placement = filepath.Join(t.TempDir(), rec.BundleName), "external"
+	if err := writeAppState(f.statePath, appState{Version: 1, Apps: map[string]Record{rec.Name: rec}}); err != nil {
+		t.Fatal(err)
+	}
+	if installApp(rec.Name) == 0 || attempts != 1 {
+		t.Fatal("attempted to reinstall an external app")
+	}
+}
+
 func TestFetchAndPinAppUsesFixedHashAndIndirectRoot(t *testing.T) {
 	oldTool, oldClient, oldHome := appToolRunner, appHTTPClient, os.Getenv("HOME")
 	defer func() { appToolRunner, appHTTPClient = oldTool, oldClient; _ = os.Setenv("HOME", oldHome) }()

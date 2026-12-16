@@ -76,6 +76,11 @@ func syncApps(name string) int {
 		console.Error("cannot read app records", err)
 		return 1
 	}
+	return syncAppRecords(name, dir, roots, dest, state)
+}
+
+// The caller holds the app lock and has checked for pending restores.
+func syncAppRecords(name, dir, roots, dest string, state appState) int {
 	names := make([]string, 0)
 	if name != "" {
 		names = append(names, name)
@@ -170,13 +175,15 @@ func syncApps(name string) int {
 			continue
 		}
 		if pinned.StorePath != record.StorePath {
-			record = pinned
-			state.Apps[n] = record
+			state.Apps[n] = pinned
 			if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
+				state.Apps[n] = record
+				removeOwnedAppRoot(roots, pinned)
 				fmt.Fprintf(os.Stderr, "%s: cannot update Nix record: %v\n", n, err)
 				failed = true
 				continue
 			}
+			record = pinned
 		}
 		if err := materializeApp(record, roots, dest); err != nil {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", n, err)
@@ -242,45 +249,24 @@ func mutateApp(name string) int {
 		return 1
 	}
 	if rec, exists := state.Apps[name]; exists {
+		if rec.Placement == "external" {
+			fmt.Fprintf(os.Stderr, "%s: already tracked as an external app. Use `mug app restore %s` to verify its DMG.\n", name, name)
+			return 1
+		}
 		if _, err := os.Lstat(rec.InstalledPath); err == nil {
 			fmt.Fprintf(os.Stderr, "%s: managed app is already on disk. It will not be overwritten automatically.\n", name)
 			return 1
+		} else if !errors.Is(err, os.ErrNotExist) {
+			console.Error("cannot inspect the install location", err)
+			return 1
 		}
-		if errors.Is(err, os.ErrNotExist) {
-			if err := validateAppRecord(rec, roots, dest); err != nil {
-				console.Error("cannot verify Nix record", err)
-				return 1
-			}
-			pinned, err := ensureAppPinned(dir, roots, rec)
-			if err != nil {
-				console.Error("cannot fetch pinned DMG", err)
-				return 1
-			}
-			if pinned.StorePath != rec.StorePath {
-				rec = pinned
-				state.Apps[name] = rec
-				if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
-					console.Error("cannot update Nix record", err)
-					return 1
-				}
-			}
-			if code := syncOne(rec, roots, dest); code != 0 {
-				return code
-			}
-			hash, err := verifiedInstalledCDHash(rec)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "%s: restored on disk, but could not record the CDHash. State is unverified: %v\n", name, err)
-				return 1
-			}
-			rec.BundleCDHash = hash
-			state.Apps[name] = rec
-			if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
-				console.Error("cannot save CDHash to Nix record", err)
-				return 1
-			}
-			return 0
+		return syncAppRecords(name, dir, roots, dest, state)
+	}
+	for key, existing := range state.Apps {
+		if existing.BundleID == d.BundleID || existing.BundleName == d.BundleName || filepath.Clean(existing.InstalledPath) == filepath.Join(dest, d.BundleName) {
+			fmt.Fprintf(os.Stderr, "%s: conflicts with managed app %s. The existing record is unchanged.\n", name, key)
+			return 1
 		}
-		return 1
 	}
 	if _, err := os.Lstat(filepath.Join(dest, d.BundleName)); err == nil {
 		fmt.Fprintln(os.Stderr, "Install path already exists. Refusing to overwrite it.")
@@ -289,41 +275,44 @@ func mutateApp(name string) int {
 		console.Error("cannot inspect the install location", err)
 		return 1
 	}
+	if err := ensureImportAppStopped(d.BundleID); err != nil {
+		console.Error("cannot install a catalog app while its running state is unknown or active", err)
+		return 1
+	}
 	rec, err := fetchAndPinApp(dir, roots, d)
 	if err != nil {
 		console.Error("cannot verify and pin app DMG", err)
 		return 1
 	}
-	rec.InstalledPath = filepath.Join(dest, d.BundleName)
+	rec.InstalledPath, rec.SourceKind = filepath.Join(dest, d.BundleName), "catalog"
+	rec.BundleCDHash, rec.BundleDigest, err = inspectPinnedApp(rec)
+	if err != nil {
+		removeOwnedAppRoot(roots, rec)
+		console.Error("cannot verify the pinned app bundle", err)
+		return 1
+	}
+	statePath := filepath.Join(dir, "apps.json")
 	state.Apps[name] = rec
-	if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
+	if err := writeAppState(statePath, state); err != nil {
 		removeOwnedAppRoot(roots, rec)
 		console.Error("cannot save Nix record", err)
 		return 1
 	}
 	if err := materializeApp(rec, roots, dest); err != nil {
 		console.Error("cannot install app", err)
+		if rollbackErr := rollbackUnverifiedAppInstall(statePath, roots, rec, writeAppState); rollbackErr != nil {
+			console.Error("cannot roll back the catalog app record and root", rollbackErr)
+		}
 		return 1
 	}
-	hash, err := verifiedInstalledCDHash(rec)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s: installed on disk, but could not record the CDHash. Restore version is unverified: %v\n", rec.Name, err)
-		return 1
-	}
-	rec.BundleCDHash = hash
-	state.Apps[rec.Name] = rec
-	if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
-		console.Error("cannot save CDHash to Nix record", err)
+	if _, err := verifiedInstalledCDHash(rec); err != nil {
+		console.Error("cannot verify the installed catalog app", err)
+		if rollbackErr := rollbackUnverifiedAppInstall(statePath, roots, rec, writeAppState); rollbackErr != nil {
+			console.Error("cannot roll back the catalog app record and root", rollbackErr)
+		}
+		reportUnverifiedPublishedApp(rec)
 		return 1
 	}
 	fmt.Printf("Installed %s %s at %s\n", name, d.Version, rec.InstalledPath)
-	return 0
-}
-func syncOne(rec Record, roots, dest string) int {
-	if err := materializeApp(rec, roots, dest); err != nil {
-		console.Error("cannot restore missing managed app", err)
-		return 1
-	}
-	fmt.Printf("%s: restored missing app\n", rec.Name)
 	return 0
 }
