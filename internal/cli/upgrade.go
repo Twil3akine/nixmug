@@ -233,6 +233,8 @@ func upgrade(names []string) int {
 		state = updated
 		if old.Output == newRecord.Output {
 			fmt.Printf("%s executable is unchanged. NixMug refreshed the nixpkgs revision (%s)\n", name, shortRevision(latest))
+		} else if sameVersion {
+			fmt.Printf("%s switched to a new build of the same version (%s)\n", name, shortRevision(latest))
 		} else {
 			fmt.Printf("%s upgraded (%s)\n", name, shortRevision(latest))
 		}

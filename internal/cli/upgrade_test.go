@@ -77,8 +77,12 @@ func TestFailedVersionCheckPreservesDistinctRollbackAndAllowsRetry(t *testing.T)
 	// A rebuild at a different store path has the same upstream version.
 	script := strings.ReplaceAll(fakeNixScript, "14.1.2", "14.1.1")
 	testfixture.WriteExecutable(t, filepath.Join(h.fakeBin, "nix"), script)
-	if code, _, err := h.invoke(t, dir, "upgrade", "ripgrep"); code != 0 || h.lock(t)["ripgrep"] != revThree {
-		t.Fatalf("retry failed: %s", err)
+	code, out, stderr := h.invoke(t, dir, "upgrade", "ripgrep")
+	if code != 0 || h.lock(t)["ripgrep"] != revThree {
+		t.Fatalf("retry failed: %s", stderr)
+	}
+	if !strings.Contains(out, "new build of the same version") || strings.Contains(out, "ripgrep upgraded") {
+		t.Fatalf("misleading rebuild message: %s", out)
 	}
 	if code, _, err := h.invoke(t, dir, "rollback", "ripgrep"); code != 0 || h.lock(t)["ripgrep"] != revOne {
 		t.Fatalf("rollback to the previous distinct version failed: %s", err)
