@@ -89,7 +89,9 @@ The first command checks for new versions. The second changes registered package
 
 New packages normally use `nixpkgs-unstable`. Records from `master` keep that branch for updates, sync, and rollback. A GitHub rate limit can trigger one `git ls-remote` lookup on the same branch. Git must be available for that fallback. A new nixpkgs revision can point to the same executable, in which case the CLI says the executable is unchanged.
 
-Each managed name can retain one previous distinct version. A failed upgrade, a rebuild of the same version, or `mug sync` preserves the previous version. Rollback swaps the two records. It uses the previous revision without looking up the newest one. If the old output is missing, NixMug tries to rebuild it and keeps the current version if the rebuild fails. An ordinary upgrade rejects a downgrade when both versions can be compared reliably.
+Each managed name can retain one previous distinct version. A failed upgrade, a rebuild of the same version, or `mug sync` preserves the previous version. Rollback swaps the two records. It uses the previous revision without looking up the newest one. If the old output is missing, NixMug tries to rebuild it and keeps the current version if the rebuild fails.
+
+An upgrade skips a package if the candidate is older or NixMug cannot verify the version change. The current command and its rollback record stay in place. Other packages can still upgrade. The command exits with an error and shows how to retry the skipped packages.
 
 ## Conflicts and npm migration
 

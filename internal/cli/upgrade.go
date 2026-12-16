@@ -179,20 +179,18 @@ func upgrade(names []string) int {
 			newRecord.ResolvedVersion = old.ResolvedVersion
 			newRecord.MainProgram = old.MainProgram
 		}
-		oldVersion, oldKnown, oldVersionErr := evalPackageVersion(context.Background(), "nix", old.Revision, packageAttribute(name, old))
-		newVersion, newKnown, newVersionErr := evalPackageVersion(context.Background(), "nix", newRecord.Revision, packageAttribute(name, newRecord))
-		if oldVersionErr == nil && newVersionErr == nil && oldKnown && newKnown {
-			if compared, compareErr := versions.CompareSemver(newVersion, oldVersion); compareErr == nil && compared < 0 {
-				console.Error("Upgrade canceled for "+name, fmt.Errorf("Upgrade candidate %s is older than the current version %s. NixMug will not downgrade it. Only an explicit rollback can restore an earlier version.", newVersion, oldVersion))
+		sameVersion := samePackageVersion(old, newRecord)
+		if !sameVersion && condition.Kind == versionConditionNone {
+			sameVersion, err = checkUpgradeVersions(name, old, newRecord)
+			if err != nil {
+				console.Error("Upgrade canceled for "+name, err)
 				failed = true
 				retryNames = append(retryNames, name)
-				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
+				if cleanupErr := forgetRoot(paths, newRecord.Root, newRecord.Output); cleanupErr != nil {
+					reportRootCleanupFailure(paths, name, newRecord, cleanupErr)
+				}
 				continue
 			}
-		}
-		sameVersion := samePackageVersion(old, newRecord)
-		if oldVersionErr == nil && newVersionErr == nil && oldKnown && newKnown {
-			sameVersion = oldVersion == newVersion
 		}
 		newRecord.Previous = old.Previous
 		if !sameVersion {
@@ -228,6 +226,7 @@ func upgrade(names []string) int {
 			}
 			console.Error("Could not save user state", err)
 			failed = true
+			retryNames = append(retryNames, name)
 			_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
 			continue
 		}
@@ -255,4 +254,39 @@ func upgrade(names []string) int {
 		printManagedPackagePathStatus(paths, state, name, true)
 	}
 	return exitCode(failed)
+}
+
+// A different store output can be a rebuild of the same version. Verify both
+// sides before publishing links or replacing the previous distinct version.
+func checkUpgradeVersions(name string, old, next packageRecord) (bool, error) {
+	binary, err := nix.Locate()
+	if err != nil {
+		return false, err
+	}
+	readVersion := func(record packageRecord) (string, error) {
+		version, missing, err := evalNixString(context.Background(), binary, record.Revision, packageAttribute(name, record), "version")
+		if err != nil {
+			return "", err
+		}
+		if missing || version == "" {
+			return "", fmt.Errorf("missing package version at nixpkgs %s", shortRevision(record.Revision))
+		}
+		return version, nil
+	}
+	current, err := readVersion(old)
+	if err != nil {
+		return false, fmt.Errorf("could not verify the installed version: %w", err)
+	}
+	candidate, err := readVersion(next)
+	if err != nil {
+		return false, fmt.Errorf("could not verify the candidate version: %w", err)
+	}
+	cmp, ok := versions.Compare(candidate, current)
+	if !ok {
+		return false, fmt.Errorf("cannot safely compare installed version %q with candidate %q", current, candidate)
+	}
+	if cmp < 0 {
+		return false, fmt.Errorf("Upgrade candidate %s is older than the current version %s. NixMug will not downgrade it. Only an explicit rollback can restore an earlier version.", candidate, current)
+	}
+	return cmp == 0, nil
 }

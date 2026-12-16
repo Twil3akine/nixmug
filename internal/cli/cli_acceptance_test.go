@@ -639,6 +639,8 @@ case "$1" in
         exit 0
       fi
     fi
+    # These fixture packages share the versions emitted by the build case.
+    case "$attr:$field" in alpha:version|beta:version|codex:version) attr=ripgrep ;; esac
     case "$rev:$attr:$field" in
       1111111111111111111111111111111111111111:ripgrep:version) printf '"14.1.0"\n' ;;
       2222222222222222222222222222222222222222:ripgrep:version) printf '"14.1.1"\n' ;;
