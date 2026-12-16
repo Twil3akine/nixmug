@@ -18,7 +18,18 @@ import (
 	"nixmug/internal/versions"
 )
 
-const migrationHelp = `Move one global npm command to NixMug
+const migrationHelp = `Move software to NixMug
+
+Homebrew
+  mug migrate --brew                      Preview installed Casks
+  mug migrate --brew NAME... --apply      Verify each transfer before confirmation
+  mug migrate --brew NAME --from DMG --apply
+
+Use an exact DMG path or HTTPS URL for an older app. Eligible apps stay
+in place. The old Cask record moves to a private backup after verification.
+No uninstaller runs. See the Mac apps guide for supported installations.
+
+Global npm
 
   mug migrate COMMAND [--from PATH] [--to PACKAGE] [--apply]
 
@@ -44,6 +55,9 @@ type npmMigrationCandidate struct {
 }
 
 func migrateCommand(args []string) int {
+	if len(args) > 0 && args[0] == "--brew" {
+		return migrateBrew(args[1:])
+	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		fmt.Print(migrationHelp)
 		return 0

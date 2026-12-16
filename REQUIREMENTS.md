@@ -12,7 +12,7 @@ This document describes the current scope and the behavior changes must preserve
 | Global npm tools | Preview multiple installations and switch one eligible executable link after confirmation | The npm package, npm settings, unselected copies, and unsupported links |
 | Existing Nix profiles and Home Manager | Inspect sources and duplicate commands, compare installed versions | Profile changes, package declarations, configuration files, and activation |
 | nix-darwin | Read selected locks and the active system version | System packages, services, defaults, system generations, and Homebrew activation |
-| Homebrew | Check releases, install eligible DMGs independently, or delegate selected Cask operations to Homebrew after confirmation | Formula management, Brewfiles, taps, hooks, privileged installation steps, and existing receipts |
+| Homebrew | Check releases, install eligible DMGs independently, transfer verified Cask registrations with a backup, or delegate selected Cask operations after confirmation | Formula management, Brewfiles, taps, hooks, privileged installation steps and unsupported receipts |
 | Mac apps | Manage selected DMGs, verify in-app changes, restore managed copies, and retain restore inputs for imported apps | Application settings, user files, App Store purchases, and updates by the original owner |
 | Other tools | Discover supported installations and delegate updates of explicitly listed npm, uv and Cargo tools | Provider state, recovery, mise, vendor updaters and private registries |
 

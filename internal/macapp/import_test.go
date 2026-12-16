@@ -19,6 +19,41 @@ import (
 	"nixmug/internal/macos"
 )
 
+func TestCaskCopyChecksFullContentsAndExactModes(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "data")
+	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dmg, err := appBundleDigest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := bundleCopyDigest(dir, true)
+	if err != nil || dmg == installed {
+		t.Fatalf("expected separate hashes: %v", err)
+	}
+	r := Record{Placement: "external", BundleDigest: dmg, InstalledDigest: installed}
+	for _, tc := range []struct {
+		mode  os.FileMode
+		data  string
+		match bool
+	}{
+		{0644, "original", true}, {0600, "original", false}, {0755, "original", false}, {0664, "original", false}, {0644, "modified", false},
+	} {
+		if err := os.WriteFile(file, []byte(tc.data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(file, tc.mode); err != nil {
+			t.Fatal(err)
+		}
+		got, err := appBundleDigest(dir)
+		if err != nil || (got == r.diskDigest()) != tc.match {
+			t.Fatalf("mode %o content %s: %v", tc.mode, tc.data, err)
+		}
+	}
+}
+
 func TestIntelRecoveryRequiresExternalSignedIntelOnlyApp(t *testing.T) {
 	old := appArch
 	appArch = "arm64"

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -17,6 +19,43 @@ import (
 )
 
 const maxConfigSize = 1 << 20
+
+// Remove only the selected provider value. Keep comments, ordering, other
+// tables and multiline formatting, and verify the whole parsed document.
+func (cfg *userConfig) withoutCask(token string) (*userConfig, error) {
+	t, found := cfg.providers[token]
+	if !found {
+		return cfg, nil
+	}
+	if t != (providerTarget{"cask", token}) {
+		return nil, errors.New("the configured provider does not match the official Cask")
+	}
+	var want map[string]map[string]any
+	if _, err := toml.Decode(string(cfg.raw), &want); err != nil {
+		return nil, err
+	}
+	values, _ := want["providers"]["cask"].([]any)
+	idx := slices.Index(values, any(token))
+	if idx < 0 {
+		return nil, errors.New("missing Cask declaration")
+	}
+	want["providers"]["cask"] = slices.Delete(values, idx, idx+1)
+	expr := regexp.MustCompile(`["']` + regexp.QuoteMeta(token) + `["'](?:[ \t]*,)?`)
+	for _, at := range expr.FindAllIndex(cfg.raw, 16) {
+		start := bytes.LastIndexByte(cfg.raw[:at[0]], '\n') + 1
+		if n := bytes.IndexByte(cfg.raw[at[1]:], '\n'); n >= 0 &&
+			len(bytes.TrimSpace(cfg.raw[start:at[0]])) == 0 &&
+			len(bytes.TrimSpace(cfg.raw[at[1]:at[1]+n])) == 0 {
+			at[0], at[1] = start, at[1]+n+1
+		}
+		data := slices.Delete(slices.Clone(cfg.raw), at[0], at[1])
+		var got map[string]map[string]any
+		if _, err := toml.Decode(string(data), &got); err == nil && reflect.DeepEqual(want, got) {
+			return parseConfig(data)
+		}
+	}
+	return nil, errors.New("cannot safely remove this Cask from providers.cask")
+}
 
 func readConfigFile(paths userPaths) ([]byte, error) {
 	if _, err := os.Lstat(configPath(paths)); errors.Is(err, os.ErrNotExist) {

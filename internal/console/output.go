@@ -31,7 +31,8 @@ Manage CLI tools
   mug run NAME [ARGS...]                Run the recorded package through Nix
   mug remove NAME...                    Remove managed CLI tools
   mug migrate COMMAND                   Preview a switch from global npm to NixMug
-  mug migrate --help                    See how to switch one command safely
+  mug migrate --brew [NAME...]          Preview Homebrew transfers, add --apply to confirm
+  mug migrate --help                    See how to switch providers safely
 
 Use configured providers
   mug upgrade --external [NAME...]      Confirm updates through the current provider

@@ -148,7 +148,7 @@ NixMug records the nixpkgs revision and keeps the current and previous distinct 
 - **CLI tools** · Install, alias, upgrade, run, roll back, and remove [NixMug packages](docs/cli.md). Packages are per user. Automatic project switching is still a [proposal](docs/project-management.md).
 - **Mac apps** · Install from the [catalog](apps/README.md), a compatible Cask, or a supported DMG. Import an existing app in place and keep its verified restore DMG in Nix. After an in-app update, [`mug app adopt NAME`](docs/apps.md) can record the new version if verification succeeds.
 - **Signed installers** · Preview a [PKG import](docs/apps.md#signed-macos-installers) against the installed app and its receipts. Save a matching recovery package with `mug pkg import ./Example.pkg --apply`.
-- **Existing installations** · Import matching Nix CLI tools from your pinned nixpkgs revision. Inspect Home Manager, nix-darwin, Nix profiles, Homebrew and supported App Store records. Migrate supported global npm links after confirmation.
+- **Existing installations** · Import matching Nix CLI tools from your pinned nixpkgs revision. Preview a [Homebrew transfer](docs/apps.md#move-a-homebrew-cask) with `mug migrate --brew`. Move supported Casks in place or migrate global npm commands after confirmation.
 
 Cask support covers a subset of single-app DMGs. For a local PKG, `mug pkg install` can open Apple's Installer after review. ZIP archives, arbitrary installation scripts and App Store purchases are outside the app installer. An unknown update result means the check was inconclusive.
 

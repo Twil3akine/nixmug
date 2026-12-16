@@ -200,6 +200,7 @@ func inspectExternalApp(path string, expected Record) error {
 	if err != nil || filepath.Clean(resolved) != filepath.Clean(path) {
 		return errors.New("refusing existing .app because its resolved path is ambiguous")
 	}
+	expected.BundleDigest = expected.diskDigest()
 	cdhash, digest, err := appBundleInspector(path, expected)
 	if err != nil {
 		return err
@@ -237,6 +238,48 @@ func ensureImportAppStopped(bundleID string) error {
 }
 
 func importApp(path, source string) int {
+	return importExternal(path, source, nil)
+}
+
+// ImportCask lets the CLI show the verified recovery input and the intended
+// Homebrew change in one confirmation. Normal app imports remain strict.
+func ImportCask(path, source string, confirm func(Record) bool) int {
+	return importExternal(path, source, confirm)
+}
+
+// WithCaskRecovery keeps the recovery record locked while the caller retires
+// the Cask. This also covers retries after a previous config write failed.
+func WithCaskRecovery(path string, fn func(Record) error) error {
+	_, unlock, err := LockRecords()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	records, warnings := InventoryRecords()
+	rec, ok := records[path]
+	if len(warnings) != 0 || !ok || rec.Placement != "external" || rec.AdHoc || rec.TeamID == "" || rec.BundleCDHash == "" || rec.BundleDigest == "" {
+		return errors.New("no verified external app record at the Cask path")
+	}
+	_, roots, _, err := appStatePaths()
+	if err != nil {
+		return err
+	}
+	if target, err := os.Readlink(filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)); err != nil || target != rec.StorePath {
+		return errors.New("missing or changed app recovery root")
+	}
+	if _, _, err := inspectPinnedApp(rec); err != nil {
+		return err
+	}
+	if err := inspectExternalApp(path, rec); err != nil {
+		return err
+	}
+	if err := ensureImportAppStopped(rec.BundleID); err != nil {
+		return err
+	}
+	return fn(rec)
+}
+
+func importExternal(path, source string, confirmCask func(Record) bool) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "app import is available only on Apple Silicon macOS")
 		return 1
@@ -281,7 +324,24 @@ func importApp(path, source string) int {
 		fmt.Fprintln(os.Stderr, "specified .app name does not match the verified distribution .app")
 		return 1
 	}
-	if err := inspectExternalApp(path, rec); err != nil {
+	rec.InstalledPath, rec.Placement = path, "external"
+	err = inspectExternalApp(path, rec)
+	if err != nil && confirmCask != nil && !rec.AdHoc && rec.TeamID != "" {
+		// Homebrew may copy a signed bundle with different read permissions.
+		// Keep two strict hashes so both trees can be verified independently.
+		_, _, err = inspectCandidateAppDMGWith(prepared.dmg, rec, func(src, hash, digest string) error {
+			if !strings.EqualFold(hash, rec.BundleCDHash) || digest != rec.BundleDigest {
+				return errors.New("Cask source changed during verification")
+			}
+			copyDigest, err := bundleCopyDigest(src, true)
+			if err != nil {
+				return err
+			}
+			rec.InstalledDigest = copyDigest
+			return inspectExternalApp(path, rec)
+		})
+	}
+	if err != nil {
 		console.Error("cannot compare existing .app with distribution DMG", err)
 		return 1
 	}
@@ -299,8 +359,10 @@ func importApp(path, source string) int {
 		console.Error("import aborted because an app with the same bundle ID is running or its state is unknown", err)
 		return 1
 	}
-	rec.InstalledPath, rec.Placement = path, "external"
-	if !appImportConfirmer(path, rec) {
+	if confirmCask == nil {
+		confirmCask = func(r Record) bool { return appImportConfirmer(path, r) }
+	}
+	if !confirmCask(rec) {
 		fmt.Fprintln(os.Stderr, "Confirmation declined. The Nix record and root are unchanged.")
 		return 1
 	}
@@ -332,6 +394,7 @@ func importApp(path, source string) int {
 		return 1
 	}
 	pinned.InstalledPath, pinned.Placement = path, "external"
+	pinned.InstalledDigest = rec.InstalledDigest
 	pinned.SignatureSubject, pinned.BundleCDHash, pinned.BundleDigest = rec.SignatureSubject, rec.BundleCDHash, rec.BundleDigest
 	pinned.SourceKind, pinned.SourceCatalog, pinned.SourceToken, pinned.SourceMetadataSHA256 = rec.SourceKind, rec.SourceCatalog, rec.SourceToken, rec.SourceMetadataSHA256
 	if err := validateAppRecord(pinned, roots, dest); err != nil {

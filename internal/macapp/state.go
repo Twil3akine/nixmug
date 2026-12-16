@@ -37,6 +37,7 @@ type Record struct {
 	Placement                string                     `json:"placement,omitempty"`
 	BundleCDHash             string                     `json:"bundle_cdhash,omitempty"`
 	BundleDigest             string                     `json:"bundle_digest,omitempty"`
+	InstalledDigest          string                     `json:"installed_digest,omitempty"`
 	SourceKind               string                     `json:"source_kind,omitempty"`
 	SourceCatalog            string                     `json:"source_catalog,omitempty"`
 	SourceToken              string                     `json:"source_token,omitempty"`
@@ -214,7 +215,17 @@ func writeAppState(path string, s appState) error {
 	return os.Rename(tmp, path)
 }
 
+func (rec Record) diskDigest() string {
+	if rec.Placement == "external" && rec.InstalledDigest != "" {
+		return rec.InstalledDigest
+	}
+	return rec.BundleDigest
+}
+
 func validateAppRecord(rec Record, roots, dest string) error {
+	if rec.InstalledDigest != "" && (rec.Placement != "external" || rec.AdHoc || !sha256Hex.MatchString(rec.InstalledDigest) || !sha256Hex.MatchString(rec.BundleDigest)) {
+		return errors.New("invalid installed Cask digest")
+	}
 	validSource := strings.HasPrefix(rec.SourceURL, "https://") && rec.SourceKind != "direct-local"
 	if rec.SourceKind == "direct-local" {
 		validSource = validateLocalDMGOrigin(rec.SourceURL) == nil

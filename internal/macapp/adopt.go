@@ -199,6 +199,13 @@ func inspectAppBundleForAdoption(path string, rec Record) (string, string, error
 }
 
 func appBundleDigest(root string) (string, error) {
+	return bundleCopyDigest(root, false)
+}
+
+// Compute the exact result of a Cask copy that widened owner-only regular
+// data files from 0600 to 0644. Neither tree is modified. Never mask execute
+// bits, write access, symlink targets, or later changes to the installed copy.
+func bundleCopyDigest(root string, caskCopy bool) (string, error) {
 	rootInfo, err := os.Lstat(root)
 	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
 		return "", errors.New("bundle is not a regular directory")
@@ -232,6 +239,12 @@ func appBundleDigest(root string) (string, error) {
 			return "", err
 		}
 		mode := info.Mode()
+		if mode&(os.ModeSetuid|os.ModeSetgid|os.ModeSticky) != 0 {
+			return "", fmt.Errorf("special permission bits on %s", rel)
+		}
+		if caskCopy && mode.IsRegular() && mode.Perm() == 0600 {
+			mode = 0644
+		}
 		fmt.Fprintf(h, "%s\x00%#o\x00", filepath.ToSlash(rel), mode.Perm())
 		switch {
 		case mode.IsDir():
@@ -362,7 +375,11 @@ func adoptApp(name string) int {
 	}
 	if diskIdentity.Version == old.BundleVersion && diskIdentity.Build == old.BundleBuild {
 		oldCDHash, oldDigest, err := appCandidateInspector(old.StorePath, old)
-		if err == nil && old.BundleCDHash != "" && strings.EqualFold(diskHash, old.BundleCDHash) && strings.EqualFold(oldCDHash, old.BundleCDHash) && diskDigest == oldDigest && (old.BundleDigest == "" || old.BundleDigest == diskDigest) {
+		matches := diskDigest == oldDigest && (old.BundleDigest == "" || old.BundleDigest == diskDigest)
+		if old.InstalledDigest != "" {
+			matches = diskDigest == old.InstalledDigest && oldDigest == old.BundleDigest
+		}
+		if err == nil && old.BundleCDHash != "" && strings.EqualFold(diskHash, old.BundleCDHash) && strings.EqualFold(oldCDHash, old.BundleCDHash) && matches {
 			fmt.Printf("%s: on-disk version already matches the Nix restore record. No changes were made.\n", name)
 			return 0
 		}

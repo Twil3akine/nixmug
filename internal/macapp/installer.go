@@ -211,6 +211,17 @@ func (rec Installer) StorePath(state string) (string, error) {
 }
 
 func (rec Installer) Restore(state string) (string, error) {
+	return rec.verifyStored(state, false)
+}
+
+// VerifyInstallation also matches the installed app and component receipts
+// immediately before removing another manager's recovery source.
+func (rec Installer) VerifyInstallation(state string) error {
+	_, err := rec.verifyStored(state, true)
+	return err
+}
+
+func (rec Installer) verifyStored(state string, installed bool) (string, error) {
 	path, err := rec.StorePath(state)
 	if err != nil {
 		return "", err
@@ -220,7 +231,7 @@ func (rec Installer) Restore(state string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	_, actual, err := inspectInstaller(path, filepath.Join(dir, "metadata"), false)
+	_, actual, err := inspectInstaller(path, filepath.Join(dir, "metadata"), installed)
 	if err != nil {
 		return "", err
 	}

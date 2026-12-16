@@ -113,6 +113,8 @@ In `[apps]`, `"catalog"` and `"cask"` request a supported [NixMug app install](a
 
 ## Existing providers
 
+To transfer selected Casks, preview with `mug migrate --brew` and follow the [Cask migration guide](apps.md#move-a-homebrew-cask). Transferring a Cask retires its Homebrew registration after verification. The commands below keep the current provider.
+
 Add an optional `[providers]` section for software you want to keep with its current manager. Discovery alone never opts a package in. For example, use `providers.cask` for an existing Homebrew installation and `[apps]` for a NixMug-managed DMG. Choose one per app.
 
 ```toml

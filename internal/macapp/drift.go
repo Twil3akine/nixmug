@@ -62,7 +62,7 @@ func inspectDiskApp(path string, rec Record) (diskAppIdentity, string) {
 	}
 	if rec.BundleDigest != "" {
 		digest, err := appBundleDigest(path)
-		if err != nil || digest != rec.BundleDigest {
+		if err != nil || digest != rec.diskDigest() {
 			return out, fmt.Sprintf("unverified bundle content changes (on disk=%s build %s)", out.Version, out.Build)
 		}
 	}
