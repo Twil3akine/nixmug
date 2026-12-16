@@ -35,6 +35,22 @@ func TestStorePathHelpersIgnoreDocumentationOutputs(t *testing.T) {
 	}
 }
 
+func TestSplitCommandOutputsKeepTheSamePrimaryPath(t *testing.T) {
+	node := "/nix/store/33333333333333333333333333333333-nodejs-slim-24.22.3"
+	npm := "/nix/store/22222222222222222222222222222222-nodejs-slim-24.22.3-npm"
+	corepack := "/nix/store/11111111111111111111111111111111-nodejs-slim-24.22.3-corepack"
+	commands := map[string][]string{node: {"node"}, npm: {"npm", "npx"}, corepack: {"corepack"}}
+	for _, order := range [][]string{{node, npm, corepack}, {npm, node, corepack}, {corepack, npm, node}} {
+		it := inventoryItem{Path: "/nix/store/00000000000000000000000000000000-nodejs-slim-24.22.3"}
+		for _, path := range order {
+			it.addNixCommands(path, commands[path])
+		}
+		if it.Path != node || it.Kind != "cli" || strings.Join(it.Commands, " ") != "corepack node npm npx" {
+			t.Fatalf("order %v: %#v", order, it)
+		}
+	}
+}
+
 func TestCollectNixInventoryReadsManifestAndDeduplicatesStorePaths(t *testing.T) {
 	home := t.TempDir()
 	useEmptyNixStore(t)

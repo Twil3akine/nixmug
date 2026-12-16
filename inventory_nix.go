@@ -96,11 +96,7 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 		}
 		byPath[path], byPackage[key] = i, i
 		if len(commands) > 0 {
-			if len(it.Commands) == 0 {
-				it.Path = path
-			}
-			it.Commands = mergeStrings(it.Commands, commands)
-			it.Kind = "cli"
+			it.addNixCommands(path, commands)
 		}
 	}
 	profileSpecs := []struct {
@@ -302,6 +298,18 @@ func readNixProfileManifest(path, source string, add func(string, string, string
 			add(store, source, attr, ref, nil)
 		}
 	}
+}
+
+func (it *inventoryItem) addNixCommands(path string, commands []string) {
+	// Map iteration is unordered. Compare names without the store hash so the
+	// main executable output wins over e.g. -npm and -corepack, regardless of order.
+	_, candidate, _ := strings.Cut(filepath.Base(path), "-")
+	_, current, _ := strings.Cut(filepath.Base(it.Path), "-")
+	if len(it.Commands) == 0 || candidate < current || (candidate == current && path < it.Path) {
+		it.Path = path
+	}
+	it.Commands = mergeStrings(it.Commands, commands)
+	it.Kind = "cli"
 }
 
 func profileCommands(dir string) map[string][]string {
