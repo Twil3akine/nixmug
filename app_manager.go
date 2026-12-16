@@ -45,6 +45,7 @@ var appDiskInspector = inspectDiskApp
 var appManagedAppAuditor = auditManagedApps
 var appRestoreConfirm = confirmAppRestore
 var appBundleSwap = swapAppBundles
+var appAppPublisher = publishAppNoReplace
 var appRestoreMaterializer = materializeAppAt
 var appRestoreStateWriter = writeAppState
 
@@ -52,30 +53,36 @@ const kagaminaHostDMGURL = "https://github.com/Twil3akine/Kagamina/releases/down
 const githubReleaseAssetsHost = "release-assets.githubusercontent.com"
 
 var appHTTPClient = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: checkAppDMGRedirect}
+var appSourceClientFactory = newAppSourceHTTPClient
+var appSourceURLValidator = validateAppSourceURL
 
 type appRecord struct {
-	Name             string                     `json:"name"`
-	BundleName       string                     `json:"bundle_name"`
-	SourceURL        string                     `json:"source_url"`
-	Version          string                     `json:"version"`
-	BundleVersion    string                     `json:"bundle_version"`
-	BundleID         string                     `json:"bundle_id"`
-	BundleBuild      string                     `json:"bundle_build"`
-	TeamID           string                     `json:"team_id,omitempty"`
-	AdHoc            bool                       `json:"ad_hoc,omitempty"`
-	MinimumOS        string                     `json:"minimum_os"`
-	Architectures    []string                   `json:"architectures"`
-	DMGSHA256        string                     `json:"dmg_sha256"`
-	DMGSHA512        string                     `json:"dmg_sha512,omitempty"`
-	SparklePublicKey string                     `json:"sparkle_public_key,omitempty"`
-	SparkleEd25519   string                     `json:"sparkle_ed25519,omitempty"`
-	DMGSize          int64                      `json:"dmg_size"`
-	StorePath        string                     `json:"store_path"`
-	InstalledPath    string                     `json:"installed_path"`
-	BundleCDHash     string                     `json:"bundle_cdhash,omitempty"`
-	BundleDigest     string                     `json:"bundle_digest,omitempty"`
-	Previous         *appRecord                 `json:"previous,omitempty"`
-	extraFields      map[string]json.RawMessage `json:"-"`
+	Name                 string                     `json:"name"`
+	BundleName           string                     `json:"bundle_name"`
+	SourceURL            string                     `json:"source_url"`
+	Version              string                     `json:"version"`
+	BundleVersion        string                     `json:"bundle_version"`
+	BundleID             string                     `json:"bundle_id"`
+	BundleBuild          string                     `json:"bundle_build"`
+	TeamID               string                     `json:"team_id,omitempty"`
+	AdHoc                bool                       `json:"ad_hoc,omitempty"`
+	MinimumOS            string                     `json:"minimum_os"`
+	Architectures        []string                   `json:"architectures"`
+	DMGSHA256            string                     `json:"dmg_sha256"`
+	DMGSHA512            string                     `json:"dmg_sha512,omitempty"`
+	SparklePublicKey     string                     `json:"sparkle_public_key,omitempty"`
+	SparkleEd25519       string                     `json:"sparkle_ed25519,omitempty"`
+	DMGSize              int64                      `json:"dmg_size"`
+	StorePath            string                     `json:"store_path"`
+	InstalledPath        string                     `json:"installed_path"`
+	BundleCDHash         string                     `json:"bundle_cdhash,omitempty"`
+	BundleDigest         string                     `json:"bundle_digest,omitempty"`
+	SourceKind           string                     `json:"source_kind,omitempty"`
+	SourceCatalog        string                     `json:"source_catalog,omitempty"`
+	SourceToken          string                     `json:"source_token,omitempty"`
+	SourceMetadataSHA256 string                     `json:"source_metadata_sha256,omitempty"`
+	Previous             *appRecord                 `json:"previous,omitempty"`
+	extraFields          map[string]json.RawMessage `json:"-"`
 }
 type appState struct {
 	Version     int                        `json:"version"`
@@ -159,7 +166,7 @@ func (s appState) MarshalJSON() ([]byte, error) {
 
 func runAppCommand(args []string) int {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]")
+		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]\n\n組込み配布定義を優先します。未登録NAMEは署名済みHomebrew Cask catalogから安全な単一.app DMGを検索します。")
 		return 0
 	}
 	switch args[0] {
@@ -169,22 +176,22 @@ func runAppCommand(args []string) int {
 		}
 		return listApps()
 	case "install":
-		if len(args) != 2 || !validName(args[1]) {
+		if len(args) != 2 || !validAppName(args[1]) {
 			return usageError("app install にはアプリ名を1つ指定してください")
 		}
 		return installApp(args[1])
 	case "adopt":
-		if len(args) != 2 || !validName(args[1]) {
+		if len(args) != 2 || !validAppName(args[1]) {
 			return usageError("app adopt にはアプリ名を1つ指定してください")
 		}
 		return adoptApp(args[1])
 	case "restore":
-		if (len(args) != 2 && len(args) != 3) || !validName(args[1]) || (len(args) == 3 && args[2] != "--previous") {
+		if (len(args) != 2 && len(args) != 3) || !validAppName(args[1]) || (len(args) == 3 && args[2] != "--previous") {
 			return usageError("app restore にはアプリ名と任意の--previousを指定してください")
 		}
 		return restoreApp(args[1], len(args) == 3)
 	case "sync":
-		if len(args) > 2 || len(args) == 2 && !validName(args[1]) {
+		if len(args) > 2 || len(args) == 2 && !validAppName(args[1]) {
 			return usageError("app sync の対象は省略またはアプリ名1つです")
 		}
 		name := ""
@@ -389,6 +396,9 @@ func syncApps(name string) int {
 			failed = true
 			continue
 		}
+		if source := appSourceSummary(record); source != "" {
+			fmt.Printf("%s: 配布元記録: %s\n", n, source)
+		}
 		if _, err := os.Lstat(record.InstalledPath); err == nil {
 			_, diskStatus := appDiskInspector(record.InstalledPath, record)
 			running, runErr := appRunningCode(record.BundleID)
@@ -475,8 +485,7 @@ func mutateApp(name string) int {
 	}
 	d, ok := catalog[name]
 	if !ok {
-		fmt.Fprintf(os.Stderr, "%s: アプリ定義がありません。未検証の配布物は取得しません\n", name)
-		return 1
+		return installCaskApp(name)
 	}
 	if err := d.validate(); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: 未検証のため配置しません: %v\n", name, err)
@@ -604,6 +613,12 @@ func fetchAndPinApp(dir, roots string, d appDistribution) (appRecord, error) {
 	} else if err != nil {
 		return appRecord{}, err
 	}
+	return pinVerifiedAppDMG(dir, roots, d, download)
+}
+
+// pinVerifiedAppDMG turns an already verified local DMG into a GC-rooted Nix
+// input. The caller owns the download and chooses when it is persisted.
+func pinVerifiedAppDMG(dir, roots string, d appDistribution, download string) (appRecord, error) {
 	if err := verifyDMGIdentity(download, d); err != nil {
 		return appRecord{}, err
 	}
@@ -662,13 +677,16 @@ func checkAppDMGRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func downloadAppDMG(path string, d appDistribution) error {
+	if err := appSourceURLValidator(d.DMGURL); err != nil {
+		return errors.New("公式DMG URLが安全なHTTPS取得元ではありません")
+	}
 	req, err := http.NewRequest(http.MethodGet, d.DMGURL, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := appHTTPClient.Do(req)
+	resp, err := appSourceClientFactory().Do(req)
 	if err != nil {
-		// net/http errors include the final URL, which may contain a signed CDN token.
+		// Client errors can include a signed redirect URL. Never print it.
 		return errors.New("公式DMG配布元への要求に失敗しました")
 	}
 	defer resp.Body.Close()
@@ -780,11 +798,16 @@ func materializeAppAt(rec appRecord, roots, dest, target string) (resultErr erro
 	if err := appQuarantine(tempApp, rec.SourceURL); err != nil {
 		return fmt.Errorf("quarantineを設定できないため配置しません: %w", err)
 	}
+	if rec.BundleCDHash != "" || rec.BundleDigest != "" {
+		if err := verifyAppBundle(tempApp, rec); err != nil {
+			return fmt.Errorf("公開前のコピー検証に失敗しました: %w", err)
+		}
+	}
 	if _, err := runAppTool("hdiutil", "detach", mount); err != nil {
 		return fmt.Errorf("DMGをdetachできないため配置しません: %w", err)
 	}
 	mounted = false
-	if err := publishAppNoReplace(tempApp, target); err != nil {
+	if err := appAppPublisher(tempApp, target); err != nil {
 		return fmt.Errorf("アプリを既存項目を置き換えずに公開できません: %w", err)
 	}
 	return nil
@@ -898,6 +921,12 @@ func verifyAppBundle(appPath string, rec appRecord) error {
 			return errors.New("署名済みbundleのCDHashがNix記録と一致しません")
 		}
 	}
+	if rec.BundleDigest != "" {
+		actual, err := appBundleDigest(appPath)
+		if err != nil || actual != rec.BundleDigest {
+			return errors.New("bundle内容digestがNix記録と一致しません")
+		}
+	}
 	if rec.SparklePublicKey != "" {
 		requireSignedFeed, _ := info["SURequireSignedFeed"].(bool)
 		if str("SUPublicEDKey") != rec.SparklePublicKey || !requireSignedFeed {
@@ -948,7 +977,7 @@ func hasDuplicates(values []string) bool {
 }
 
 func validateAppRecord(rec appRecord, roots, dest string) error {
-	if !validName(rec.Name) || rec.BundleName == "" || filepath.Base(rec.BundleName) != rec.BundleName || !strings.HasSuffix(rec.BundleName, ".app") || rec.Version == "" || rec.BundleVersion == "" || rec.BundleID == "" || !sha256Hex.MatchString(rec.DMGSHA256) || rec.DMGSize <= 0 || !strings.HasPrefix(rec.SourceURL, "https://") {
+	if !validAppName(rec.Name) || rec.BundleName == "" || filepath.Base(rec.BundleName) != rec.BundleName || !strings.HasSuffix(rec.BundleName, ".app") || rec.Version == "" || rec.BundleVersion == "" || rec.BundleID == "" || !sha256Hex.MatchString(rec.DMGSHA256) || rec.DMGSize <= 0 || !strings.HasPrefix(rec.SourceURL, "https://") {
 		return errors.New("記録の必須値が不正です")
 	}
 	if !filepath.IsAbs(rec.StorePath) || !strings.HasPrefix(filepath.Clean(rec.StorePath), "/nix/store/") {
@@ -978,8 +1007,55 @@ func ensureAppPinned(dir, roots string, rec appRecord) (appRecord, error) {
 	if !errors.Is(err, os.ErrNotExist) && err != nil {
 		return appRecord{}, fmt.Errorf("GC rootを確認できません: %w", err)
 	}
-	d := appDistribution{Name: rec.Name, BundleName: rec.BundleName, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, SparklePublicKey: rec.SparklePublicKey, SparkleEd25519: rec.SparkleEd25519, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc}
-	return fetchAndPinApp(dir, roots, d)
+	d := appDistributionFromRecord(rec)
+	if _, statErr := os.Stat(rec.StorePath); statErr == nil {
+		if err := verifyDMGIdentity(rec.StorePath, d); err != nil {
+			return appRecord{}, fmt.Errorf("既存のNix固定入力を照合できません: %w", err)
+		}
+		if err := addExistingAppRoot(roots, root, rec.StorePath); err != nil {
+			return appRecord{}, err
+		}
+		return rec, nil
+	}
+	pinned, err := fetchAndPinApp(dir, roots, d)
+	if err != nil {
+		return appRecord{}, err
+	}
+	pinned.InstalledPath = rec.InstalledPath
+	pinned.SourceKind, pinned.SourceCatalog, pinned.SourceToken, pinned.SourceMetadataSHA256 = rec.SourceKind, rec.SourceCatalog, rec.SourceToken, rec.SourceMetadataSHA256
+	pinned.BundleCDHash, pinned.BundleDigest = rec.BundleCDHash, rec.BundleDigest
+	pinned.Previous, pinned.extraFields = rec.Previous, rec.extraFields
+	return pinned, nil
+}
+
+func appDistributionFromRecord(rec appRecord) appDistribution {
+	return appDistribution{Name: rec.Name, BundleName: rec.BundleName, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, SparklePublicKey: rec.SparklePublicKey, SparkleEd25519: rec.SparkleEd25519, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc}
+}
+
+func addExistingAppRoot(roots, root, storePath string) error {
+	if err := ensureDirectoryChain(os.Getenv("HOME"), roots, 0700); err != nil {
+		return err
+	}
+	if err := verifyManagedDirectory(roots, true); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(root); err == nil {
+		return errors.New("既存GC rootを上書きしません")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := runAppTool("nix-store", "--add-root", root, "--indirect", "--realise", storePath); err != nil {
+		return err
+	}
+	info, err := os.Lstat(root)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return errors.New("既存Nix store pathからGC rootを再構成できません")
+	}
+	target, err := os.Readlink(root)
+	if err != nil || target != storePath {
+		return errors.New("再構成GC rootが記録済みstore pathと一致しません")
+	}
+	return nil
 }
 
 func removeOwnedAppRoot(roots string, rec appRecord) {

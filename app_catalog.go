@@ -42,7 +42,7 @@ var reverseDNS = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 
 func (d appDistribution) validate() error {
 	parsedURL, urlErr := url.Parse(d.DMGURL)
-	if !validName(d.Name) || d.BundleName == "" || filepath.Base(d.BundleName) != d.BundleName || !strings.HasSuffix(d.BundleName, ".app") || d.Version == "" || urlErr != nil || parsedURL == nil || parsedURL.Scheme != "https" || parsedURL.Hostname() == "" || parsedURL.User != nil || d.DMGSize <= 0 || !sha256Hex.MatchString(d.DMGSHA256) {
+	if !validAppName(d.Name) || d.BundleName == "" || filepath.Base(d.BundleName) != d.BundleName || !strings.HasSuffix(d.BundleName, ".app") || d.Version == "" || urlErr != nil || parsedURL == nil || parsedURL.Scheme != "https" || parsedURL.Hostname() == "" || parsedURL.User != nil || d.DMGSize <= 0 || !sha256Hex.MatchString(d.DMGSHA256) {
 		return errors.New("アプリ名、HTTPS配布URL、サイズ、SHA-256がそろっていません")
 	}
 	if d.DMGSHA512 != "" && !sha512Hex.MatchString(d.DMGSHA512) {

@@ -5,8 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -179,14 +177,17 @@ func TestFetchAndPinAppUsesFixedHashAndIndirectRoot(t *testing.T) {
 	oldTool, oldClient, oldHome := appToolRunner, appHTTPClient, os.Getenv("HOME")
 	defer func() { appToolRunner, appHTTPClient = oldTool, oldClient; _ = os.Setenv("HOME", oldHome) }()
 	payload := []byte("fake dmg input")
-	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(payload) }))
-	defer server.Close()
-	appHTTPClient = server.Client()
 	hash := sha256.Sum256(payload)
-	d := appDistribution{Name: "demo", BundleName: "Demo.app", Version: "1.2.3", DMGURL: server.URL, DMGSize: int64(len(payload)), DMGSHA256: hex.EncodeToString(hash[:]), BundleID: "org.example.demo", BundleVersion: "1.2.3", BundleBuild: "17", Architectures: []string{"arm64"}, MinimumOS: "13.0", AdHocSignature: true}
+	d := appDistribution{Name: "demo", BundleName: "Demo.app", Version: "1.2.3", DMGURL: "https://example.com/demo.dmg", DMGSize: int64(len(payload)), DMGSHA256: hex.EncodeToString(hash[:]), BundleID: "org.example.demo", BundleVersion: "1.2.3", BundleBuild: "17", Architectures: []string{"arm64"}, MinimumOS: "13.0", AdHocSignature: true}
 	home := t.TempDir()
 	_ = os.Setenv("HOME", home)
 	dir, roots := filepath.Join(home, ".local", "share", "nixmug", "apps"), filepath.Join(home, ".local", "share", "nixmug", "apps", "roots")
+	if err := os.MkdirAll(filepath.Join(dir, "downloads"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "downloads", d.DMGSHA256+".dmg"), payload, 0600); err != nil {
+		t.Fatal(err)
+	}
 	store := "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-fixed-dmg"
 	calls := 0
 	appToolRunner = func(name string, args ...string) (string, error) {

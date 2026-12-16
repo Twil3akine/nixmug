@@ -72,9 +72,10 @@ func TestDownloadAppDMGRedirectPreservesVerificationAndRedactsFailure(t *testing
 		}
 		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(strings.NewReader(string(payload))), Request: req}, nil
 	})
-	old := appHTTPClient
-	appHTTPClient = &http.Client{CheckRedirect: checkAppDMGRedirect, Transport: transport}
-	defer func() { appHTTPClient = old }()
+	oldFactory, oldValidator := appSourceClientFactory, appSourceURLValidator
+	appSourceURLValidator = validateAppSourceURL
+	appSourceClientFactory = func() *http.Client { return &http.Client{CheckRedirect: checkAppSourceRedirect, Transport: transport} }
+	defer func() { appSourceClientFactory, appSourceURLValidator = oldFactory, oldValidator }()
 	path := filepath.Join(t.TempDir(), "verified.dmg")
 	d := appDistribution{Name: "kagamina-host", BundleName: "KagaminaHost.app", Version: "1.2.0", DMGURL: kagaminaHostDMGURL, DMGSize: int64(len(payload)), DMGSHA256: hex.EncodeToString(sum[:]), BundleID: "org.kagamina.host", BundleVersion: "1.2.0", BundleBuild: "3", Architectures: []string{"arm64"}, MinimumOS: "14.0", AdHocSignature: true}
 	if err := downloadAppDMG(path, d); err != nil {
@@ -96,9 +97,9 @@ func TestDownloadAppDMGRedirectPreservesVerificationAndRedactsFailure(t *testing
 		if seen == 1 {
 			return redirectResponse(req, "https://release-assets.githubusercontent.com/path?token=SIGNED-SECRET"), nil
 		}
-		return redirectResponse(req, "https://attacker.example/path?token=SIGNED-SECRET"), nil
+		return redirectResponse(req, "https://127.0.0.1/path?token=SIGNED-SECRET"), nil
 	})
-	appHTTPClient = &http.Client{CheckRedirect: checkAppDMGRedirect, Transport: transport}
+	appSourceClientFactory = func() *http.Client { return &http.Client{CheckRedirect: checkAppSourceRedirect, Transport: transport} }
 	bad := filepath.Join(t.TempDir(), "rejected.dmg")
 	err := downloadAppDMG(bad, d)
 	if err == nil || strings.Contains(err.Error(), "SIGNED-SECRET") {

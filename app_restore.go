@@ -217,6 +217,12 @@ func restoreApp(name string, previous bool) int {
 	}
 
 	fmt.Printf("復元対象: %s\n現在の版: %s (%s build %s)\n復元先: %s (%s build %s)\nアプリデータや他のパスは変更しません。既存bundleだけを明示的に切り替えます。\n", name, current.Version, current.BundleVersion, current.BundleBuild, selected.Version, selected.BundleVersion, selected.BundleBuild)
+	if source := appSourceSummary(current); source != "" {
+		fmt.Printf("現在版の配布元: %s\n", source)
+	}
+	if source := appSourceSummary(selected); source != "" {
+		fmt.Printf("復元先の配布元: %s\n", source)
+	}
 	if !appRestoreConfirm() {
 		fmt.Fprintln(os.Stderr, "確認されなかったため変更していません")
 		return 1

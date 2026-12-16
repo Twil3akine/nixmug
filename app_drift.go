@@ -137,6 +137,9 @@ func auditManagedApps() {
 			live = fmt.Sprintf("Nix記録と一致（PID %d、%s build %s）", run.PID, rec.BundleVersion, rec.BundleBuild)
 		}
 		fmt.Printf("%s: 起動中=%s; ディスク=%s; Nix復元=%s build %s\n", name, live, disk, rec.BundleVersion, rec.BundleBuild)
+		if source := appSourceSummary(rec); source != "" {
+			fmt.Printf("\t配布元記録: %s\n", source)
+		}
 		diskDrift := strings.Contains(disk, "未検証の差分あり")
 		liveConflict := strings.Contains(live, "未検証") || strings.Contains(live, "不明") || strings.Contains(live, "別物")
 		if liveConflict {
