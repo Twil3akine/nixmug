@@ -4,7 +4,7 @@
 
 NixMug keeps one set of packages per user. The working directory does not affect which packages are installed. `mug` and `nixmug` read the same records.
 
-Check which NixMug build you are running with `mug --version` or `nixmug --version`. A development build shows `dev` and the short Git commit ID when available. A build from a modified checkout also shows `modified`.
+Use `mug --version` or `nixmug --version` to see the version and the first eight characters of the Git commit ID, for example `NixMug v0.2.0-dev (a1b2c3d4)`. Development versions end in `-dev`. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
 
 ## Install from a checkout
 

@@ -9,7 +9,7 @@ import (
 
 func TestBuildLabel(t *testing.T) {
 	const revision = "123456789abc123456789abc123456789abc1234"
-	if got := buildLabel("", nil); got != "NixMug dev" {
+	if got := buildLabel("", nil); got != "NixMug "+developmentVersion {
 		t.Errorf("missing build information: %q", got)
 	}
 	if got := buildLabel("v1.2.3", nil); got != "NixMug v1.2.3" {
@@ -18,11 +18,12 @@ func TestBuildLabel(t *testing.T) {
 	for _, tc := range []struct {
 		version, override, modified, want string
 	}{
-		{"(devel)", "", "false", "NixMug dev (1234567)"},
-		{"v0.0.0-20261216100648-123456789abc+dirty", "", "true", "NixMug dev (1234567, modified)"},
-		{"v0.1.1-0.20261216100648-123456789abc", "", "false", "NixMug dev (1234567)"},
-		{"v1.2.3-rc.1", "", "false", "NixMug v1.2.3-rc.1 (1234567)"},
-		{"(devel)", "v1.2.3", "false", "NixMug v1.2.3 (1234567)"},
+		{"(devel)", "", "false", "NixMug " + developmentVersion + " (12345678)"},
+		{"v0.0.0-20261216100648-123456789abc+dirty", "", "true", "NixMug " + developmentVersion + " (12345678, modified)"},
+		{"v0.1.1-0.20261216100648-123456789abc", "", "false", "NixMug " + developmentVersion + " (12345678)"},
+		{"v1.2.3-rc.1", "", "false", "NixMug v1.2.3-rc.1 (12345678)"},
+		{"v1.0.0", "", "false", "NixMug v1.0.0 (12345678)"},
+		{"(devel)", "v1.2.3", "false", "NixMug v1.2.3 (12345678)"},
 	} {
 		info := &debug.BuildInfo{
 			Main: debug.Module{Version: tc.version},

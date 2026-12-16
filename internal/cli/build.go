@@ -5,6 +5,9 @@ import (
 	"strings"
 )
 
+// Bump this when work starts on the next release.
+const developmentVersion = "v0.2.0-dev"
+
 // Release builds can set this with -ldflags "-X nixmug/internal/cli.releaseVersion=TAG".
 var releaseVersion string
 
@@ -29,13 +32,13 @@ func buildLabel(release string, info *debug.BuildInfo) string {
 		}
 	}
 	if release == "" {
-		release = "dev"
+		release = developmentVersion
 	}
 	label := "NixMug " + release
 	if revision == "" {
 		return label
 	}
-	commit := shortRevision(revision)
+	commit := revision[:min(8, len(revision))]
 	if modified {
 		commit += ", modified"
 	}

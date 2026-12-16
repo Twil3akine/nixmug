@@ -39,8 +39,9 @@ test ! -e "$HOME/.local"
 test -z "$(ls -A "$TMPDIR")"
 
 /bin/sh < "$source_dir/install.sh"
-test "$(mug --version)" = 'NixMug dev'
-test "$(nixmug --version)" = "$(mug --version)"
+installed_version=$(mug --version)
+printf '%s\n' "$installed_version" | grep -Eq '^NixMug v[0-9]+\.[0-9]+\.[0-9]+-dev$'
+test "$(nixmug --version)" = "$installed_version"
 test -z "$(ls -A "$TMPDIR")"
 test ! -e "$HOME/.local/share/nixmug/nixmug.lock"
 
@@ -51,6 +52,6 @@ if /bin/sh < "$source_dir/install.sh" 2>/dev/null; then
   echo 'failed build was reported as successful' >&2
   exit 1
 fi
-test "$(mug --version)" = 'NixMug dev'
+test "$(mug --version)" = "$installed_version"
 test -z "$(ls -A "$TMPDIR")"
 echo 'Installer checks passed.'
