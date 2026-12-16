@@ -52,7 +52,7 @@ NixMug is in early development for **Apple Silicon Macs**. The [installer](insta
 Both commands wait for the download to succeed before running the installer. They build the latest `main` in a temporary checkout and remove it afterwards. To inspect or pin the source first, follow the [manual installation steps](docs/cli.md#install-from-a-checkout).
 
 ```sh
-"$HOME/.local/bin/nixmug" --version
+"$HOME/.local/bin/nixmug" version
 ```
 
 The installer puts `nixmug` in `~/.local/bin` and adds the shorter `mug` if that name is free. Both commands use the same records. If another tool owns `mug`, use `nixmug` in the examples below.

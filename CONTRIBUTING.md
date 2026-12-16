@@ -90,7 +90,7 @@ This check runs the test binaries for every package with tests. Real Nix resolut
 
 ## Release format
 
-Use the Git tag `vMAJOR.MINOR.PATCH` and the title `NixMug vMAJOR.MINOR.PATCH` for every release. Keep work in progress on branches. Set `sourceVersion` in `internal/cli/build.go` to the same version for source archives. Test a clean checkout of the tag in a temporary home and compare `mug --version` with the tag and the first eight characters of the commit ID.
+Use the Git tag `vMAJOR.MINOR.PATCH` and the title `NixMug vMAJOR.MINOR.PATCH` for every release. Keep work in progress on branches. Set `sourceVersion` in `internal/cli/build.go` to the same version for source archives. Test a clean checkout of the tag in a temporary home and compare `mug version` with the tag and the first eight characters of the commit ID.
 
 Write release notes in English. Use these level-two headings in order for every release.
 

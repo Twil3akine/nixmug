@@ -16,7 +16,7 @@ Inspect software
   mug list --verbose [NAME...]          Show revisions and every PATH candidate (-v)
   mug list --all [--json] [NAME...]     Include other sources on this Mac
   mug doctor COMMAND                    Find the executable selected by PATH
-  mug --version                         Show the NixMug version and build
+  mug version                           Show the NixMug version and build
   mug update [--all | NAME...]          Check for updates without applying them
              [--offline | --registries] [--json]
 

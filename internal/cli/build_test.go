@@ -44,7 +44,7 @@ func TestVersionNeedsNoStateOrExternalCommands(t *testing.T) {
 	h.setenv(t, "PATH", dir)
 	h.setenv(t, "HOME", "")
 	var version string
-	for _, flag := range []string{"--version", "-V", "version"} {
+	for _, flag := range []string{"version", "--version", "-V"} {
 		code, out, err := h.invoke(t, dir, flag)
 		if code != 0 || err != "" || !strings.HasPrefix(out, "NixMug ") || strings.Count(out, "\n") != 1 {
 			t.Fatalf("%s returned %d, %q, %q", flag, code, out, err)
@@ -54,7 +54,7 @@ func TestVersionNeedsNoStateOrExternalCommands(t *testing.T) {
 		}
 		version = out
 	}
-	if code, _, _ := h.invoke(t, dir, "--version", "codex"); code != 2 {
+	if code, _, _ := h.invoke(t, dir, "version", "codex"); code != 2 {
 		t.Fatalf("unexpected arguments returned %d", code)
 	}
 	if _, err := os.Stat(h.stateFile); !os.IsNotExist(err) {

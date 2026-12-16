@@ -65,16 +65,16 @@ for tool in curl gh; do
 done
 
 /bin/sh < "$source_dir/install.sh"
-installed_version=$(mug --version)
+installed_version=$(mug version)
 printf '%s\n' "$installed_version" | grep -Eq '^NixMug v[0-9]+\.[0-9]+\.[0-9]+$'
-test "$(nixmug --version)" = "$installed_version"
+test "$(nixmug version)" = "$installed_version"
 test -z "$(ls -A "$TMPDIR")"
 test ! -e "$HOME/.local/share/nixmug/nixmug.lock"
 
 for tool in curl gh; do
   example=$(grep -F "script=\$($tool " "$source_dir/README.md")
   FETCH_MODE=success /bin/sh -c "$example"
-  test "$(mug --version)" = "$installed_version"
+  test "$(mug version)" = "$installed_version"
   test -z "$(ls -A "$TMPDIR")"
 done
 
@@ -85,6 +85,6 @@ if /bin/sh < "$source_dir/install.sh" 2>/dev/null; then
   echo 'failed build was reported as successful' >&2
   exit 1
 fi
-test "$(mug --version)" = "$installed_version"
+test "$(mug version)" = "$installed_version"
 test -z "$(ls -A "$TMPDIR")"
 echo 'Installer checks passed.'

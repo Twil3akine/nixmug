@@ -24,9 +24,9 @@ func Run(args []string) int {
 	}
 
 	switch args[0] {
-	case "--version", "-V", "version":
+	case "version", "--version", "-V":
 		if len(args) != 1 {
-			return console.UsageError("--version takes no arguments")
+			return console.UsageError(args[0] + " takes no arguments")
 		}
 		info, _ := debug.ReadBuildInfo()
 		fmt.Println(buildLabel(releaseVersion, info))
