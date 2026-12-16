@@ -27,6 +27,9 @@ func confirmAppImport(path string, rec Record) bool {
 		team = "none (ad hoc signature, pinned catalog hash)"
 	}
 	fmt.Printf("Existing .app: %s\nBundle ID: %s\nVersion/build: %s / %s\nSigning team: %s\nDMG source: %s\nDMG SHA-256: %s\nThe DMG will be managed in the Nix store for restoration. The existing .app and its settings will not be changed.\n", path, rec.BundleID, rec.BundleVersion, rec.BundleBuild, team, rec.SourceURL, rec.DMGSHA256)
+	if intelRecovery(rec) {
+		fmt.Println("Intel-only app (x86_64). Launching it on Apple Silicon requires Rosetta. NixMug will not install Rosetta.")
+	}
 	if source := appSourceSummary(rec); source != "" {
 		fmt.Printf("Distribution identity: %s\n", source)
 	}
@@ -121,7 +124,7 @@ func prepareImportSource(spec string) (preparedImportSource, error) {
 			candidate = pinnedAppRecord(d, "")
 			candidate.BundleCDHash, candidate.BundleDigest, err = appCandidateInspector(path, candidate)
 		} else {
-			candidate, err = appDirectInspector(path, cask.Candidate{URL: d.DMGURL, Version: d.Version, SHA256: d.DMGSHA256, BundleName: d.BundleName, BundleVersion: d.BundleBuild, BundleShortVersion: d.BundleVersion}, d.DMGSHA256, d.DMGSize)
+			candidate, err = appDirectInspector(path, cask.Candidate{URL: d.DMGURL, Version: d.Version, SHA256: d.DMGSHA256, BundleName: d.BundleName, BundleVersion: d.BundleBuild, BundleShortVersion: d.BundleVersion}, d.DMGSHA256, d.DMGSize, "")
 		}
 		if err != nil {
 			cleanup()
@@ -174,7 +177,7 @@ func prepareImportSource(spec string) (preparedImportSource, error) {
 		rec.SourceMetadataSHA256 = hex.EncodeToString(sum[:])
 		return preparedImportSource{record: rec, dmg: path, cleanup: cleanup}, nil
 	}
-	rec, path, cleanup, err := prepareDirectAppSource(spec)
+	rec, path, cleanup, err := prepareDirectAppSource(spec, "external")
 	if err != nil {
 		return preparedImportSource{}, err
 	}

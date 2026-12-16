@@ -19,6 +19,35 @@ import (
 	"nixmug/internal/macos"
 )
 
+func TestIntelRecoveryRequiresExternalSignedIntelOnlyApp(t *testing.T) {
+	old := appArch
+	appArch = "arm64"
+	t.Cleanup(func() { appArch = old })
+	base := Record{TeamID: "AB12345678", Placement: "external", Architectures: []string{"x86_64"}}
+	if !intelRecovery(base) {
+		t.Fatal("expected an existing signed Intel app to support recovery")
+	}
+	if err := materializeAppAt(base, "", "", ""); err == nil || !strings.Contains(err.Error(), "restore media only") {
+		t.Fatalf("expected external placement to prevent installation, got %v", err)
+	}
+	for _, change := range []func(*Record){
+		func(r *Record) { r.Placement = "" },
+		func(r *Record) { r.Placement = "managed" },
+		func(r *Record) { r.TeamID = "" },
+		func(r *Record) { r.AdHoc = true },
+		func(r *Record) { r.SourceKind = "catalog" },
+		func(r *Record) { r.SourceToken = "demo" },
+		func(r *Record) { r.Architectures = []string{"i386"} },
+		func(r *Record) { r.Architectures = []string{"x86_64", "x86_64"} },
+	} {
+		other := base
+		change(&other)
+		if intelRecovery(other) {
+			t.Fatalf("unexpected recovery exception: %+v", other)
+		}
+	}
+}
+
 func TestCatalogImportChecksAndPreservesPublishedSignatures(t *testing.T) {
 	oldFile, oldInspect, oldCandidate := appCatalogFile, appDirectInspector, appCandidateInspector
 	oldURL, oldClient := appSourceURLValidator, appSourceClientFactory
@@ -45,7 +74,7 @@ func TestCatalogImportChecksAndPreservesPublishedSignatures(t *testing.T) {
 		})}
 	}
 	inspections := 0
-	appDirectInspector = func(_ string, _ cask.Candidate, sha string, size int64) (Record, error) {
+	appDirectInspector = func(_ string, _ cask.Candidate, sha string, size int64, _ string) (Record, error) {
 		inspections++
 		rec.DMGSHA256, rec.DMGSize = sha, size
 		return rec, nil

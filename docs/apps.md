@@ -72,6 +72,8 @@ mug app import /Applications/Example.app --from ./Example.dmg
 
 The source can also be an HTTPS DMG URL. NixMug compares the existing bundle with the distribution copy, including its filename, bundle ID, version, build, signing identity, code directory hash (CDHash), and contents. A similar name or a newer release is insufficient. NixMug asks before registering the verified restore DMG. It leaves the external app, its existing manager, and its settings alone.
 
+For an existing Developer ID-signed Intel-only app, pass its exact DMG with `--from`. NixMug can retain recovery media on Apple Silicon without installing or starting Rosetta. Running the Intel app still requires [Rosetta](https://support.apple.com/102527). New app installations must include arm64.
+
 ## After an in-app update
 
 `mug app list` shows the count of managed apps separately from the built-in catalog. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.

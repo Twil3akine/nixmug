@@ -20,6 +20,9 @@ func materializeApp(rec Record, roots, dest string) (resultErr error) {
 }
 
 func materializeAppAt(rec Record, roots, dest, target string) (resultErr error) {
+	if rec.Placement == "external" {
+		return errors.New("imported apps are restore media only")
+	}
 	if appOS != "darwin" || appArch != "arm64" {
 		return errors.New("macOS with cgo is required to preserve quarantine attributes")
 	}
@@ -135,6 +138,15 @@ func rejectEscapingSymlinks(root string) error {
 	})
 }
 
+// Rosetta is a runtime concern. An existing signed Intel app can have
+// recovery media even on a Mac that cannot currently launch it.
+func intelRecovery(rec Record) bool {
+	return appArch == "arm64" && rec.Placement == "external" && !rec.AdHoc &&
+		(rec.SourceKind == "" || rec.SourceKind == "direct-local" || rec.SourceKind == "direct-https") &&
+		rec.SourceCatalog == "" && rec.SourceToken == "" && rec.SourceMetadataSHA256 == "" &&
+		developerIDTeamPattern.MatchString(rec.TeamID) && slices.Equal(rec.Architectures, []string{"x86_64"})
+}
+
 func verifyAppBundle(appPath string, rec Record) error {
 	infoPath := filepath.Join(appPath, "Contents", "Info.plist")
 	jsonText, err := runAppTool("plutil", "-convert", "json", "-o", "-", infoPath)
@@ -167,7 +179,7 @@ func verifyAppBundle(appPath string, rec Record) error {
 	if strings.Join(actualArchs, " ") != strings.Join(expectedArchs, " ") {
 		return fmt.Errorf("architecture mismatch: expected=%v actual=%v", expectedArchs, actualArchs)
 	}
-	if !slices.Contains(actualArchs, appArch) {
+	if !slices.Contains(actualArchs, appArch) && !intelRecovery(rec) {
 		return fmt.Errorf("required architecture %s is missing", appArch)
 	}
 	if _, err := runAppTool("codesign", "--verify", "--deep", "--strict", appPath); err != nil {

@@ -20,7 +20,7 @@ import (
 
 const maxDirectDMGBytes = int64(2 << 30)
 
-var appDirectInspector = inspectCaskDMG
+var appDirectInspector = inspectSignedDMG
 var appDirectHTTPClientFactory = newAppSourceHTTPClient
 var appDirectConfirmer = confirmDirectAppInstall
 var appDirectPinner = pinVerifiedAppDMG
@@ -66,7 +66,7 @@ func validateLocalDMGOrigin(raw string) error {
 // prepareDirectAppSource snapshots the requested bytes and verifies their DMG
 // and signed app identity. It does not alter app records, GC roots, or install
 // destinations, so callers such as a future review flow can reuse it safely.
-func prepareDirectAppSource(source string) (Record, string, func(), error) {
+func prepareDirectAppSource(source, placement string) (Record, string, func(), error) {
 	var rec Record
 	tempDir, err := os.MkdirTemp("", "nixmug-direct-dmg-")
 	if err != nil {
@@ -120,14 +120,14 @@ func prepareDirectAppSource(source string) (Record, string, func(), error) {
 	}
 	sha := hex.EncodeToString(h.Sum(nil))
 	candidate := cask.Candidate{URL: origin}
-	inspected, err := appDirectInspector(stage, candidate, sha, info.Size())
+	inspected, err := appDirectInspector(stage, candidate, sha, info.Size(), placement)
 	if err != nil {
 		cleanup()
 		return rec, "", nil, err
 	}
 	if !validAppName(inspected.Name) || !reverseDNS.MatchString(inspected.BundleID) || inspected.TeamID == "" || inspected.SignatureSubject == "" || inspected.AdHoc || inspected.BundleCDHash == "" || inspected.BundleDigest == "" {
 		cleanup()
-		return rec, "", nil, errors.New("cannot verify app as Developer ID-signed for Apple Silicon")
+		return rec, "", nil, errors.New("cannot verify the app's Developer ID signature")
 	}
 	inspected.SourceURL, inspected.SourceKind = origin, kind
 	return inspected, stage, cleanup, nil
@@ -228,7 +228,7 @@ func installDirectApp(source string) int {
 		console.Error("cannot verify the app record", err)
 		return 1
 	}
-	rec, stage, cleanup, err := prepareDirectAppSource(source)
+	rec, stage, cleanup, err := prepareDirectAppSource(source, "")
 	if err != nil {
 		console.Error("cannot verify specified DMG", err)
 		return 1

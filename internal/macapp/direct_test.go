@@ -79,13 +79,13 @@ func TestPrepareDirectAppSourceHashesAndLabelsDirectHTTPS(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(payload))), Header: make(http.Header), Request: req}, nil
 		})}
 	}
-	appDirectInspector = func(path string, candidate cask.Candidate, gotHash string, size int64) (Record, error) {
+	appDirectInspector = func(path string, candidate cask.Candidate, gotHash string, size int64, _ string) (Record, error) {
 		if candidate.URL != urlText || gotHash != hex.EncodeToString(hash[:]) || size != int64(len(payload)) {
 			t.Fatalf("inspector input = URL %q hash %q size %d", candidate.URL, gotHash, size)
 		}
 		return Record{Name: "direct-org-example-demo", BundleName: "Example.app", Version: "1.0", BundleVersion: "1.0", BundleID: "org.example.demo", BundleBuild: "10", TeamID: "ABCDE12345", SignatureSubject: "Developer ID Application: Example (ABCDE12345)", MinimumOS: "13.0", Architectures: []string{"arm64"}, BundleCDHash: strings.Repeat("a", 40), BundleDigest: strings.Repeat("b", 64), DMGSHA256: gotHash, DMGSize: size}, nil
 	}
-	rec, stage, cleanup, err := prepareDirectAppSource(urlText)
+	rec, stage, cleanup, err := prepareDirectAppSource(urlText, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestPrepareDirectAppSourceRejectsQueryBeforeNetwork(t *testing.T) {
 	t.Cleanup(func() { appSourceURLValidator, appDirectHTTPClientFactory = oldValidator, oldClient })
 	appSourceURLValidator = validateAppSourceURL
 	appDirectHTTPClientFactory = func() *http.Client { t.Fatal("network client should not be created"); return nil }
-	if _, _, _, err := prepareDirectAppSource("https://downloads.example.com/Example.dmg?token=secret"); err == nil {
+	if _, _, _, err := prepareDirectAppSource("https://downloads.example.com/Example.dmg?token=secret", ""); err == nil {
 		t.Fatal("expected query rejection")
 	}
 }
@@ -124,7 +124,7 @@ func TestInstallDirectAppDeclinePreservesManagedStateAndDestination(t *testing.T
 	appOS, appArch = "darwin", "arm64"
 	appRunningCode = func(string) (macos.RunningCode, error) { return macos.RunningCode{}, nil }
 	appSourceURLValidator = validateAppSourceURL
-	appDirectInspector = func(_ string, _ cask.Candidate, hash string, size int64) (Record, error) {
+	appDirectInspector = func(_ string, _ cask.Candidate, hash string, size int64, _ string) (Record, error) {
 		return Record{Name: "direct-org-example-demo", BundleName: "Demo.app", Version: "1.0", BundleVersion: "1.0", BundleID: "org.example.demo", BundleBuild: "10", TeamID: "ABCDE12345", SignatureSubject: "Developer ID Application: Demo (ABCDE12345)", MinimumOS: "13.0", Architectures: []string{"arm64"}, BundleCDHash: strings.Repeat("a", 40), BundleDigest: strings.Repeat("b", 64), DMGSHA256: hash, DMGSize: size}, nil
 	}
 	appDirectConfirmer = func(Record) bool { return false }
@@ -164,7 +164,7 @@ func TestInstallDirectAppPinFailurePreservesSourceAndRecord(t *testing.T) {
 	appOS, appArch = "darwin", "arm64"
 	appRunningCode = func(string) (macos.RunningCode, error) { return macos.RunningCode{}, nil }
 	appSourceURLValidator = validateAppSourceURL
-	appDirectInspector = func(_ string, _ cask.Candidate, hash string, size int64) (Record, error) {
+	appDirectInspector = func(_ string, _ cask.Candidate, hash string, size int64, _ string) (Record, error) {
 		return Record{Name: "direct-org-example-demo", BundleName: "Demo.app", Version: "1.0", BundleVersion: "1.0", BundleID: "org.example.demo", BundleBuild: "10", TeamID: "ABCDE12345", SignatureSubject: "Developer ID Application: Demo (ABCDE12345)", MinimumOS: "13.0", Architectures: []string{"arm64"}, BundleCDHash: strings.Repeat("a", 40), BundleDigest: strings.Repeat("b", 64), DMGSHA256: hash, DMGSize: size}, nil
 	}
 	appDirectConfirmer = func(Record) bool { return true }
@@ -222,7 +222,7 @@ func TestInstallDirectLocalDMGRecordsSourceAndPinsAfterConsent(t *testing.T) {
 		t.Fatal(err)
 	}
 	payloadHash, _, _ := hashFileSHA256SHA512(input)
-	appDirectInspector = func(path string, candidate cask.Candidate, hash string, size int64) (Record, error) {
+	appDirectInspector = func(path string, candidate cask.Candidate, hash string, size int64, _ string) (Record, error) {
 		if candidate.URL == "" || hash != payloadHash || size <= 0 {
 			t.Fatalf("unexpected verifier inputs: candidate=%+v hash=%q size=%d", candidate, hash, size)
 		}
@@ -448,7 +448,7 @@ func TestInstallDirectAppPostPublishFailureWithdrawsRecordAndPreservesReplacedBu
 	if err := os.WriteFile(input, []byte("fake DMG"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	appDirectInspector = func(_ string, _ cask.Candidate, hash string, size int64) (Record, error) {
+	appDirectInspector = func(_ string, _ cask.Candidate, hash string, size int64, _ string) (Record, error) {
 		return Record{Name: "direct-org-example-demo", BundleName: "Demo.app", Version: "1", BundleVersion: "1", BundleID: "org.example.demo", BundleBuild: "1", TeamID: "ABCDE12345", SignatureSubject: "Developer ID Application: Demo", MinimumOS: "13", Architectures: []string{"arm64"}, BundleCDHash: strings.Repeat("a", 40), BundleDigest: strings.Repeat("c", 64), DMGSHA256: hash, DMGSize: size}, nil
 	}
 	appDirectConfirmer = func(Record) bool { return true }

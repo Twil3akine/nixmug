@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"nixmug/internal/cask"
@@ -99,6 +98,10 @@ func downloadCaskDMG(candidate cask.Candidate) (string, int64, error) {
 }
 
 func inspectCaskDMG(path string, candidate cask.Candidate, dmgSHA256 string, dmgSize int64) (Record, error) {
+	return inspectSignedDMG(path, candidate, dmgSHA256, dmgSize, "")
+}
+
+func inspectSignedDMG(path string, candidate cask.Candidate, dmgSHA256 string, dmgSize int64, placement string) (Record, error) {
 	var result Record
 	mount, err := os.MkdirTemp("", "nixmug-cask-mount-")
 	if err != nil {
@@ -175,9 +178,6 @@ func inspectCaskDMG(path string, candidate cask.Candidate, dmgSHA256 string, dmg
 		return result, errors.New("could not read the bundle architectures")
 	}
 	archs := strings.Fields(archOutput)
-	if hasDuplicates(archs) || !slices.Contains(archs, "arm64") {
-		return result, errors.New("bundle must include arm64 and must not list any architecture more than once")
-	}
 	name := candidate.Token
 	if name == "" {
 		name = directAppManagedName(identity.ID)
@@ -187,6 +187,7 @@ func inspectCaskDMG(path string, candidate cask.Candidate, dmgSHA256 string, dmg
 		version = identity.Version
 	}
 	result = Record{Name: name, BundleName: filepath.Base(appPath), SourceURL: candidate.URL, Version: version, BundleVersion: identity.Version, BundleID: identity.ID, BundleBuild: identity.Build, TeamID: fields["TeamIdentifier"], SignatureSubject: parseCodeSignatureSubject(identityOutput), MinimumOS: identity.MinimumOS, Architectures: archs, DMGSHA256: dmgSHA256, DMGSize: dmgSize}
+	result.Placement = placement
 	if err := verifyAppBundle(appPath, result); err != nil {
 		return Record{}, fmt.Errorf("Developer ID bundle verification failed: %w", err)
 	}
