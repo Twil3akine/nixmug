@@ -7,6 +7,26 @@ import (
 	"testing"
 )
 
+func TestUpgradeReportsWhenOnlyTheNixpkgsRevisionChanges(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	if code, _, stderr := h.invoke(t, dir, "install", "nodejs"); code != 0 {
+		t.Fatalf("install failed: %s", stderr)
+	}
+	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
+	// Both revisions provide the same Node.js version and the same store output.
+	script := strings.Replace(fakeNixScript, "    root=", "    rev="+revOne+"\n    root=", 1)
+	writeExecutable(t, filepath.Join(h.fakeBin, "nix"), script)
+	code, stdout, stderr := h.invoke(t, dir, "upgrade", "nodejs")
+	if code != 0 || h.lock(t)["nodejs"] != revTwo {
+		t.Fatalf("upgrade did not record the new revision: %s", stderr)
+	}
+	if !strings.Contains(stdout, "nodejs の実行ファイルに変更はありません") ||
+		!strings.Contains(stdout, shortRevision(revTwo)) || strings.Contains(stdout, "nodejs を更新しました") {
+		t.Fatalf("upgrade misreported an unchanged executable:\n%s", stdout)
+	}
+}
+
 func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) {
 	h := newMugHarness(t)
 	workDir := t.TempDir()
@@ -87,6 +107,9 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 	}
 	if got := h.lock(t)["ripgrep"]; got != revTwo {
 		t.Fatalf("upgraded revision = %q, want %q", got, revTwo)
+	}
+	if !strings.Contains(stdout, "ripgrep を更新しました") {
+		t.Fatalf("upgrade did not report a changed output:\n%s", stdout)
 	}
 	if !strings.Contains(stdout, "PATH候補 #1 (選択, 実行可能): "+filepath.Join(npmBin, "rg")) ||
 		!strings.Contains(stdout, "実バージョン: 15.2.3") ||

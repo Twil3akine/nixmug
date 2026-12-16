@@ -483,7 +483,11 @@ func upgrade(names []string) int {
 			continue
 		}
 		state = updated
-		fmt.Printf("%s を更新しました (%s)\n", name, shortRevision(latest))
+		if old.Output == newRecord.Output {
+			fmt.Printf("%s の実行ファイルに変更はありません。nixpkgs の参照先を更新しました (%s)\n", name, shortRevision(latest))
+		} else {
+			fmt.Printf("%s を更新しました (%s)\n", name, shortRevision(latest))
+		}
 		if sameVersion {
 			if err := forgetRoot(paths, old.Root, old.Output); err != nil {
 				reportRootCleanupFailure(paths, name, old, err)
