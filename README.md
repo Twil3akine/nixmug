@@ -86,7 +86,7 @@ Kagamina ClientはmacOS向けsource targetを確認しましたが、公式の�
 
 GitHub APIの利用上限でNixが最新版を取得できなかった場合に限り、Gitがあれば同じ公開リポジトリの `nixpkgs-unstable` ブランチを `git ls-remote` で1回確認します。別チャンネルへは切り替えず、Gitがない場合や確認に失敗した場合はエラーを表示し、パッケージのビルドはNixが行います。
 
-状態はユーザー単位です。ロックファイルは `$HOME/.local/share/nixmug/nixmug.lock` にあります。GC ルートも同じデータ領域で管理します。旧試作の `nixbrew.lock` と `.nixbrew/` は新しい状態に移行せず、別の状態として残します。以前のロック形式は読み込めますが、次の正常な保存時に現在の形式へ更新します。更新後のロックは古いCLIでは読めないため、同じロックを使うCLIを旧版へ戻さないでください。
+状態はユーザー単位です。ロックファイルは `$HOME/.local/share/nixmug/nixmug.lock` にあります。GC ルートも同じデータ領域で管理します。旧試作の `nixbrew.lock` と `.nixbrew/` は新しい状態に移行せず、別の状態として残します。フォルダ単位管理の設計は[フォルダ単位の管理設計](docs/project-management.md)を参照してください。以前のロック形式は読み込めますが、次の正常な保存時に現在の形式へ更新します。更新後のロックは古いCLIでは読めないため、同じロックを使うCLIを旧版へ戻さないでください。
 
 ## OrbStackでのLinux arm64確認
 
