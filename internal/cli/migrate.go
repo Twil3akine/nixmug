@@ -8,13 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"syscall"
 
 	"nixmug/internal/console"
 	"nixmug/internal/nix"
 	"nixmug/internal/userdir"
+	"nixmug/internal/versions"
 )
 
 const migrationHelp = `Move one global npm command to NixMug
@@ -307,7 +307,7 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 		fmt.Fprintf(os.Stderr, "Migration requires the Nix package %s to provide exactly one command named %s. The npm installation is unchanged.\n", nixAttribute, command)
 		return 1
 	}
-	nixVersion := nixOutputVersion(nixAttribute, filepath.Join(newRecord.Output, "bin", command))
+	nixVersion := newRecord.displayVersion()
 	fmt.Printf("Version check: npm %s → Nix %s\n", migrationVersionLabel(backup.Version), migrationVersionLabel(nixVersion))
 	if older, comparable := migrationNixVersionIsOlder(backup.Version, nixVersion); comparable && older {
 		if !confirmOlderMigration(confirmation, backup.Version, nixVersion) {
@@ -387,39 +387,22 @@ func migrationVersionLabel(version string) string {
 	return version
 }
 
-// Only compare stable numeric x.y.z versions; prereleases and unusual versions
-// remain unknown so the migration never labels them as a downgrade by guessing.
+// Compare stable numeric releases only. Some Nix packages use a two-part
+// version (for example, 24.09) while npm uses three parts.
 func migrationNixVersionIsOlder(npmVersion, nixVersion string) (older, comparable bool) {
-	npm, npmOK := numericMigrationVersion(npmVersion)
-	nix, nixOK := numericMigrationVersion(nixVersion)
-	if !npmOK || !nixOK {
-		return false, false
-	}
-	for i := range npm {
-		if nix[i] != npm[i] {
-			return nix[i] < npm[i], true
+	for _, version := range []string{npmVersion, nixVersion} {
+		parts := strings.Split(version, ".")
+		if len(parts) < 2 || len(parts) > 3 {
+			return false, false
+		}
+		for _, part := range parts {
+			if !versions.IsNumeric(part) {
+				return false, false
+			}
 		}
 	}
-	return false, true
-}
-
-func numericMigrationVersion(version string) ([3]uint64, bool) {
-	var parsed [3]uint64
-	if knownVersion(version) == "" {
-		return parsed, false
-	}
-	parts := strings.Split(version, ".")
-	if len(parts) != len(parsed) {
-		return parsed, false
-	}
-	for i, part := range parts {
-		value, err := strconv.ParseUint(part, 10, 64)
-		if err != nil {
-			return [3]uint64{}, false
-		}
-		parsed[i] = value
-	}
-	return parsed, true
+	cmp, ok := versions.Compare(nixVersion, npmVersion)
+	return cmp < 0, ok
 }
 
 func checkMigrationConflicts(paths userPaths, nixAttribute, command string, state lockState, sourcePath string) error {

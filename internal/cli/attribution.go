@@ -89,9 +89,6 @@ func nixMugMetadata(paths userPaths, state lockState, command string, candidate 
 		}
 		metadata := candidateMetadata{Owner: ownerNixMug, Package: name, Evidence: "The NixMug record and public link point to the same executable"}
 		metadata.Version = record.displayVersion()
-		if metadata.Version == record.Revision {
-			metadata.Version = ""
-		}
 		if metadata.Version == "" {
 			metadata.Version = nixOutputVersion(name, resolved)
 		}
@@ -107,7 +104,7 @@ func nixOutputVersion(name, executable string) string {
 		if filepath.Base(dir) != "bin" {
 			continue
 		}
-		outputName := filepath.Base(filepath.Dir(dir))
+		outputName := trimNixOutputSuffix(filepath.Base(filepath.Dir(dir)))
 		prefix := "-" + name + "-"
 		if index := strings.LastIndex(outputName, prefix); index >= 0 {
 			version := outputName[index+len(prefix):]
@@ -156,6 +153,7 @@ func nixStoreExecutable(executable string) (nixStoreItem, bool) {
 }
 
 func splitNixPackageVersion(name string) (string, string, bool) {
+	name = trimNixOutputSuffix(name)
 	var packageName, version string
 	matches := 0
 	for i := 1; i < len(name); i++ {

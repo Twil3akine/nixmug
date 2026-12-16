@@ -360,7 +360,19 @@ func (record packageRecord) displayVersion() string {
 		return record.ResolvedVersion
 	}
 	_, version := storeNameVersion(record.Output)
+	if version == record.Revision {
+		return ""
+	}
 	return version
+}
+
+func trimNixOutputSuffix(name string) string {
+	for _, suffix := range []string{"-bin", "-out", "-npm", "-corepack"} {
+		if strings.HasSuffix(name, suffix) {
+			return strings.TrimSuffix(name, suffix)
+		}
+	}
+	return name
 }
 
 func storeNameVersion(path string) (string, string) {
@@ -368,9 +380,7 @@ func storeNameVersion(path string) (string, string) {
 	if storePathPattern.MatchString(path) {
 		base = base[33:]
 	}
-	for _, suffix := range []string{"-bin", "-out", "-npm", "-corepack"} {
-		base = strings.TrimSuffix(base, suffix)
-	}
+	base = trimNixOutputSuffix(base)
 	if match := storeSemverTail.FindStringSubmatch(base); match != nil && match[1] != "" {
 		return match[1], match[2]
 	}

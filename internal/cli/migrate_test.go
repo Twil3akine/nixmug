@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"nixmug/internal/testfixture"
 )
 
 func addNPMPrefix(t *testing.T, root, packageName, command, version string) (string, string) {
@@ -344,6 +346,28 @@ func TestMigrationVersionComparisonOnlyWarnsForKnownOlderStableVersions(t *testi
 		if older != test.wantOlder || comparable != test.wantComparable {
 			t.Errorf("migrationNixVersionIsOlder(%q, %q) = (%v, %v), want (%v, %v)", test.npm, test.nix, older, comparable, test.wantOlder, test.wantComparable)
 		}
+	}
+}
+
+func TestMigrateConfirmsOlderSplitAndRenamedOutputs(t *testing.T) {
+	for _, name := range []string{"codex-0.175.0-bin", "codex-cli-0.175.0-out", "tool-0.15"} {
+		t.Run(name, func(t *testing.T) {
+			h := newMugHarness(t)
+			script := strings.Replace(fakeNixScript, `root="$NIXMUG_TEST_STORE/$pkg-$rev"`, `root="$NIXMUG_TEST_STORE/hash-`+name+`"`, 1)
+			testfixture.WriteExecutable(t, filepath.Join(h.fakeBin, "nix"), script)
+			bin, _ := addNPMPrefix(t, t.TempDir(), "codex", "codex", "0.177.4")
+			h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+			code, stdout, stderr := invokeMigrationWithInput(t, h, "yes\nno\n", "migrate", "codex", "--from", bin, "--apply")
+			if code != 0 || strings.Count(stderr, "[yes/no]") != 2 || !strings.Contains(stdout, "Downgrade canceled") {
+				t.Fatalf("downgrade not confirmed: %d %s %s", code, stdout, stderr)
+			}
+			if _, err := os.Readlink(bin); err != nil {
+				t.Fatalf("npm link changed: %v", err)
+			}
+			if _, err := os.Stat(h.stateFile); !os.IsNotExist(err) {
+				t.Fatalf("migration committed after refusal: %v", err)
+			}
+		})
 	}
 }
 
