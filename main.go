@@ -316,17 +316,34 @@ func upgrade(names []string) int {
 		printError("Nix が必要です。Nix を導入してから再実行してください。変更は行っていません", err)
 		return 1
 	}
-	latest, err := latestRevision()
-	if err != nil {
-		printError("最新の nixpkgs を取得できませんでした", err)
-		reportRetry("upgrade", updateTargets)
-		for _, name := range updateTargets {
-			printManagedPackagePathStatus(paths, state, name)
+	latestByRef := make(map[string]string)
+	latestErrors := make(map[string]error)
+	for _, name := range updateTargets {
+		ref := packageNixpkgsRef(state.Packages[name])
+		if _, checked := latestByRef[ref]; checked {
+			continue
 		}
-		return 1
+		if _, checked := latestErrors[ref]; checked {
+			continue
+		}
+		latest, latestErr := latestRevisionForRef(ref)
+		if latestErr != nil {
+			latestErrors[ref] = latestErr
+		} else {
+			latestByRef[ref] = latest
+		}
 	}
 	for _, name := range updateTargets {
 		old := state.Packages[name]
+		ref := packageNixpkgsRef(old)
+		latest, latestOK := latestByRef[ref]
+		if !latestOK {
+			printError(name+" の nixpkgs branch を確認できません", latestErrors[ref])
+			printManagedPackagePathStatus(paths, state, name)
+			failed = true
+			retryNames = append(retryNames, name)
+			continue
+		}
 		if err := verifyPackageRoot(paths, name, old); err != nil {
 			printError(name+" の GC root を確認できません", err)
 			failed = true
@@ -386,6 +403,7 @@ func upgrade(names []string) int {
 			retryNames = append(retryNames, name)
 			continue
 		}
+		newRecord.NixpkgsRef = old.NixpkgsRef
 		newRecord.Migration = old.Migration
 		newRecord.PackageName = old.PackageName
 		newRecord.Alias = old.Alias
@@ -480,13 +498,13 @@ func upgrade(names []string) int {
 }
 
 func versionRecordFrom(record packageRecord) *packageVersionRecord {
-	return &packageVersionRecord{Revision: record.Revision, Root: record.Root, Output: record.Output,
+	return &packageVersionRecord{Revision: record.Revision, NixpkgsRef: record.NixpkgsRef, Root: record.Root, Output: record.Output,
 		Commands: append([]string(nil), record.Commands...), Attribute: record.Attribute,
 		VersionSpec: record.VersionSpec, ResolvedVersion: record.ResolvedVersion, MainProgram: record.MainProgram}
 }
 
 func packageRecordFromVersion(current packageRecord, version packageVersionRecord) packageRecord {
-	current.Revision, current.Root, current.Output = version.Revision, version.Root, version.Output
+	current.Revision, current.NixpkgsRef, current.Root, current.Output = version.Revision, version.NixpkgsRef, version.Root, version.Output
 	current.Commands = append([]string(nil), version.Commands...)
 	current.Attribute, current.VersionSpec = version.Attribute, version.VersionSpec
 	current.ResolvedVersion, current.MainProgram = version.ResolvedVersion, version.MainProgram
@@ -541,6 +559,7 @@ func rollbackPackage(name string) int {
 			return 1
 		}
 		createdRoot = true
+		built.NixpkgsRef = previous.NixpkgsRef
 		built.Attribute, built.VersionSpec = previous.Attribute, previous.VersionSpec
 		built.ResolvedVersion, built.MainProgram = previous.ResolvedVersion, previous.MainProgram
 		if previous.Alias != "" && !contains(built.Commands, previous.MainProgram) {
@@ -922,6 +941,7 @@ func syncPackages() int {
 			failedPackages = true
 			continue
 		}
+		newRecord.NixpkgsRef = record.NixpkgsRef
 		newRecord.Attribute = record.Attribute
 		newRecord.VersionSpec = record.VersionSpec
 		newRecord.ResolvedVersion = record.ResolvedVersion

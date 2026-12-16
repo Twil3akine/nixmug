@@ -30,6 +30,7 @@ var (
 
 type packageRecord struct {
 	Revision        string                `json:"revision"`
+	NixpkgsRef      string                `json:"nixpkgs_ref,omitempty"`
 	Root            string                `json:"root"`
 	Output          string                `json:"output"`
 	Commands        []string              `json:"commands"`
@@ -47,6 +48,7 @@ type packageRecord struct {
 // identity or migration data, which belong to the managed name itself.
 type packageVersionRecord struct {
 	Revision        string   `json:"revision"`
+	NixpkgsRef      string   `json:"nixpkgs_ref,omitempty"`
 	Root            string   `json:"root"`
 	Output          string   `json:"output"`
 	Commands        []string `json:"commands"`
@@ -336,6 +338,9 @@ func validateState(state lockState) error {
 		if !validRevision(record.Revision) {
 			return fmt.Errorf("リビジョンが不正です: %q", record.Revision)
 		}
+		if !validNixpkgsRef(record.NixpkgsRef) {
+			return errors.New("nixpkgs branch が不正です")
+		}
 		if record.Root == "" || filepath.Base(record.Root) != record.Root || record.Root == "." || record.Root == ".." || !strings.HasPrefix(record.Root, name+"-"+record.Revision) {
 			return fmt.Errorf("GC root 名が不正です: %q", record.Root)
 		}
@@ -350,6 +355,9 @@ func validateState(state lockState) error {
 			previous := record.Previous
 			if !validRevision(previous.Revision) || previous.Root == "" || filepath.Base(previous.Root) != previous.Root || previous.Root == "." || previous.Root == ".." || !strings.HasPrefix(previous.Root, name+"-"+previous.Revision) || previous.Output == "" || !filepath.IsAbs(previous.Output) {
 				return fmt.Errorf("以前の版の記録が不正です: %q", name)
+			}
+			if !validNixpkgsRef(previous.NixpkgsRef) {
+				return fmt.Errorf("以前の版のnixpkgs branchが不正です: %q", name)
 			}
 			if owner, exists := roots[previous.Root]; exists {
 				return fmt.Errorf("GC root %q は %s と %s の間で重複しています", previous.Root, owner, name)
@@ -444,6 +452,10 @@ func validCommand(name string) bool {
 
 func validRevision(rev string) bool {
 	return revisionPattern.MatchString(rev)
+}
+
+func validNixpkgsRef(ref string) bool {
+	return ref == "" || ref == "nixpkgs-unstable" || ref == "master"
 }
 
 func cloneState(state lockState) lockState {

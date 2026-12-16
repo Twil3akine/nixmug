@@ -27,7 +27,18 @@ const (
 var gitRevisionTimeout = 60 * time.Second
 
 func latestRevision() (string, error) {
-	cmd := nixCommand("flake", "metadata", "--json", "--refresh", latestNixpkgsRef)
+	return latestRevisionForRef("nixpkgs-unstable")
+}
+
+func latestRevisionForRef(ref string) (string, error) {
+	if !validNixpkgsRef(ref) {
+		return "", errors.New("nixpkgs branch is not allowed")
+	}
+	if ref == "" {
+		ref = "nixpkgs-unstable"
+	}
+	flakeRef := "github:NixOS/nixpkgs/" + ref
+	cmd := nixCommand("flake", "metadata", "--json", "--refresh", flakeRef)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()
@@ -36,16 +47,16 @@ func latestRevision() (string, error) {
 			return "", fmt.Errorf("nix コマンドが見つかりません: %w", err)
 		}
 		if isGitHubRateLimit(stderr.String()) {
-			rev, fallbackErr := latestRevisionFromGit()
+			rev, fallbackErr := latestRevisionFromGitForRef(ref)
 			if fallbackErr == nil {
-				fmt.Fprintln(os.Stderr, "GitHub API の制限により git ls-remote で nixpkgs-unstable の revision を取得しました")
+				fmt.Fprintf(os.Stderr, "GitHub API の制限により git ls-remote で %s の revision を取得しました\n", ref)
 				return rev, nil
 			}
 			_, _ = io.WriteString(os.Stderr, stderr.String())
 			return "", fmt.Errorf("nix flake metadata に失敗しました: %w; git fallback にも失敗しました: %v", err, fallbackErr)
 		}
 		_, _ = io.WriteString(os.Stderr, stderr.String())
-		return "", fmt.Errorf("nix flake metadata に失敗しました: %w", err)
+		return "", fmt.Errorf("最新の nixpkgs %s を取得できませんでした: %w", ref, err)
 	}
 	_, _ = io.WriteString(os.Stderr, stderr.String())
 	var metadata struct {
@@ -69,6 +80,13 @@ func isGitHubRateLimit(diagnostic string) bool {
 }
 
 func latestRevisionFromGit() (string, error) {
+	return latestRevisionFromGitForRef("nixpkgs-unstable")
+}
+
+func latestRevisionFromGitForRef(ref string) (string, error) {
+	if !validNixpkgsRef(ref) || ref == "" {
+		return "", errors.New("nixpkgs branch is not allowed")
+	}
 	git, err := exec.LookPath("git")
 	if err != nil {
 		return "", fmt.Errorf("git コマンドが見つかりません: %w", err)
@@ -80,7 +98,7 @@ func latestRevisionFromGit() (string, error) {
 		return "", fmt.Errorf("git 用の一時ディレクトリを作成できません: %w", err)
 	}
 	defer os.Remove(workDir)
-	cmd := exec.CommandContext(ctx, git, "ls-remote", "--exit-code", "--refs", gitNixpkgsURL, gitNixpkgsRef)
+	cmd := exec.CommandContext(ctx, git, "ls-remote", "--exit-code", "--refs", gitNixpkgsURL, "refs/heads/"+ref)
 	cmd.Dir = workDir
 	cmd.Env = gitRevisionEnvironment(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -109,7 +127,7 @@ func latestRevisionFromGit() (string, error) {
 		return "", errors.New("git ls-remote の出力が単一行ではありません")
 	}
 	fields := strings.Split(line, "\t")
-	if len(fields) != 2 || fields[1] != gitNixpkgsRef || !validRevision(fields[0]) {
+	if len(fields) != 2 || fields[1] != "refs/heads/"+ref || !validRevision(fields[0]) {
 		return "", errors.New("git ls-remote の出力に有効な revision と対象 ref がありません")
 	}
 	return fields[0], nil
@@ -138,6 +156,13 @@ func gitRevisionEnvironment(source []string) []string {
 		"GCM_INTERACTIVE=never",
 	)
 	return env
+}
+
+func packageNixpkgsRef(record packageRecord) string {
+	if record.NixpkgsRef == "" {
+		return "nixpkgs-unstable"
+	}
+	return record.NixpkgsRef
 }
 
 func buildPackage(paths userPaths, name, rev string) (packageRecord, error) {
@@ -171,6 +196,7 @@ func buildPackageForState(paths userPaths, name string, record packageRecord) (p
 	if err != nil {
 		return packageRecord{}, err
 	}
+	newRecord.NixpkgsRef = record.NixpkgsRef
 	newRecord.Attribute = record.Attribute
 	newRecord.VersionSpec = record.VersionSpec
 	newRecord.ResolvedVersion = record.ResolvedVersion
