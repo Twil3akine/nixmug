@@ -168,6 +168,20 @@ Adoption requires the original signing team, receipt IDs, app paths and bundle I
 
 To install a local PKG, run `mug pkg install ./Example.pkg`. Review the team, digest and components. Typing `yes` opens a quarantined copy in macOS Installer, where you choose whether to continue. An installation may run privileged scripts, change system services or add drivers. NixMug cannot undo those changes. When Installer closes, use `mug pkg import` to check the actual installation before recording recovery media.
 
+## Mac App Store
+
+```sh
+mug store list
+mug store import --all
+mug store import --all --apply
+mug store upgrade Keynote Pages
+mug store sync --all
+```
+
+Import saves bundle IDs and display names under `[app_store]` in `config.toml`. NixMug checks for receipts in Applications even when Spotlight is incomplete. It does not copy receipts, passwords or App Store binaries. Remove a declaration to stop managing an app.
+
+`mug update` checks Apple's regional catalog. A missing lookup result does not mean the app is current. An update that requires a newer macOS is skipped. `mug store upgrade` offers eligible updates and `mug store sync` offers missing previously acquired apps. Use names, bundle IDs or `--all`. Both operations preview by default. Add `--apply` and confirm to invoke [mas](https://github.com/mas-cli/mas) from `mug install mas`. Apple may require sign-in and administrator authorization. Purchases, account changes, and automatic Spotlight indexing are excluded. If mas cannot see an installation, use the App Store and check `mug store list` again. Normal `mug sync` only reports missing Store apps.
+
 ## After an in-app update
 
 `mug app list` shows the count of managed apps separately from the built-in catalog. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.

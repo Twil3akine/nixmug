@@ -114,6 +114,20 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		addApps = append(addApps, name)
 	}
 	fmt.Printf("Configured: %d CLI packages, %d apps. Pending: %d installs, %d repairs.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair))
+	if len(cfg.storeApps) > 0 {
+		apps, err := storeApps(paths)
+		if err != nil {
+			console.Error("Check App Store apps", err)
+			incomplete = true
+		}
+		fmt.Printf("  App Store  %d declarations. Preview missing apps with mug store sync --all.\n", len(cfg.storeApps))
+		for _, it := range apps {
+			if it.Managed && it.Status != "" {
+				fmt.Printf("    %s  %s\n", it.Status, it.BundleID)
+				incomplete = true
+			}
+		}
+	}
 	for _, name := range sortedKeys(cfg.installers) {
 		if err := installerStatus(paths, cfg.installers[name]); err != nil {
 			console.Error("Check installer "+name, err)

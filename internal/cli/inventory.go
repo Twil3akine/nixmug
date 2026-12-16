@@ -102,6 +102,7 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 		report.Warnings = append(report.Warnings, "Cannot read recovery records from config.toml")
 	} else if cfg != nil {
 		items = collectRecovery(ctx, paths, cfg, &report, items)
+		items = storeInventory(items, cfg.storeApps)
 		for name, rec := range cfg.installers {
 			it := inventoryItem{Name: name, Source: "nixmug-pkg", Kind: "installer", Version: rec.Receipts[name], Path: rec.Root(paths.StateDir), Status: "reference", Via: "pkgutil", Next: "Receipts match. Verify the PKG with mug pkg restore " + name}
 			if _, err := rec.StorePath(paths.StateDir); err != nil {

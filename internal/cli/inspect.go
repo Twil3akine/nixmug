@@ -53,6 +53,9 @@ func listPackages(args []string) int {
 		if cfg != nil && len(cfg.installers) > 0 {
 			fmt.Printf("\nRecovery packages: %d  ·  Details: mug pkg list\n", len(cfg.installers))
 		}
+		if cfg != nil && len(cfg.storeApps) > 0 {
+			fmt.Printf("App Store: %d  ·  Details: mug store list\n", len(cfg.storeApps))
+		}
 		if cfg != nil && len(cfg.providers) > 0 {
 			counts := make(map[string]int)
 			for _, target := range cfg.providers {

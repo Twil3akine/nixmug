@@ -27,6 +27,7 @@ type inventoryItem struct {
 	Duplicate     bool     `json:"duplicate,omitempty"`
 	Selected      []string `json:"selected_commands,omitempty"`
 	Changed       bool     `json:"changed,omitempty"`
+	Managed       bool     `json:"managed,omitempty"`
 	ImportSource  string   `json:"import_candidate,omitempty"`
 	Aliases       []string `json:"aliases,omitempty"`
 	// Only the signed bulk catalog or a local Homebrew receipt can give

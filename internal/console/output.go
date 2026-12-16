@@ -43,6 +43,7 @@ Use configured providers
 Manage macOS apps
   mug app help                          Install, import, adopt, sync, or restore
   mug pkg help                          Review signed installers and save recovery PKGs
+  mug store help                        Track, update or reinstall App Store purchases
 
 Examples
   mug doctor codex
