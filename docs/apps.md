@@ -45,9 +45,9 @@ Release本文・asset情報はGitHub APIで再確認しました。bundleと署�
 
 ## 明示的な自己更新の採用
 
-`mug app sync [NAME]` は、起動中コード、ディスク上のアプリ、Nixから復元できる記録版を表示します。記録と現物が一致する場合は成功し、何も変更しません。ディスク版に差分・署名不一致・状態不明がある場合も現物を置き換えず、理由と次の操作を表示します。Nani/Pacoのディスク版だけが記録版と異なるときに限り、公式feedで検証できる候補を `mug app adopt NAME` で採用できます。起動中コードが別パスまたは不明なら、adoptを案内せず終了後の再確認を案内します。トップレベルの `mug sync` は最初に「管理アプリ状態（読み取り専用）」、続けて「Nix CLI package sync」を表示し、Nix CLIの同期ではアプリbundleを置き換えません。
+`mug app sync [NAME]` は、起動中コード、ディスク上のアプリ、Nixから復元できる記録版を表示します。記録と現物が一致する場合は成功し、何も変更しません。差分・署名不一致・状態不明がある場合も現物を置き換えず、理由と次の操作を表示します。Nani/Pacoは従来どおり組み込みの公式feedから検証します。他の管理済みアプリは、記録済みNix固定DMGを再検証でき、その中の署名済みアプリからSparkleまたはElectron generic HTTPSの更新設定を安全に読める場合に限り、`mug app adopt NAME` で採用できます。対応する設定がない、形式が未対応、または起動中コードの場所や状態を確認できない場合は採用しません。トップレベルの `mug sync` は最初に「管理アプリ状態（読み取り専用）」、続けて「Nix CLI package sync」を表示し、Nix CLIの同期ではアプリbundleを置き換えません。
 
-`mug app restore NAME` は記録版と現物が一致しているかを再確認するだけです。未採用の自己更新版など差分のあるbundleを戻すときは、Nani/Pacoなら先に `mug app adopt NAME` で公式配布情報と実体を検証し、その後 `mug app restore NAME --previous` を実行します。復元先の版、現在の版、アプリデータを変更しないことを表示し、利用者が `yes` と入力した場合だけ切り替えます。プロセス起動中、状態不明、リンク、署名・内容不一致、Nix固定入力の不一致、volume swap非対応では中止します。アプリbundle以外のユーザーデータやパスは読み書きせず、bundleのswapだけを行います。現在版と前回版のNix DMGを再検証し、前回版へ切り替えた後は切り替え前の版を`previous`として保持します。
+`mug app restore NAME` は記録版と現物が一致しているかを再確認するだけです。未採用の自己更新版など差分のあるbundleを戻すときは、対応する更新設定を持つ管理済みアプリなら先に `mug app adopt NAME` で取得元と実体を検証し、その後 `mug app restore NAME --previous` を実行します。外部.appは読み取り専用です。`adopt` はそのパスのアプリを変更せず復元用DMGの記録を更新し、外部配置の `restore` は再検証したDMGのstore pathを案内するだけで外部.appを書き換えません。復元先の版、現在の版、アプリデータを変更しないことを表示し、利用者が `yes` と入力した場合だけ管理配置を切り替えます。プロセス起動中、状態不明、リンク、署名・内容不一致、Nix固定入力の不一致、volume swap非対応では中止します。アプリbundle以外のユーザーデータやパスは読み書きせず、bundleのswapだけを行います。現在版と前回版のNix DMGを再検証し、前回版へ切り替えた後は切り替え前の版を`previous`として保持します。
 
 直接指定は `mug app install ./Example.dmg` または `mug app install https://example.com/Example.dmg` で行います。入力はprivate一時領域へコピー/取得してサイズ・SHA-256を確定し、読み取り専用mountで単一.app、Apple Silicon対応、Developer ID署名とTeam ID、bundle ID・version/build、完全なbundle digestとsymlinkを照合します。HTTPSは組込みpublic HTTPS clientを通し、queryを含むURL、userinfo、fragment、非public host、無効なredirectを拒否します。URLのhashはHomebrew等の署名済カタログが裏付けない限り、公式のhashとして表示しません。確認画面には署名済みDeveloper ID `Authority`とTeam IDを表示します。
 
@@ -55,11 +55,11 @@ Release本文・asset情報はGitHub APIで再確認しました。bundleと署�
 
 復元では、アプリ配置先と同じvolumeに新bundleをstageし、`RENAME_SWAP`で配置版とstage版を交換します。Nix管理記録の保存に失敗した場合は、両bundleのCDHashと内容digestを再照合してから逆交換します。逆交換や中断復旧の状態を確認できない場合は、bundleと`restore-NAME.json` journalを残してapp変更を止め、手動復旧を案内します。既存bundleを削除・強行置換せず、未完了journalの自動cleanupや自動復帰はしません。
 
-`mug app adopt NAME` は、管理記録があり、現在の組み込みカタログでNani TranslateまたはPacoとして登録されている場合だけ使えます。自動実行はしません。Hostは署名付きの検証可能な更新feedがないため対象外です。
+`mug app adopt NAME` は既存の管理記録があるアプリに対する明示操作です。Nani TranslateとPacoは組み込みの公式feed経路を使います。他の名前では、管理記録のNix固定DMG、GC root、bundle署名と内容を再検証した後、固定DMG内の署名済み.appから更新設定を読みます。更新後のディスク.appにあるURLや鍵を、その更新DMGの取得・検証には使いません。外部配置の.appも対象にできますが、配置先は変更しません。対応設定がない、feed URLが公開HTTPSでない、取得形式・署名が未対応、候補が一意でない場合は拒否します。現時点でKagamina Hostには対応する検証済み更新経路がないため採用できません。
 
-採用処理は、組み込みの公式feedだけを取得して、ディスク上の `.app` のbundle ID・version・build・最低OS・署名ID・arm64を確認します。起動中アプリの情報はディスク版の判定に使いません。起動中コードが別のパスにある、または起動状態を確認できない場合は中止します。起動中コードはそのまま動き続けます。
+採用処理は、Nani/Pacoでは組み込みの公式feedを取得し、他の対応アプリではNix固定DMGに記録されたSparkleまたはElectron generic HTTPSのURLからfeedを取得します。ディスク上の `.app` と候補DMG内の `.app` はbundle ID・version・build・最低OS・Developer ID Team・arm64を確認し、CDHashとbundle全体digestも一致させます。起動中アプリの情報はディスク版の判定に使いません。起動中コードが別のパスにある、または起動状態を確認できない場合は中止します。起動中コードはそのまま動き続けます。
 
-feedからDMG候補を一意に選びます。Pacoではfeed全体の署名を組み込み公開鍵で検証し、候補DMGのSparkle署名も同じ鍵で検証します。Naniでは対象versionのDMG項目だけからサイズとSHA-512を取得し、versionを確認します。feedのbuild情報がないため、要求版はディスク上のversion/buildと照合します。いずれも実物からSHA-256を計算し、署名・bundle識別子・アーキテクチャを確認します。DMG内アプリとディスク版アプリについて、相対パス、ファイル種別・mode、通常ファイルの全byte、symlinkの相対リンク先から内容digestを計算して一致を必須にします。
+feedからDMG候補を一意に選びます。Sparkleは記録済み旧版の `SUPublicEDKey` で署名を検証します。`SURequireSignedFeed` が未指定なら既定値falseとして扱い、存在する場合は真偽値であることを確認します。trueなら署名済みfeedを必須にし、設定にかかわらず署名が提示されたfeedは検証します。候補DMGのEd25519署名は常に必須です。Electronはgeneric HTTPS providerに限り、`latest-mac.yml` の単一DMG項目に記録されたサイズとSHA-512を照合します。Electronの署名manifestなど未対応形式は拒否します。Nani/Pacoの従来feedでは、Pacoのfeed全体と候補DMGの署名を組み込み公開鍵で検証し、Naniでは対象versionのDMG項目からサイズとSHA-512を取得します。全経路で実物からSHA-256を計算し、bundle識別子、版/build、署名、アーキテクチャを確認します。DMG内アプリとディスク版アプリについて、相対パス、ファイル種別・mode、通常ファイルの全byte、symlinkの相対リンク先から内容digestを計算して一致を必須にします。
 
 検証済みDMGのURL、サイズ、SHA-256/SHA-512、利用可能な署名値、bundle ID/version/build、署名Team IDまたはad hoc区分、対応アーキテクチャ、CDHash、bundle内容digestを管理記録に保存し、Nixの固定SHA-256入力としてGC rootを設定します。記録が更新された後も、その時点のDMGと署名情報から復元できます。直前に記録された復元版を1世代保持し、さらに古いrootは新記録の保存後に整理します。検証・固定・記録保存のどこかで失敗した場合は採用を中止し、旧記録と旧rootを保持します。アプリ本体の置換、起動、アプリデータの変更はしません。
 

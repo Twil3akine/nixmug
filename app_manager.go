@@ -169,7 +169,7 @@ func (s appState) MarshalJSON() ([]byte, error) {
 
 func runAppCommand(args []string) int {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app install ./Example.dmg\n  mug app install https://example.com/Example.dmg\n  mug app import /Applications/Example.app [--from cask:TOKEN|catalog:NAME|DMG]\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]\n\nimportは一意な配布元を探し、既存.appを動かさず配布DMGとの署名・版・内容の一致を確認して復元用DMGを管理します。adoptは記録済みNix固定版の署名済みSparkle/Electron更新設定を信頼元にして自己更新版を検証します。")
+		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app install ./Example.dmg\n  mug app install https://example.com/Example.dmg\n  mug app import /Applications/Example.app [--from cask:TOKEN|catalog:NAME|DMG]\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]\n\nimportは一意な配布元を探し、既存.appを動かさず配布DMGとの署名・版・内容の一致を確認して復元用DMGを管理します。adoptは管理記録が必要です。Nani/Pacoは組み込みfeed、他の管理済みアプリは記録済みNix固定版にある対応済みSparkle/Electron設定から自己更新版を検証します。非対応の更新形式は拒否します。")
 		return 0
 	}
 	switch args[0] {
