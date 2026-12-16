@@ -204,6 +204,60 @@ func readVersion(t *testing.T, path string) string {
 	return string(b)
 }
 
+func TestRestoreExternalAppLocksAndSavesEachRefetchedDMG(t *testing.T) {
+	f := setupRestoreFixture(t)
+	rec := f.current
+	external := filepath.Join(t.TempDir(), rec.BundleName)
+	if err := os.Rename(f.target, external); err != nil {
+		t.Fatal(err)
+	}
+	rec.Placement, rec.InstalledPath = "external", external
+	rec.Previous.Placement, rec.Previous.InstalledPath = "external", external
+	if err := writeAppState(f.statePath, appState{Version: 1, Apps: map[string]Record{rec.Name: rec}}); err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := lockApps(f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := restoreApp(rec.Name, false)
+	unlock()
+	if code == 0 {
+		t.Error("external restore ignored the app lock")
+	}
+	appRestorePin = func(dir, roots string, target Record) (Record, error) {
+		root := filepath.Join(roots, target.Name+"-"+target.DMGSHA256)
+		got, err := os.Readlink(root)
+		if err != nil || got != target.StorePath {
+			t.Fatalf("root diverged from saved record: %q want %q (%v)", got, target.StorePath, err)
+		}
+		next := "/nix/store/refetched-" + target.Version
+		if got != next {
+			if err := os.Remove(root); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(next, root); err != nil {
+				t.Fatal(err)
+			}
+			target.StorePath = next
+		}
+		return target, nil
+	}
+	for _, previous := range []bool{false, true, false, true} {
+		if code := restoreApp(rec.Name, previous); code != 0 {
+			t.Fatalf("external restore previous=%v exit=%d", previous, code)
+		}
+	}
+	state, err := readAppState(f.statePath)
+	got := state.Apps[rec.Name]
+	if err != nil || got.StorePath != "/nix/store/refetched-"+rec.Version || got.Previous == nil || got.Previous.StorePath != "/nix/store/refetched-"+rec.Previous.Version || got.InstalledPath != external || got.Placement != "external" {
+		t.Fatalf("external restore changed placement or lost a restore path: %+v, %v", got, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(external, "version.txt")); err != nil || string(data) != rec.Version {
+		t.Fatalf("external bundle changed: %q, %v", data, err)
+	}
+}
+
 func TestRestorePreviousSwapsBundleAndHistoryWithoutTouchingData(t *testing.T) {
 	f := setupRestoreFixture(t)
 	userData := filepath.Join(filepath.Dir(f.dest), "Nani-user-data")

@@ -139,62 +139,8 @@ func removeAppRestoreJournal(path string) error {
 	return dir.Sync()
 }
 
-func restoreApp(name string, previous bool) int {
-	if appOS != "darwin" || appArch != "arm64" {
-		fmt.Fprintln(os.Stderr, "App restore requires Apple Silicon macOS with cgo")
-		return 1
-	}
-	dir, roots, dest, err := appStatePaths()
-	if err != nil {
-		console.Error("cannot inspect the app directories", err)
-		return 1
-	}
-	if err := refusePendingAppRestore(dir); err != nil {
-		console.Error("an app restore is incomplete", err)
-		return 1
-	}
-	statePath := filepath.Join(dir, "apps.json")
-	state, err := readAppState(statePath)
-	if err != nil {
-		console.Error("cannot read app records", err)
-		return 1
-	}
-	current, ok := state.Apps[name]
-	if !ok {
-		fmt.Fprintf(os.Stderr, "%s: no app record exists\n", name)
-		return 1
-	}
-	if err := validateAppRecord(current, roots, dest); err != nil {
-		console.Error("cannot verify Nix record", err)
-		return 1
-	}
-	selected := current
-	if previous {
-		if current.Previous == nil {
-			fmt.Fprintf(os.Stderr, "%s: no previous version is available to restore. No changes were made.\n", name)
-			return 1
-		}
-		selected = *current.Previous
-		if selected.Previous != nil || validateAppRecord(selected, roots, dest) != nil || selected.Name != current.Name || selected.BundleName != current.BundleName || selected.BundleID != current.BundleID || selected.InstalledPath != current.InstalledPath {
-			fmt.Fprintln(os.Stderr, "the previous-version record is not a safe restore target. No changes were made.")
-			return 1
-		}
-	}
-	if current.Placement == "external" {
-		pinned, err := appRestorePin(dir, roots, selected)
-		if err != nil {
-			console.Error("cannot verify the restore DMG for the external .app", err)
-			return 1
-		}
-		hash, digest, err := inspectPinnedApp(pinned)
-		if err != nil || !strings.EqualFold(hash, selected.BundleCDHash) || digest != selected.BundleDigest {
-			fmt.Fprintln(os.Stderr, "the .app in the pinned Nix DMG does not match the Nix record. The existing .app is unchanged.")
-			return 1
-		}
-		fmt.Printf("The external .app is unchanged. Reverified restore DMG: %s\n", pinned.StorePath)
-		fmt.Printf("To inspect its contents manually: hdiutil attach -readonly %s\n", pinned.StorePath)
-		return 0
-	}
+// Check the installed bundle and ask before taking the mutation lock.
+func confirmManagedRestore(name string, current, selected Record, previous bool) int {
 	if _, err := os.Lstat(current.InstalledPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(os.Stderr, "%s: app is missing from the install path. Run `mug app sync %s` to restore the missing version.\n", name, name)
@@ -245,6 +191,90 @@ func restoreApp(name string, previous bool) int {
 		fmt.Fprintln(os.Stderr, "Confirmation declined. No changes were made.")
 		return 1
 	}
+	return 0
+}
+
+// The caller holds the app lock. A re-fetched DMG can have a different
+// Nix store name even though its content and restore slot are unchanged.
+func verifyRestoreInput(dir, roots string, state appState, name string, previous bool) (Record, string, string, error) {
+	current := state.Apps[name]
+	target := current
+	if previous {
+		target = *current.Previous
+	}
+	pin, err := appRestorePin(dir, roots, target)
+	if err != nil {
+		return Record{}, "", "", err
+	}
+	changed := target.StorePath != pin.StorePath
+	target.StorePath = pin.StorePath
+	hash, digest, err := inspectPinnedApp(target)
+	if err == nil && current.Placement == "external" && (!strings.EqualFold(hash, target.BundleCDHash) || digest != target.BundleDigest) {
+		err = errors.New("the app in the pinned DMG does not match the external app record")
+	}
+	if changed {
+		if err == nil {
+			if previous {
+				current.Previous = &target
+			} else {
+				current = target
+			}
+			state.Apps[name] = current
+			err = appRestoreStateWriter(filepath.Join(dir, "apps.json"), state)
+		}
+		if err != nil {
+			removeOwnedAppRoot(roots, target)
+		}
+	}
+	return target, hash, digest, err
+}
+
+func restoreApp(name string, previous bool) int {
+	if appOS != "darwin" || appArch != "arm64" {
+		fmt.Fprintln(os.Stderr, "App restore requires Apple Silicon macOS with cgo")
+		return 1
+	}
+	dir, roots, dest, err := appStatePaths()
+	if err != nil {
+		console.Error("cannot inspect the app directories", err)
+		return 1
+	}
+	if err := refusePendingAppRestore(dir); err != nil {
+		console.Error("an app restore is incomplete", err)
+		return 1
+	}
+	statePath := filepath.Join(dir, "apps.json")
+	state, err := readAppState(statePath)
+	if err != nil {
+		console.Error("cannot read app records", err)
+		return 1
+	}
+	current, ok := state.Apps[name]
+	if !ok {
+		fmt.Fprintf(os.Stderr, "%s: no app record exists\n", name)
+		return 1
+	}
+	if err := validateAppRecord(current, roots, dest); err != nil {
+		console.Error("cannot verify Nix record", err)
+		return 1
+	}
+	selected := current
+	if previous {
+		if current.Previous == nil {
+			fmt.Fprintf(os.Stderr, "%s: no previous version is available to restore. No changes were made.\n", name)
+			return 1
+		}
+		selected = *current.Previous
+		if selected.Previous != nil || validateAppRecord(selected, roots, dest) != nil || selected.Name != current.Name || selected.BundleName != current.BundleName || selected.BundleID != current.BundleID || selected.InstalledPath != current.InstalledPath {
+			fmt.Fprintln(os.Stderr, "the previous-version record is not a safe restore target. No changes were made.")
+			return 1
+		}
+	}
+	if current.Placement != "external" {
+		if code := confirmManagedRestore(name, current, selected, previous); code != 0 || !previous {
+			return code
+		}
+	}
 
 	unlock, err := lockApps(dir)
 	if err != nil {
@@ -263,32 +293,30 @@ func restoreApp(name string, previous bool) int {
 	}
 	lockedCurrent, ok := lockedState.Apps[name]
 	if !ok || !reflect.DeepEqual(lockedCurrent, current) {
-		fmt.Fprintln(os.Stderr, "the Nix record changed after confirmation. Review it and try again.")
+		fmt.Fprintln(os.Stderr, "the Nix record changed during restore. Review it and try again.")
 		return 1
+	}
+	if current.Placement == "external" {
+		pinned, _, _, err := verifyRestoreInput(dir, roots, lockedState, name, previous)
+		if err != nil {
+			console.Error("cannot verify or save the restore DMG for the external .app", err)
+			return 1
+		}
+		fmt.Printf("The external .app is unchanged. Reverified restore DMG: %s\n", pinned.StorePath)
+		fmt.Printf("To inspect its contents manually: hdiutil attach -readonly %s\n", pinned.StorePath)
+		return 0
 	}
 	if err := verifyStoppedAndMatching(current); err != nil {
 		console.Error("restore stopped because app state changed after confirmation", err)
 		return 1
 	}
 
-	currentPinned, err := appRestorePin(dir, roots, current)
-	if err != nil {
-		console.Error("cannot verify the pinned input for the current version", err)
-		return 1
-	}
-	selectedPinned, err := appRestorePin(dir, roots, selected)
-	if err != nil {
-		console.Error("cannot verify the pinned input for the previous version", err)
-		return 1
-	}
-	currentPinned.extraFields = current.extraFields
-	selectedPinned.extraFields = selected.extraFields
-	currentHash, currentDigest, err := inspectPinnedApp(currentPinned)
+	currentPinned, currentHash, currentDigest, err := verifyRestoreInput(dir, roots, lockedState, name, false)
 	if err != nil {
 		console.Error("cannot reverify the Nix input for the current version", err)
 		return 1
 	}
-	selectedHash, selectedDigest, err := inspectPinnedApp(selectedPinned)
+	selectedPinned, selectedHash, selectedDigest, err := verifyRestoreInput(dir, roots, lockedState, name, true)
 	if err != nil {
 		console.Error("cannot reverify the Nix input for the previous version", err)
 		return 1
