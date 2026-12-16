@@ -21,7 +21,9 @@ func Run(args []string) int {
   mug app install ./Example.dmg       Verify and install a local DMG or ZIP
   mug app install https://example.org/Example.dmg
   mug app import /Applications/Example.app [--from SOURCE]
-  mug app adopt NAME                  Record a verified in-app update
+  mug app adopt NAME [--from SOURCE]  Record a verified in-app update
+  mug app adopt --all [--apply]       Preview or record all supported newer versions
+  mug app snapshot NAME PATH [--apply] Keep an existing app as a private local copy
   mug app sync [NAME]                 Check apps and restore missing managed copies
   mug app restore NAME [--previous]    Verify a record or restore the previous version
 
@@ -29,8 +31,8 @@ Import leaves the app in place and verifies its contents against a matching DMG 
 Use --from with cask:TOKEN, catalog:NAME, a local archive, or an HTTPS URL.
 Restore prints the verified archive path for an imported app.
 
-Adopt requires an existing record and supported Sparkle or Electron settings
-from the catalog or the pinned DMG.`)
+Adopt checks an existing record against the publisher's Sparkle or Electron
+feed. Without a feed it can check a direct versioned URL or --from archive.`)
 		return 0
 	}
 	switch args[0] {
@@ -45,6 +47,9 @@ from the catalog or the pinned DMG.`)
 		}
 		return installApp(args[1])
 	case "adopt":
+		if len(args) == 4 && args[2] == "--from" && validAppName(args[1]) && isDirectAppSource(args[3]) {
+			return adoptRelease(args[1], args[3], nil)
+		}
 		if len(args) != 2 || !validAppName(args[1]) {
 			return console.UsageError("app adopt requires one app name")
 		}

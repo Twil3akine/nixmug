@@ -172,11 +172,17 @@ To install a local PKG, run `mug pkg install ./Example.pkg`. Review the team, di
 
 `mug app list` shows the count of managed apps separately from the built-in catalog. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
 
-After a supported app finishes updating, run the adoption command with its managed name. The app can stay open if its running identity and path match the recorded app. Adoption leaves the running process untouched.
+Compare installed versions and build numbers with the recovery records. Previewing this list only reads local files. To refresh the records of newer apps, add `--apply`. Each app is verified independently. If a release cannot be verified, its current recovery copy stays in place.
 
 ```sh
+mug app adopt --all
+mug app adopt --all --apply
 mug app adopt nani
 ```
+
+For a signed app without a supported updater, NixMug can try the same publisher URL with the installed version in its path. You can also supply the exact archive with `mug app adopt NAME --from SOURCE`. Neither option can bypass a configured feed or a signature failure. The app can stay open if its running identity and path match the record.
+
+When there is no matching archive, `mug app snapshot NAME /Applications/Example.app` previews a private local copy. Add `--apply` to save it. This also works under `~/Applications`. App Store purchases use a separate workflow. A snapshot preserves the app bundle only. It cannot establish publisher provenance. Automatic refresh requires a matching Developer ID and bundle ID. For ad-hoc code, review each new version and repeat the explicit snapshot command. Use `mug backup restore NAME --to NEW_DIRECTORY` to recover a copy without replacing the active app.
 
 When a catalog entry specifies a feed, NixMug uses its trusted settings. For other apps, NixMug rechecks the previous pinned DMG and reads supported Sparkle or Electron update settings from its signed app. It verifies the new DMG against the updated bundle on disk. A different running path, an unknown running state, unsupported metadata, or a mismatch stops adoption. See [updater verification](../apps/README.md).
 

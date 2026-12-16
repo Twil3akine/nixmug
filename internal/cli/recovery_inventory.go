@@ -79,7 +79,7 @@ func collectRecovery(ctx context.Context, paths userPaths, cfg *userConfig, repo
 			var path string
 			switch entry.Kind {
 			case "bundle":
-				path = "/" + entry.Path
+				path = snapshotLocation(paths, entry)
 			case "link":
 				path = parentApp(entry.Target)
 			case "file":

@@ -247,10 +247,10 @@ func checkLocalRecovery(paths userPaths, g backup.Generation, deep bool) error {
 	for _, it := range g.Items {
 		target := filepath.Join(paths.Home, it.Path)
 		if it.Kind == "bundle" {
-			if !strings.HasPrefix(it.Path, "Applications/") {
+			if snapshotLocation(paths, it) == "" {
 				return errors.New("invalid app location")
 			}
-			target = "/" + it.Path
+			target = snapshotLocation(paths, it)
 			if !deep {
 				info, err := os.Lstat(target)
 				if err != nil || !info.IsDir() {

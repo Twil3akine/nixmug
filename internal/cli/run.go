@@ -89,6 +89,12 @@ func Run(args []string) int {
 		}
 		return syncPackages()
 	case "app":
+		if len(args) > 1 && args[1] == "snapshot" {
+			return snapshotCommand(args[2:])
+		}
+		if len(args) > 2 && args[1] == "adopt" && args[2] == "--all" {
+			return appAdoptAll(args[3:])
+		}
 		if len(args) >= 3 && (args[1] == "install" || args[1] == "import") {
 			return registerApp(args[1:])
 		}

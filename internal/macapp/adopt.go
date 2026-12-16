@@ -18,6 +18,7 @@ import (
 
 	"nixmug/internal/console"
 	"nixmug/internal/userdir"
+	"nixmug/internal/versions"
 )
 
 var appOfficialFeedFetcher = fetchOfficialAppFeed
@@ -261,6 +262,14 @@ func bundleCopyDigest(root string, caskCopy bool) (string, error) {
 }
 
 func adoptApp(name string) int {
+	return adoptRelease(name, "", nil)
+}
+
+// AdoptChanged only records an upgrade from the same recovery generation
+// that the batch preview inspected. The normal per-app lock still applies.
+func AdoptChanged(old Record) int { return adoptRelease(old.Name, "", &old) }
+
+func adoptRelease(name, source string, expected *Record) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "app management is available only on Apple Silicon macOS")
 		return 1
@@ -347,6 +356,10 @@ func adoptApp(name string) int {
 		fmt.Fprintln(os.Stderr, "cannot inspect on-disk identity")
 		return 1
 	}
+	if expected != nil && (old.DMGSHA256 != expected.DMGSHA256 || old.InstalledPath != expected.InstalledPath || versions.UpdateStatus(old.BundleVersion, old.BundleBuild, diskIdentity.Version, diskIdentity.Build) != "available") {
+		fmt.Fprintln(os.Stderr, "skipping changed, older or incomparable release")
+		return 1
+	}
 	dynamic := base
 	dynamic.Version, dynamic.BundleVersion, dynamic.BundleBuild, dynamic.MinimumOS = diskIdentity.Version, diskIdentity.Version, diskIdentity.Build, diskIdentity.MinimumOS
 	diskRecord := old
@@ -371,75 +384,93 @@ func adoptApp(name string) int {
 		return 1
 	}
 	settings := base.updater()
+	var newRec Record
+	var tmpPath string
 	if !catalogFeed {
 		settings, err = appTrustedUpdaterSettingsReader(old)
-		if err != nil {
+		if err != nil && !errors.Is(err, ErrNoUpdateFeed) {
 			console.Error("cannot inspect update feed for trusted app", err)
 			return 1
 		}
 	}
-	feed, err := appOfficialFeedFetcher(settings.FeedURL)
-	if err != nil {
-		console.Error("cannot fetch official feed", err)
-		return 1
-	}
-	var candidate appFeedCandidate
-	if catalogFeed {
-		candidate, err = base.catalogArtifact(diskIdentity.Version, diskIdentity.Build, feed)
-	} else {
-		candidate, err = settings.artifact(diskIdentity.Version, diskIdentity.Build, feed)
-	}
-	if err != nil {
-		console.Error("trusted feed has no verifiable DMG for the on-disk version", err)
-		return 1
-	}
-	tmp, err := os.CreateTemp("", "nixmug-adopt-*.dmg")
-	if err != nil {
-		console.Error("cannot prepare temporary DMG", err)
-		return 1
-	}
-	tmpPath := tmp.Name()
-	_ = tmp.Close()
-	_ = os.Remove(tmpPath)
-	defer os.Remove(tmpPath)
-	if err := appOfficialDMGFetcher(candidate, tmpPath); err != nil {
-		console.Error("cannot fetch or verify official DMG", err)
-		return 1
-	}
-	info, err := os.Stat(tmpPath)
-	if err != nil || info.Size() != candidate.Size {
-		fmt.Fprintln(os.Stderr, "cannot verify downloaded DMG size")
-		return 1
-	}
-	hash, sha512hex, err := hashFileSHA256SHA512(tmpPath)
-	if err != nil {
-		console.Error("cannot calculate downloaded DMG hash", err)
-		return 1
-	}
-	if !catalogFeed {
-		dynamic = appDistributionFromRecord(old)
-		dynamic.SourceKind = settings.Kind + "-update"
-		dynamic.Version, dynamic.BundleVersion, dynamic.BundleBuild, dynamic.MinimumOS = diskIdentity.Version, diskIdentity.Version, diskIdentity.Build, diskIdentity.MinimumOS
-	}
-	dynamic.DMGURL, dynamic.DMGSize, dynamic.DMGSHA256 = candidate.URL, candidate.Size, hash
-	dynamic.DMGSHA512 = sha512hex
-	dynamic.SparklePublicKey, dynamic.SparkleEd25519 = candidate.SparklePublicKey, candidate.SparkleEd25519
-	if err := verifyDMGIdentity(tmpPath, dynamic); err != nil {
-		console.Error("cannot verify candidate DMG signature or hash", err)
-		return 1
-	}
-	newRec := Record{Name: name, BundleName: old.BundleName, SourceURL: candidate.URL, Version: diskIdentity.Version, BundleVersion: diskIdentity.Version, BundleBuild: diskIdentity.Build, BundleID: old.BundleID, TeamID: old.TeamID, SignatureSubject: old.SignatureSubject, AdHoc: old.AdHoc, MinimumOS: diskIdentity.MinimumOS, Architectures: append([]string(nil), old.Architectures...), DMGSHA256: hash, DMGSHA512: sha512hex, SparklePublicKey: candidate.SparklePublicKey, SparkleEd25519: candidate.SparkleEd25519, DMGSize: candidate.Size, InstalledPath: old.InstalledPath, SourceKind: dynamic.SourceKind}
-	if !catalogFeed && settings.Kind == "sparkle" {
-		requireSigned := settings.RequireSignedFeed
-		newRec.SparkleRequireSignedFeed = &requireSigned
-	}
-	if catalogFeed {
-		newRec.SourceKind, newRec.SparklePublicKey = old.SourceKind, base.SparklePublicKey
-		if newRec.SourceKind == "direct-local" {
-			newRec.SourceKind = "direct-https"
+	if errors.Is(err, ErrNoUpdateFeed) {
+		var cleanup func()
+		newRec, tmpPath, cleanup, err = exactRelease(old, diskIdentity, source)
+		if err != nil {
+			console.Error("cannot verify publisher archive", err)
+			return 1
 		}
-		newRec.SparkleRequireSignedFeed = old.SparkleRequireSignedFeed
+		defer cleanup()
+		dynamic = appDistributionFromRecord(newRec)
+	} else {
+		if source != "" {
+			fmt.Fprintln(os.Stderr, "A trusted feed is configured. Omit --from to verify that feed.")
+			return 1
+		}
+		feed, err := appOfficialFeedFetcher(settings.FeedURL)
+		if err != nil {
+			console.Error("cannot fetch official feed", err)
+			return 1
+		}
+		var candidate appFeedCandidate
+		if catalogFeed {
+			candidate, err = base.catalogArtifact(diskIdentity.Version, diskIdentity.Build, feed)
+		} else {
+			candidate, err = settings.artifact(diskIdentity.Version, diskIdentity.Build, feed)
+		}
+		if err != nil {
+			console.Error("trusted feed has no verifiable DMG for the on-disk version", err)
+			return 1
+		}
+		tmp, err := os.CreateTemp("", "nixmug-adopt-*.dmg")
+		if err != nil {
+			console.Error("cannot prepare temporary DMG", err)
+			return 1
+		}
+		tmpPath = tmp.Name()
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		defer os.Remove(tmpPath)
+		if err := appOfficialDMGFetcher(candidate, tmpPath); err != nil {
+			console.Error("cannot fetch or verify official DMG", err)
+			return 1
+		}
+		info, err := os.Stat(tmpPath)
+		if err != nil || info.Size() != candidate.Size {
+			fmt.Fprintln(os.Stderr, "cannot verify downloaded DMG size")
+			return 1
+		}
+		hash, sha512hex, err := hashFileSHA256SHA512(tmpPath)
+		if err != nil {
+			console.Error("cannot calculate downloaded DMG hash", err)
+			return 1
+		}
+		if !catalogFeed {
+			dynamic = appDistributionFromRecord(old)
+			dynamic.SourceKind = settings.Kind + "-update"
+			dynamic.Version, dynamic.BundleVersion, dynamic.BundleBuild, dynamic.MinimumOS = diskIdentity.Version, diskIdentity.Version, diskIdentity.Build, diskIdentity.MinimumOS
+		}
+		dynamic.DMGURL, dynamic.DMGSize, dynamic.DMGSHA256 = candidate.URL, candidate.Size, hash
+		dynamic.DMGSHA512 = sha512hex
+		dynamic.SparklePublicKey, dynamic.SparkleEd25519 = candidate.SparklePublicKey, candidate.SparkleEd25519
+		if err := verifyDMGIdentity(tmpPath, dynamic); err != nil {
+			console.Error("cannot verify candidate DMG signature or hash", err)
+			return 1
+		}
+		newRec = Record{Name: name, BundleName: old.BundleName, SourceURL: candidate.URL, Version: diskIdentity.Version, BundleVersion: diskIdentity.Version, BundleBuild: diskIdentity.Build, BundleID: old.BundleID, TeamID: old.TeamID, SignatureSubject: old.SignatureSubject, AdHoc: old.AdHoc, MinimumOS: diskIdentity.MinimumOS, Architectures: append([]string(nil), old.Architectures...), DMGSHA256: hash, DMGSHA512: sha512hex, SparklePublicKey: candidate.SparklePublicKey, SparkleEd25519: candidate.SparkleEd25519, DMGSize: candidate.Size, InstalledPath: old.InstalledPath, SourceKind: dynamic.SourceKind}
+		if !catalogFeed && settings.Kind == "sparkle" {
+			requireSigned := settings.RequireSignedFeed
+			newRec.SparkleRequireSignedFeed = &requireSigned
+		}
+		if catalogFeed {
+			newRec.SourceKind, newRec.SparklePublicKey = old.SourceKind, base.SparklePublicKey
+			if newRec.SourceKind == "direct-local" {
+				newRec.SourceKind = "direct-https"
+			}
+			newRec.SparkleRequireSignedFeed = old.SparkleRequireSignedFeed
+		}
 	}
+	newRec.Placement = old.Placement
 	newRec.extraFields = old.extraFields
 	newRec.BundleCDHash = diskHash
 	candidateCDHash, candidateDigest, err := appCandidateInspector(tmpPath, newRec)
@@ -497,7 +528,7 @@ func adoptApp(name string) int {
 	}
 	pinned.InstalledPath, pinned.Placement, pinned.BundleCDHash = old.InstalledPath, old.Placement, diskHash
 	pinned.BundleDigest = candidateDigest
-	pinned.SignatureSubject = old.SignatureSubject
+	pinned.SignatureSubject = newRec.SignatureSubject
 	pinned.SparkleRequireSignedFeed = newRec.SparkleRequireSignedFeed
 	pinned.extraFields = old.extraFields
 	previous := old

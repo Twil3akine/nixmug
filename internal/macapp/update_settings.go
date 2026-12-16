@@ -157,7 +157,7 @@ func trustedUpdaterSettingsFromVerifiedBundle(appPath string) (trustedUpdaterSet
 		}
 		return trustedUpdaterSettings{Kind: "electron", FeedURL: target.FeedURL}, nil
 	}
-	return empty, errors.New("no supported Sparkle or Electron update configuration was found")
+	return empty, ErrNoUpdateFeed
 }
 
 // ReadRegularBundleFile refuses symlinked path components and only reads a

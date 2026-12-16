@@ -146,7 +146,7 @@ NixMug records the nixpkgs revision and keeps the current and previous distinct 
 ## What can I manage?
 
 - **CLI tools** · Install, alias, upgrade, run, roll back, and remove [NixMug packages](docs/cli.md). Packages are per user. Automatic project switching is still a [proposal](docs/project-management.md).
-- **Mac apps** · Install from the [catalog](apps/README.md), a compatible Cask, or a supported DMG or ZIP. Import an existing app in place and keep its verified restore archive in Nix. After an in-app update, [`mug app adopt NAME`](docs/apps.md) can record the new version if verification succeeds.
+- **Mac apps** · Install from the [catalog](apps/README.md), a compatible Cask, or a supported DMG or ZIP. Import an existing app in place and keep its verified restore archive in Nix. Preview in-app updates with [`mug app adopt --all`](docs/apps.md#after-an-in-app-update). Add `--apply` to refresh verified recovery records.
 - **Signed installers** · Preview a [PKG import](docs/apps.md#signed-macos-installers) against the installed app and its receipts. Save a matching recovery package with `mug pkg import ./Example.pkg --apply`.
 - **Existing installations** · Import matching Nix CLI tools from your pinned nixpkgs revision. Preview a [Homebrew transfer](docs/apps.md#move-a-homebrew-cask) with `mug migrate --brew`. Move supported Casks, app commands, shell completions and fonts in place, or migrate global npm commands after confirmation. Homebrew is optional.
 
