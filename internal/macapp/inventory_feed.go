@@ -51,20 +51,26 @@ func CheckFeed(ctx context.Context, path, bundleID string, rec *Record) (version
 	if rec != nil && (rec.BundleID != bundleID || filepath.Clean(rec.InstalledPath) != filepath.Clean(path)) {
 		return "", "", "", errors.New("management record does not match the app")
 	}
+	catalog, err := LoadCatalog()
+	if err != nil {
+		return "", "", "", err
+	}
 	var settings trustedUpdaterSettings
-	switch {
-	case (bundleID == "jp.kiok.nani" || bundleID == "jp.kiok.paco") && (rec == nil || "jp.kiok."+rec.Name == bundleID):
-		name := strings.TrimPrefix(bundleID, "jp.kiok.")
-		catalog, e := LoadCatalog()
-		if e != nil || catalog[name].SignatureTeamID != identity.teamID {
-			return "", "", "", errors.New("signing team does not match the official app")
+	for _, d := range catalog {
+		if d.FeedURL == "" || d.BundleID != bundleID || rec != nil && rec.Name != d.Name {
+			continue
 		}
-		settings, err = updaterSettingsForOfficialName(name)
-		via = "official:" + name
-	case rec != nil:
-		settings, err = appTrustedUpdaterSettingsReader(*rec)
-	default:
-		settings, err = trustedUpdaterSettingsFromVerifiedBundle(path)
+		if settings.Kind != "" || d.validate() != nil || d.SignatureTeamID != identity.teamID {
+			return "", "", "", errors.New("ambiguous or untrusted catalog identity")
+		}
+		settings, via = d.updater(), "official:"+d.Name
+	}
+	if via == "" {
+		if rec != nil {
+			settings, err = appTrustedUpdaterSettingsReader(*rec)
+		} else {
+			settings, err = trustedUpdaterSettingsFromVerifiedBundle(path)
+		}
 	}
 	if err != nil {
 		return "", "", "", ErrNoUpdateFeed
@@ -76,33 +82,8 @@ func CheckFeed(ctx context.Context, path, bundleID string, rec *Record) (version
 	if err != nil {
 		return "", "", "", err
 	}
-	switch settings.Kind {
-	case "sparkle":
-		candidate, err := inventorySparkleCandidate(settings, feed)
-		return candidate.version, candidate.build, via, err
-	case "electron":
-		version, err := inventoryElectronCandidate(settings.FeedURL, feed)
-		return version, "", via, err
-	}
-	return "", "", "", ErrNoUpdateFeed
-}
-
-func updaterSettingsForOfficialName(name string) (trustedUpdaterSettings, error) {
-	feed, err := officialFeedURL(name)
-	if err != nil {
-		return trustedUpdaterSettings{}, ErrNoUpdateFeed
-	}
-	if name == "paco" {
-		catalog, err := LoadCatalog()
-		if err != nil {
-			return trustedUpdaterSettings{}, ErrNoUpdateFeed
-		}
-		if d := catalog[name]; d.SparklePublicKey != "" {
-			return trustedUpdaterSettings{Kind: "sparkle", FeedURL: feed, SparklePublicKey: d.SparklePublicKey, RequireSignedFeed: true}, nil
-		}
-		return trustedUpdaterSettings{}, ErrNoUpdateFeed
-	}
-	return trustedUpdaterSettings{Kind: "electron", FeedURL: feed}, nil
+	candidate, err := settings.latest(feed)
+	return candidate.version, candidate.build, via, err
 }
 
 func inspectInventoryApp(path, bundleID string, rec *Record) (inventoryAppIdentity, error) {

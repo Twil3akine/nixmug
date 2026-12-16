@@ -197,7 +197,7 @@ func auditManagedApps(showCount bool, table *tabwriter.Writer) int {
 		liveConflict := strings.Contains(live, "unverified") || strings.Contains(live, "unknown") || strings.Contains(live, "different app")
 		if liveConflict {
 			fmt.Println("\tAction: Running code does not match the expected location or identity. Check its state, quit the app with the same bundle ID, then run `mug sync` again. You cannot adopt a process running from another path.")
-		} else if diskDrift && (name == "nani" || name == "paco") {
+		} else if diskDrift && !rec.AdHoc {
 			fmt.Printf("\tAction: The existing app and Nix record are unchanged. You can verify and adopt the on-disk version with `mug app adopt %s` if it matches an official release.\n", name)
 		} else if diskDrift {
 			fmt.Println("\tAction: The existing app and Nix record are unchanged. Investigate the on-disk version before taking action.")

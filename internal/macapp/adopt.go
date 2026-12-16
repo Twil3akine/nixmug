@@ -24,23 +24,12 @@ var appOfficialFeedFetcher = fetchOfficialAppFeed
 var appOfficialDMGFetcher = downloadOfficialAppDMG
 var appCandidateInspector = inspectCandidateAppDMG
 var appBundleInspector = inspectAppBundleForAdoption
-var appPinDistribution = fetchAndPinApp
+var appPinDistribution = pinVerifiedAppDMG
 var appStateWriter = writeAppState
 var appStorePathStat = os.Stat
 var appTrustedUpdaterSettingsReader = trustedUpdaterSettingsFromPinnedApp
 
 const maxOfficialAppDMGBytes = int64(1 << 30)
-
-func officialFeedURL(name string) (string, error) {
-	switch name {
-	case "nani":
-		return "https://nani-desktop.kiok.jp/artifacts/latest-mac.yml", nil
-	case "paco":
-		return "https://paco-assets.kiok.jp/appcast.xml", nil
-	default:
-		return "", errors.New("self-update adoption is not supported for this app")
-	}
-}
 
 func fetchOfficialAppFeed(feedURL string) ([]byte, error) {
 	if err := appSourceURLValidator(feedURL); err != nil {
@@ -287,8 +276,8 @@ func adoptApp(name string) int {
 		return 1
 	}
 	base, ok := catalog[name]
-	legacyFeed := ok && (name == "nani" || name == "paco")
-	if legacyFeed {
+	catalogFeed := ok && base.FeedURL != ""
+	if catalogFeed {
 		if err := base.validate(); err != nil {
 			console.Error("built-in distribution definition is invalid", err)
 			return 1
@@ -320,7 +309,7 @@ func adoptApp(name string) int {
 		fmt.Fprintf(os.Stderr, "%s: no existing Nix record\n", name)
 		return 1
 	}
-	if !legacyFeed {
+	if !catalogFeed {
 		base = appDistributionFromRecord(old)
 	}
 	if err := validateAppRecord(old, roots, dest); err != nil {
@@ -337,7 +326,7 @@ func adoptApp(name string) int {
 		fmt.Fprintln(os.Stderr, "current restore DMG is missing from the Nix store. Adoption aborted.")
 		return 1
 	}
-	if legacyFeed && (old.BundleID != base.BundleID || old.BundleName != base.BundleName) {
+	if catalogFeed && (old.BundleID != base.BundleID || old.BundleName != base.BundleName || old.TeamID != base.SignatureTeamID || old.SparklePublicKey != base.SparklePublicKey) {
 		fmt.Fprintln(os.Stderr, "identifiers in the existing record and built-in distribution definition do not match")
 		return 1
 	}
@@ -386,39 +375,24 @@ func adoptApp(name string) int {
 		fmt.Fprintln(os.Stderr, "cannot adopt an app with different contents and the same version and build")
 		return 1
 	}
-	feedURL := ""
-	var settings trustedUpdaterSettings
-	if legacyFeed {
-		feedURL, err = officialFeedURL(name)
-	} else {
+	settings := base.updater()
+	if !catalogFeed {
 		settings, err = appTrustedUpdaterSettingsReader(old)
-		feedURL = settings.FeedURL
+		if err != nil {
+			console.Error("cannot inspect update feed for trusted app", err)
+			return 1
+		}
 	}
-	if err != nil || feedURL == "" {
-		console.Error("cannot inspect update feed for trusted app", err)
-		return 1
-	}
-	feed, err := appOfficialFeedFetcher(feedURL)
+	feed, err := appOfficialFeedFetcher(settings.FeedURL)
 	if err != nil {
 		console.Error("cannot fetch official feed", err)
 		return 1
 	}
 	var candidate appFeedCandidate
-	if legacyFeed {
-		candidate, err = appFeedCandidateFromOfficialFeed(dynamic, diskIdentity.Version, diskIdentity.Build, "arm64", feed)
-	} else if settings.Kind == "sparkle" {
-		var parsed sparkleCandidate
-		parsed, err = sparkleCandidateFromAppcast(sparkleFeedConfig{FeedURL: settings.FeedURL, PublicKey: settings.SparklePublicKey, RequireSignedFeed: settings.RequireSignedFeed}, diskIdentity.Version, diskIdentity.Build, "arm64", feed)
-		candidate = parsed.Artifact
-		if err == nil && candidate.SparkleEd25519 == "" {
-			err = errors.New("Sparkle DMG has no Ed25519 signature")
-		}
-	} else if settings.Kind == "electron" {
-		var parsed electronCandidate
-		parsed, err = electronDMGCandidateFromLatestMacYML(settings.FeedURL, diskIdentity.Version, diskIdentity.Build, "arm64", feed)
-		candidate = parsed.Artifact
+	if catalogFeed {
+		candidate, err = base.catalogArtifact(diskIdentity.Version, diskIdentity.Build, feed)
 	} else {
-		err = errors.New("unsupported update method")
+		candidate, err = settings.artifact(diskIdentity.Version, diskIdentity.Build, feed)
 	}
 	if err != nil {
 		console.Error("trusted feed has no verifiable DMG for the on-disk version", err)
@@ -447,7 +421,7 @@ func adoptApp(name string) int {
 		console.Error("cannot calculate downloaded DMG hash", err)
 		return 1
 	}
-	if !legacyFeed {
+	if !catalogFeed {
 		dynamic = appDistributionFromRecord(old)
 		dynamic.SourceKind = settings.Kind + "-update"
 		dynamic.Version, dynamic.BundleVersion, dynamic.BundleBuild, dynamic.MinimumOS = diskIdentity.Version, diskIdentity.Version, diskIdentity.Build, diskIdentity.MinimumOS
@@ -460,11 +434,11 @@ func adoptApp(name string) int {
 		return 1
 	}
 	newRec := Record{Name: name, BundleName: old.BundleName, SourceURL: candidate.URL, Version: diskIdentity.Version, BundleVersion: diskIdentity.Version, BundleBuild: diskIdentity.Build, BundleID: old.BundleID, TeamID: old.TeamID, SignatureSubject: old.SignatureSubject, AdHoc: old.AdHoc, MinimumOS: diskIdentity.MinimumOS, Architectures: append([]string(nil), old.Architectures...), DMGSHA256: hash, DMGSHA512: sha512hex, SparklePublicKey: candidate.SparklePublicKey, SparkleEd25519: candidate.SparkleEd25519, DMGSize: candidate.Size, InstalledPath: old.InstalledPath, SourceKind: dynamic.SourceKind}
-	if !legacyFeed && settings.Kind == "sparkle" {
+	if !catalogFeed && settings.Kind == "sparkle" {
 		requireSigned := settings.RequireSignedFeed
 		newRec.SparkleRequireSignedFeed = &requireSigned
 	}
-	if legacyFeed {
+	if catalogFeed {
 		newRec.SourceKind, newRec.SparklePublicKey = old.SourceKind, base.SparklePublicKey
 		if newRec.SourceKind == "direct-local" {
 			newRec.SourceKind = "direct-https"
@@ -488,10 +462,6 @@ func adoptApp(name string) int {
 		fmt.Fprintln(os.Stderr, "on-disk version changed during verification. Nix record and restore root are unchanged.")
 		return 1
 	}
-	if err := cacheVerifiedCandidate(dir, tmpPath, hash); err != nil {
-		console.Error("cannot prepare verified DMG for pinning in Nix", err)
-		return 1
-	}
 	var pinned Record
 	reusing := old.Previous != nil && old.Previous.DMGSHA256 == dynamic.DMGSHA256
 	if reusing {
@@ -502,7 +472,7 @@ func adoptApp(name string) int {
 		}
 		pinned, err = appRestorePin(dir, roots, previous)
 	} else {
-		pinned, err = appPinDistribution(dir, roots, dynamic)
+		pinned, err = appPinDistribution(dir, roots, dynamic, tmpPath)
 	}
 	if err != nil {
 		console.Error("cannot pin official DMG", err)

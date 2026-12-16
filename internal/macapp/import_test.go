@@ -125,7 +125,7 @@ func TestCatalogImportChecksAndPreservesPublishedSignatures(t *testing.T) {
 		if err := os.WriteFile(appCatalogFile, b, 0600); err != nil {
 			t.Fatal(err)
 		}
-		got, err := prepareImportSource("catalog:" + rec.Name)
+		got, err := prepareImportSource("catalog:"+rec.Name, "")
 		if err == nil {
 			got.cleanup()
 		}
@@ -153,7 +153,7 @@ func TestCatalogImportChecksAndPreservesPublishedSignatures(t *testing.T) {
 		}
 		return rec.BundleCDHash, rec.BundleDigest, nil
 	}
-	got, err := prepareImportSource("catalog:" + d.Name)
+	got, err := prepareImportSource("catalog:"+d.Name, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestImportAppRegistersMatchingExternalBundleWithoutWritingIt(t *testing.T) 
 	appOS, appArch = "darwin", "arm64"
 	_ = os.Setenv("HOME", t.TempDir())
 	appRunningCode = func(string) (macos.RunningCode, error) { return macos.RunningCode{}, nil }
-	appImportSourcePreparer = func(string) (preparedImportSource, error) {
+	appImportSourcePreparer = func(string, string) (preparedImportSource, error) {
 		return preparedImportSource{record: f.record, dmg: "/tmp/fake.dmg", cleanup: func() {}}, nil
 	}
 	appImportConfirmer = func(string, Record) bool { return true }
@@ -243,7 +243,7 @@ func TestImportAppRejectsMismatchedExistingBundleBeforePinning(t *testing.T) {
 	appOS, appArch = "darwin", "arm64"
 	_ = os.Setenv("HOME", t.TempDir())
 	appRunningCode = func(string) (macos.RunningCode, error) { return macos.RunningCode{}, nil }
-	appImportSourcePreparer = func(string) (preparedImportSource, error) {
+	appImportSourcePreparer = func(string, string) (preparedImportSource, error) {
 		return preparedImportSource{record: f.record, dmg: "/tmp/fake.dmg", cleanup: func() {}}, nil
 	}
 	appImportConfirmer = func(string, Record) bool { t.Fatal("must reject before confirmation"); return false }
@@ -275,7 +275,7 @@ func TestImportAppRemovesNewRootIfFinalExternalRecheckFails(t *testing.T) {
 	appOS, appArch = "darwin", "arm64"
 	_ = os.Setenv("HOME", home)
 	appRunningCode = func(string) (macos.RunningCode, error) { return macos.RunningCode{}, nil }
-	appImportSourcePreparer = func(string) (preparedImportSource, error) {
+	appImportSourcePreparer = func(string, string) (preparedImportSource, error) {
 		return preparedImportSource{record: f.record, dmg: "/tmp/fake.dmg", cleanup: func() {}}, nil
 	}
 	appImportConfirmer = func(string, Record) bool { return true }

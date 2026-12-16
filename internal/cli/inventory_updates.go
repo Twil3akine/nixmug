@@ -177,7 +177,7 @@ func checkNonNixItem(ctx context.Context, it *inventoryItem, client *http.Client
 		if it.app == nil && d.BundleVersion == it.Version && d.BundleBuild == it.Build && !d.AdHocSignature {
 			it.ImportSource = "catalog:" + name
 		}
-		if name == "nani" || name == "paco" {
+		if d.FeedURL != "" {
 			it.feedHint = true
 		}
 	}

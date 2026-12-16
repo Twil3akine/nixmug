@@ -2,6 +2,8 @@
   {
     "name": "nani",
     "bundle_name": "Nani.app",
+    "feed_kind": "electron",
+    "feed_url": "https://nani-desktop.kiok.jp/artifacts/latest-mac.yml",
     "version": "1.1.18",
     "dmg_url": "https://nani-desktop.kiok.jp/artifacts/nani-1.1.18.dmg",
     "dmg_size": 129187379,
@@ -17,6 +19,8 @@
   {
     "name": "paco",
     "bundle_name": "Paco.app",
+    "feed_kind": "sparkle",
+    "feed_url": "https://paco-assets.kiok.jp/appcast.xml",
     "version": "1.0.3",
     "dmg_url": "https://paco-assets.kiok.jp/releases/Paco-1.0.3-13.dmg",
     "dmg_size": 11424921,

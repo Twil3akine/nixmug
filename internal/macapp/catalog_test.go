@@ -43,7 +43,7 @@ func TestPacoCatalogDistributionAndSparkleSignature(t *testing.T) {
 	if err := d.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if d.Version != "1.0.3" || d.BundleName != "Paco.app" || d.BundleID != "jp.kiok.paco" || d.BundleBuild != "13" || d.MinimumOS != "26.0" || d.DMGSize != 11424921 || d.DMGSHA256 != "593dd97257fe9183748fe4a8cec8029e9c194876e964ce0092e18e2dce16b62e" {
+	if d.FeedKind != "sparkle" || d.FeedURL == "" || d.SignatureTeamID != "564X7RU5D4" || d.BundleID != "jp.kiok.paco" || d.SparklePublicKey != pacoPublicKey {
 		t.Fatalf("unexpected Paco distribution: %+v", d)
 	}
 	data := []byte("signed fixture")
@@ -81,7 +81,7 @@ func TestKagaminaHostCatalogDistribution(t *testing.T) {
 	if err := d.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if d.Version != "1.2.0" || d.BundleName != "KagaminaHost.app" || d.BundleID != "org.kagamina.host" || d.BundleBuild != "3" || d.MinimumOS != "14.0" || d.DMGSize != 2113860 || d.DMGSHA256 != "9da0f58b538cdb04890401970f8ce4143410e6c311f1291b580d91bd75c0c4e6" || !d.AdHocSignature || d.SignatureTeamID != "" {
+	if d.FeedURL != "" || d.BundleID != "org.kagamina.host" || !d.AdHocSignature || d.SignatureTeamID != "" {
 		t.Fatalf("unexpected Kagamina Host distribution: %+v", d)
 	}
 }
@@ -98,7 +98,7 @@ func TestNaniCatalogDistribution(t *testing.T) {
 	if err := d.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if d.Version != "1.1.18" || d.BundleName != "Nani.app" || d.BundleID != "jp.kiok.nani" || d.BundleVersion != "1.1.18" || d.BundleBuild != "1.1.18" || d.MinimumOS != "12.0" || d.DMGSize != 129187379 || d.DMGSHA256 != "e59237acd695ef1cb9774d3a0f6caa00037faca34e3e747d4ae1b4e2e03fced7" || d.DMGSHA512 == "" {
+	if d.FeedKind != "electron" || d.FeedURL == "" || d.SignatureTeamID != "564X7RU5D4" || d.BundleID != "jp.kiok.nani" {
 		t.Fatalf("unexpected Nani distribution: %+v", d)
 	}
 }

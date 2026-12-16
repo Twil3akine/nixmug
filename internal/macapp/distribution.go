@@ -61,8 +61,8 @@ func pinVerifiedAppDMG(dir, roots string, d Distribution, download string) (Reco
 func pinnedAppRecord(d Distribution, storePath string) Record {
 	return Record{Name: d.Name, BundleName: d.BundleName, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: storePath, SourceKind: d.SourceKind}
 }
-func checkAppDMGRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) != 1 || via[0].URL == nil || via[0].URL.String() != kagaminaHostDMGURL {
+func checkAppDMGRedirect(source string, req *http.Request, via []*http.Request) error {
+	if len(via) != 1 || via[0].URL == nil || via[0].URL.String() != source {
 		return errors.New("redirect is not allowed for this DMG")
 	}
 	target := req.URL
@@ -83,7 +83,16 @@ func downloadAppDMG(path string, d Distribution) error {
 	if err != nil {
 		return err
 	}
-	resp, err := appSourceClientFactory().Do(req)
+	client := *appSourceClientFactory()
+	if d.AdHocSignature && req.URL.Host == "github.com" {
+		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+			if err := checkAppSourceRedirect(next, via); err != nil {
+				return err
+			}
+			return checkAppDMGRedirect(d.DMGURL, next, via)
+		}
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		// Client errors can include a signed redirect URL. Never print it.
 		return errors.New("request to official DMG source failed")

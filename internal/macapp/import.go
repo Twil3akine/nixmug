@@ -87,7 +87,7 @@ func resolveImportSource(path string) (string, error) {
 	return "", errors.New("cannot identify a unique official source. Specify --from cask:TOKEN, catalog:NAME, or a DMG path/URL")
 }
 
-func prepareImportSource(spec string) (preparedImportSource, error) {
+func prepareImportSource(spec, installedPath string) (preparedImportSource, error) {
 	if strings.HasPrefix(spec, "catalog:") {
 		name := strings.TrimPrefix(spec, "catalog:")
 		catalog, err := LoadCatalog()
@@ -98,46 +98,15 @@ func prepareImportSource(spec string) (preparedImportSource, error) {
 		if !ok {
 			return preparedImportSource{}, errors.New("no distribution definition exists in the built-in official catalog")
 		}
-		if err := d.validate(); err != nil {
-			return preparedImportSource{}, err
+		var installed *diskIdentity
+		if d.FeedURL != "" {
+			identity, err := diskBundleIdentity(installedPath)
+			if err != nil {
+				return preparedImportSource{}, err
+			}
+			installed = &identity
 		}
-		f, err := os.CreateTemp("", "nixmug-import-*.dmg")
-		if err != nil {
-			return preparedImportSource{}, err
-		}
-		path := f.Name()
-		_ = f.Close()
-		_ = os.Remove(path)
-		cleanup := func() { _ = os.Remove(path) }
-		if err := downloadAppDMG(path, d); err != nil {
-			cleanup()
-			return preparedImportSource{}, err
-		}
-		if err := verifyDMGIdentity(path, d); err != nil {
-			cleanup()
-			return preparedImportSource{}, err
-		}
-		var candidate Record
-		if d.AdHocSignature {
-			// Only the built-in catalog can pin an ad hoc signed bundle.
-			// Verify the exact identity and architectures as on restore.
-			candidate = pinnedAppRecord(d, "")
-			candidate.BundleCDHash, candidate.BundleDigest, err = appCandidateInspector(path, candidate)
-		} else {
-			candidate, err = appDirectInspector(path, cask.Candidate{URL: d.DMGURL, Version: d.Version, SHA256: d.DMGSHA256, BundleName: d.BundleName, BundleVersion: d.BundleBuild, BundleShortVersion: d.BundleVersion}, d.DMGSHA256, d.DMGSize, "")
-		}
-		if err != nil {
-			cleanup()
-			return preparedImportSource{}, err
-		}
-		candidate.Name, candidate.Version, candidate.SourceKind = d.Name, d.Version, "catalog"
-		candidate.DMGSHA512 = d.DMGSHA512
-		candidate.SparklePublicKey, candidate.SparkleEd25519 = d.SparklePublicKey, d.SparkleEd25519
-		if err := importCandidateMatches(candidate, d.BundleName, d.BundleID, d.BundleVersion, d.BundleBuild, d.SignatureTeamID); err != nil {
-			cleanup()
-			return preparedImportSource{}, err
-		}
-		return preparedImportSource{record: candidate, dmg: path, cleanup: cleanup}, nil
+		return prepareCatalogSource(d, installed)
 	}
 	if strings.HasPrefix(spec, "cask:") {
 		token := strings.TrimPrefix(spec, "cask:")
@@ -182,6 +151,59 @@ func prepareImportSource(spec string) (preparedImportSource, error) {
 		return preparedImportSource{}, err
 	}
 	return preparedImportSource{record: rec, dmg: path, cleanup: cleanup}, nil
+}
+
+func prepareCatalogSource(d Distribution, installed *diskIdentity) (preparedImportSource, error) {
+	if err := d.validate(); err != nil {
+		return preparedImportSource{}, err
+	}
+	dir, err := os.MkdirTemp("", "nixmug-catalog-")
+	if err != nil {
+		return preparedImportSource{}, err
+	}
+	path := filepath.Join(dir, "source.dmg")
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	d, err = downloadCatalogDMG(path, d, installed)
+	if err != nil {
+		cleanup()
+		return preparedImportSource{}, err
+	}
+	// Electron manifests omit the build number. The downloader has
+	// verified the published SHA-512. Bind the build from signed code.
+	if d.BundleBuild != "" {
+		if err := verifyDMGIdentity(path, d); err != nil {
+			cleanup()
+			return preparedImportSource{}, err
+		}
+	}
+	var candidate Record
+	if d.AdHocSignature {
+		// Only the built-in catalog can pin an ad hoc signed bundle.
+		// Verify the exact identity and architectures as on restore.
+		candidate = pinnedAppRecord(d, "")
+		candidate.BundleCDHash, candidate.BundleDigest, err = appCandidateInspector(path, candidate)
+	} else {
+		candidate, err = appDirectInspector(path, cask.Candidate{URL: d.DMGURL, Version: d.Version, SHA256: d.DMGSHA256, BundleName: d.BundleName, BundleVersion: d.BundleBuild, BundleShortVersion: d.BundleVersion}, d.DMGSHA256, d.DMGSize, "")
+	}
+	if err != nil {
+		cleanup()
+		return preparedImportSource{}, err
+	}
+	if d.BundleBuild == "" {
+		d.BundleBuild = candidate.BundleBuild
+		if err := verifyDMGIdentity(path, d); err != nil {
+			cleanup()
+			return preparedImportSource{}, err
+		}
+	}
+	candidate.Name, candidate.Version, candidate.SourceKind = d.Name, d.Version, "catalog"
+	candidate.DMGSHA512 = d.DMGSHA512
+	candidate.SparklePublicKey, candidate.SparkleEd25519 = d.SparklePublicKey, d.SparkleEd25519
+	if err := importCandidateMatches(candidate, d.BundleName, d.BundleID, d.BundleVersion, d.BundleBuild, d.SignatureTeamID); err != nil {
+		cleanup()
+		return preparedImportSource{}, err
+	}
+	return preparedImportSource{record: candidate, dmg: path, cleanup: cleanup}, nil
 }
 
 func importCandidateMatches(rec Record, bundleName, bundleID, version, build, teamID string) error {
@@ -313,7 +335,7 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 			return 1
 		}
 	}
-	prepared, err := appImportSourcePreparer(source)
+	prepared, err := appImportSourcePreparer(source, path)
 	if err != nil {
 		console.Error("cannot verify distribution DMG", err)
 		return 1

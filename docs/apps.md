@@ -26,15 +26,15 @@ mug app list
 mug app install nani
 ```
 
-A built-in name selects a pinned [catalog entry](../apps/catalog.json). Review its version and signature before installing. This path can install directly. The catalog lists specific builds, which may be older than the publisher's current release.
+A [catalog entry](../apps/catalog.json) can track a publisher's stable update feed or specify an exact DMG. For tracking entries, a new install checks the feed and refuses an older or ambiguous release. An existing import must match the version and build on disk. A restore uses the saved DMG and never selects a different release from the feed.
 
-| Name | Bundle | Version / build | Minimum in Info.plist | Distribution |
-| --- | --- | --- | --- | --- |
-| `nani` | `Nani.app` | 1.1.18 / 1.1.18 | 12.0 | [Nani Translate feed](https://nani-desktop.kiok.jp/artifacts/latest-mac.yml), Developer ID team `564X7RU5D4` |
-| `paco` | `Paco.app` | 1.0.3 / 13 | 26.0 | [Paco appcast](https://paco-assets.kiok.jp/appcast.xml), Developer ID team `564X7RU5D4` |
-| `kagamina-host` | `KagaminaHost.app` | 1.2.0 / 3 | 14.0 | [Kagamina Host release](https://github.com/Twil3akine/Kagamina/releases/tag/v1.2.0), ad hoc signature |
+| Name | Bundle | New install | Verification |
+| --- | --- | --- | --- |
+| `nani` | `Nani.app` | [Electron manifest](https://nani-desktop.kiok.jp/artifacts/latest-mac.yml) | SHA-512 and Developer ID team `564X7RU5D4` |
+| `paco` | `Paco.app` | [Signed Sparkle appcast](https://paco-assets.kiok.jp/appcast.xml) | Ed25519 and Developer ID team `564X7RU5D4` |
+| `kagamina-host` | `KagaminaHost.app` | [Fixed release](https://github.com/Twil3akine/Kagamina/releases/tag/v1.2.0) | Exact SHA-256 and ad hoc signature |
 
-[Nani's publisher](https://nani.now/en/help) lists support for Apple Silicon Macs running macOS 14 or later. The table shows the minimum declared in the bundle. Kagamina Host is a special case. Its ad hoc signature and pinned SHA-256 identify the expected bytes without establishing a Developer ID identity or notarization. The [Client target](https://github.com/Twil3akine/Kagamina/blob/main/project.yml) has no separate entry in this catalog.
+The fixed release for Kagamina Host has no Developer ID identity. NixMug keeps that release pinned. [Nani's publisher](https://nani.now/en/help) lists support for Apple Silicon Macs running macOS 14 or later.
 
 ### Homebrew Cask
 
@@ -125,7 +125,7 @@ After a supported app finishes updating, run the adoption command with its manag
 mug app adopt nani
 ```
 
-Nani and Paco have built-in feed handling. For other apps, NixMug rechecks the previous pinned DMG and reads supported Sparkle or Electron update settings from its signed app. It verifies the new DMG against the updated bundle on disk. A different running path, an unknown running state, unsupported metadata, or a mismatch stops adoption. See [updater verification](../apps/README.md).
+When a catalog entry specifies a feed, NixMug uses its trusted settings. For other apps, NixMug rechecks the previous pinned DMG and reads supported Sparkle or Electron update settings from its signed app. It verifies the new DMG against the updated bundle on disk. A different running path, an unknown running state, unsupported metadata, or a mismatch stops adoption. See [updater verification](../apps/README.md).
 
 A successful adoption keeps one previous restore record. It does not replace the installed bundle or restart a running process. An update notification from `mug update` alone never changes the restore version.
 

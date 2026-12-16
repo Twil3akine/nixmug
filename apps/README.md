@@ -1,6 +1,6 @@
 # App catalog and update verification
 
-The [catalog](catalog.json) records the exact DMG inputs managed by NixMug. Each entry names the app and its `.app` bundle, gives a public HTTPS download URL and exact DMG size and SHA-256, and records the bundle ID, version, build, supported architectures, minimum macOS version, and expected signing Team ID or an explicit ad hoc signature. SHA-512 and Sparkle Ed25519 values are recorded when available. The bundle name inside the DMG must match `bundle_name`.
+The [catalog](catalog.json) names a known release for each app. A tracking entry also declares a trusted HTTPS `feed_url` and a `feed_kind` of `sparkle` or `electron`. The known release sets a lower bound for new installs and can still match an installed build after the feed drops it. Routine releases need no catalog edits. Entries without a feed remain pinned. Each entry names the app and its `.app` bundle, gives a public HTTPS download URL and exact DMG size and SHA-256, and records the bundle ID, version, build, supported architectures, minimum macOS version, and expected signing Team ID or an explicit ad hoc signature. SHA-512 and Sparkle Ed25519 values are recorded when available. The bundle name inside the DMG must match `bundle_name`.
 
 A matching hash establishes that the downloaded DMG has the recorded bytes. It does not establish that the publisher or software is trustworthy. Signature checks verify the recorded signing requirements. They do not establish notarization status unless a separate check says so.
 
@@ -8,7 +8,7 @@ Add an app only after checking its official distribution source and the actual D
 
 ## Adopting self-updated versions
 
-`mug app adopt NAME` verifies a newer version already present at a managed app path and records its DMG as a Nix-pinned restore input. Nani and Paco retain their built-in feed handling. Other managed apps can use this command only when NixMug can reverify the old Nix-pinned DMG and GC root and read a supported updater configuration from the signed app in that DMG. Settings in the mutable, self-updated app are never used to establish the feed URL or verification keys.
+`mug app adopt NAME` verifies a newer version already present at a managed app path and records its DMG as a Nix-pinned restore input. Catalog feeds and feeds from pinned bundles use the same format parsers. Other managed apps can use this command only when NixMug can reverify the old Nix-pinned DMG and GC root and read a supported updater configuration from the signed app in that DMG. Settings in the mutable, self-updated app are never used to establish the feed URL or verification keys.
 
 Sparkle support requires a public HTTPS `SUFeedURL` and a valid `SUPublicEDKey`. If `SURequireSignedFeed` is absent, Sparkle's default of `false` applies. If present, it must be a boolean. A feed signature is verified whenever one is provided, and is required when the setting is `true`. The candidate DMG must always have a valid Ed25519 signature from the configured key.
 

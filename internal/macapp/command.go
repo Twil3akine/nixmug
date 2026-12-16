@@ -29,8 +29,8 @@ Import leaves the app in place and verifies its contents against a matching DMG.
 Use --from with cask:TOKEN, catalog:NAME, a local DMG path, or an HTTPS DMG URL.
 Restore prints the verified DMG path for an imported app.
 
-Adopt requires an existing record. Nani and Paco use built-in update feeds.
-Other apps need supported Sparkle or Electron settings in the pinned DMG.`)
+Adopt requires an existing record and supported Sparkle or Electron settings
+from the catalog or the pinned DMG.`)
 		return 0
 	}
 	switch args[0] {
@@ -123,6 +123,8 @@ func listApps() int {
 		d := catalog[n]
 		if err := d.validate(); err != nil {
 			fmt.Printf("%s: unverified (%v)\n", n, err)
+		} else if d.FeedURL != "" {
+			fmt.Printf("  %s  latest stable (%s)\n", n, d.FeedKind)
 		} else {
 			fmt.Printf("  %s  %s\n", n, d.Version)
 		}

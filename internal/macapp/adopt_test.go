@@ -133,7 +133,7 @@ func setupAdoptFixture(t *testing.T, sameVersion bool, failWrite bool, candidate
 		return "new-cdhash", digest, err
 	}
 	var pinnedRoots []string
-	appPinDistribution = func(_ string, roots string, d Distribution) (Record, error) {
+	appPinDistribution = func(_ string, roots string, d Distribution, _ string) (Record, error) {
 		root := filepath.Join(roots, d.Name+"-"+d.DMGSHA256)
 		storePath := "/nix/store/new-verified"
 		if err := os.Symlink(storePath, root); err != nil {
@@ -194,6 +194,15 @@ func TestAdoptAppPinsVerifiedDiskVersionAndKeepsOnePreviousRoot(t *testing.T) {
 
 func TestAdoptAppReusesVerifiedPreviousRootAfterRestore(t *testing.T) {
 	_, _, statePath, _, newRoots := setupAdoptFixture(t, false, false, false)
+	// The store, not a second copy in the downloads directory, owns these bytes.
+	stored := filepath.Join(t.TempDir(), "stored.dmg")
+	pin := appPinDistribution
+	appPinDistribution = func(dir, roots string, d Distribution, file string) (Record, error) {
+		if err := snapshotLocalMedia(stored, file); err != nil {
+			return Record{}, err
+		}
+		return pin(dir, roots, d, file)
+	}
 	if code := adoptApp("nani"); code != 0 {
 		t.Fatalf("first adopt exit=%d", code)
 	}
@@ -218,7 +227,7 @@ func TestAdoptAppReusesVerifiedPreviousRootAfterRestore(t *testing.T) {
 			t.Fatal("verified the wrong DMG")
 		}
 		verified++
-		return verifyDMGIdentity(filepath.Join(filepath.Dir(statePath), "downloads", d.DMGSHA256+".dmg"), d)
+		return verifyDMGIdentity(stored, d)
 	}
 	appStateWriter = func(string, appState) error { return errors.New("write failed") }
 	if code := adoptApp("nani"); code == 0 {
@@ -284,7 +293,7 @@ func TestAdoptAppPreservesOldRecordWhenStateWriteFails(t *testing.T) {
 
 func TestAdoptAppPinFailurePreservesOldRestoreRoot(t *testing.T) {
 	home, _, statePath, old, roots := setupAdoptFixture(t, false, false, false)
-	appPinDistribution = func(string, string, Distribution) (Record, error) {
+	appPinDistribution = func(string, string, Distribution, string) (Record, error) {
 		return Record{}, errors.New("simulated Nix root failure")
 	}
 	if code := Run([]string{"adopt", "nani"}); code == 0 {
@@ -488,7 +497,7 @@ func TestAdoptImportedElectronAppUsesTrustedUpdaterAndKeepsRestoreHistory(t *tes
 		return os.WriteFile(path, dmg, 0600)
 	}
 	oldPin := appPinDistribution
-	appPinDistribution = func(_ string, rootDir string, d Distribution) (Record, error) {
+	appPinDistribution = func(_ string, rootDir string, d Distribution, _ string) (Record, error) {
 		store := "/nix/store/new-verified"
 		if err := os.Symlink(store, filepath.Join(rootDir, d.Name+"-"+d.DMGSHA256)); err != nil {
 			return Record{}, err

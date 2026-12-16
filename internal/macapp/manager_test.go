@@ -289,8 +289,8 @@ func TestStoreToolUsesProfileEvenWhenMissingFromPath(t *testing.T) {
 }
 
 func TestFetchAndPinAppUsesFixedHashAndIndirectRoot(t *testing.T) {
-	oldTool, oldClient, oldHome := appToolRunner, appHTTPClient, os.Getenv("HOME")
-	defer func() { appToolRunner, appHTTPClient = oldTool, oldClient; _ = os.Setenv("HOME", oldHome) }()
+	oldTool, oldHome := appToolRunner, os.Getenv("HOME")
+	defer func() { appToolRunner = oldTool; _ = os.Setenv("HOME", oldHome) }()
 	payload := []byte("fake dmg input")
 	hash := sha256.Sum256(payload)
 	d := Distribution{Name: "demo", BundleName: "Demo.app", Version: "1.2.3", DMGURL: "https://example.com/demo.dmg", DMGSize: int64(len(payload)), DMGSHA256: hex.EncodeToString(hash[:]), BundleID: "org.example.demo", BundleVersion: "1.2.3", BundleBuild: "17", Architectures: []string{"arm64"}, MinimumOS: "13.0", AdHocSignature: true}

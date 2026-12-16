@@ -28,6 +28,8 @@ func redirectResponse(req *http.Request, location string) *http.Response {
 	return &http.Response{StatusCode: http.StatusFound, Status: "302 Found", Header: http.Header{"Location": []string{location}}, Body: io.NopCloser(strings.NewReader("")), Request: req}
 }
 
+const kagaminaHostDMGURL = "https://github.com/Twil3akine/Kagamina/releases/download/v1.2.0/KagaminaHost-v1.2.0-arm64.dmg"
+
 func TestCheckAppDMGRedirect(t *testing.T) {
 	source := redirectRequest(t, kagaminaHostDMGURL)
 	cases := []struct {
@@ -50,7 +52,7 @@ func TestCheckAppDMGRedirect(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := checkAppDMGRedirect(redirectRequest(t, tc.target), tc.via)
+			err := checkAppDMGRedirect(kagaminaHostDMGURL, redirectRequest(t, tc.target), tc.via)
 			if (err != nil) != tc.reject {
 				t.Fatalf("rejected=%v, want %v", err != nil, tc.reject)
 			}

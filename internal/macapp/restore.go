@@ -170,7 +170,7 @@ func confirmManagedRestore(name string, current, selected Record, previous bool)
 	_, diskStatus := appDiskInspector(current.InstalledPath, current)
 	if !strings.HasPrefix(diskStatus, "matches Nix record") {
 		fmt.Fprintf(os.Stderr, "%s: the current app does not match its Nix record (%s). The existing app will not be replaced.\n", name, diskStatus)
-		if name == "nani" || name == "paco" {
+		if !current.AdHoc {
 			fmt.Fprintf(os.Stderr, "\tAction: Verify and adopt the self-updated version with `mug app adopt %s`, then run `mug app restore %s --previous`.\n", name, name)
 		}
 		return 1

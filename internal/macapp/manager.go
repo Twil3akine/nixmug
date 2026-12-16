@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
-	"time"
 
 	"nixmug/internal/console"
 	"nixmug/internal/macos"
@@ -51,10 +49,8 @@ var appAppPublisher = macos.PublishNoReplace
 var appRestoreMaterializer = materializeAppAt
 var appRestoreStateWriter = writeAppState
 
-const kagaminaHostDMGURL = "https://github.com/Twil3akine/Kagamina/releases/download/v1.2.0/KagaminaHost-v1.2.0-arm64.dmg"
 const githubReleaseAssetsHost = "release-assets.githubusercontent.com"
 
-var appHTTPClient = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: checkAppDMGRedirect}
 var appSourceClientFactory = newAppSourceHTTPClient
 var appSourceURLValidator = validateAppSourceURL
 
@@ -153,7 +149,7 @@ func syncAppRecords(name, dir, roots, dest string, state appState) int {
 				failed = true
 			default:
 				fmt.Fprintf(os.Stderr, "%s: %s. sync does not replace existing apps.\n", n, diskStatus)
-				if strings.Contains(diskStatus, "unverified changes") && (n == "nani" || n == "paco") {
+				if strings.Contains(diskStatus, "unverified changes") && !record.AdHoc {
 					fmt.Fprintf(os.Stderr, "\tTo adopt a verified self-updated version, run `mug app adopt %s`. To restore the previous version, review it and run `mug app restore %s --previous`.\n", n, n)
 				} else {
 					fmt.Fprintln(os.Stderr, "\tThe existing app and Nix record were preserved. Review the state before explicitly restoring an app.")
@@ -287,7 +283,19 @@ func mutateApp(name string) int {
 		console.Error("cannot install a catalog app while its running state is unknown or active", err)
 		return 1
 	}
-	rec, err := fetchAndPinApp(dir, roots, d)
+	var rec Record
+	if d.FeedURL == "" {
+		rec, err = fetchAndPinApp(dir, roots, d)
+	} else {
+		source, prepareErr := prepareCatalogSource(d, nil)
+		if prepareErr != nil {
+			console.Error("cannot resolve a verified catalog release", prepareErr)
+			return 1
+		}
+		defer source.cleanup()
+		d = appDistributionFromRecord(source.record)
+		rec, err = pinVerifiedAppDMG(dir, roots, d, source.dmg)
+	}
 	if err != nil {
 		console.Error("cannot verify and pin app DMG", err)
 		return 1

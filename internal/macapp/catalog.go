@@ -20,6 +20,8 @@ import (
 type Distribution struct {
 	Name             string   `json:"name"`
 	BundleName       string   `json:"bundle_name"`
+	FeedKind         string   `json:"feed_kind,omitempty"`
+	FeedURL          string   `json:"feed_url,omitempty"`
 	Version          string   `json:"version"`
 	DMGURL           string   `json:"dmg_url"`
 	DMGSize          int64    `json:"dmg_size"`
@@ -70,6 +72,24 @@ func (d Distribution) validate() error {
 	}
 	if (d.SignatureTeamID == "") == !d.AdHocSignature {
 		return errors.New("specify either a signing Team ID or an explicit ad-hoc signature")
+	}
+	if d.FeedURL != "" || d.FeedKind != "" {
+		feed, err := url.Parse(d.FeedURL)
+		if err != nil || validateAppSourceURL(d.FeedURL) != nil || feed.Host != parsedURL.Host || d.AdHocSignature || !developerIDTeamPattern.MatchString(d.SignatureTeamID) {
+			return errors.New("catalog updates require a same-origin HTTPS feed and a Developer ID team")
+		}
+		switch d.FeedKind {
+		case "sparkle":
+			if d.SparklePublicKey == "" || !strings.HasSuffix(feed.Path, ".xml") {
+				return errors.New("expected a signed Sparkle appcast")
+			}
+		case "electron":
+			if d.SparklePublicKey != "" || !strings.HasSuffix(feed.Path, "/latest-mac.yml") {
+				return errors.New("expected an Electron latest-mac.yml manifest")
+			}
+		default:
+			return errors.New("unsupported catalog update feed")
+		}
 	}
 	return nil
 }
