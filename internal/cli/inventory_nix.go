@@ -400,13 +400,9 @@ func isHomeManagerProfileOutput(path string) bool {
 }
 
 func nixStoreReferences(ctx context.Context, path string) ([]string, error) {
-	nixStore, err := exec.LookPath("nix-store")
+	nixStore, err := nix.LocateStore()
 	if err != nil {
-		binary, locateErr := nix.Locate()
-		if locateErr != nil {
-			return nil, err
-		}
-		nixStore = filepath.Join(filepath.Dir(binary), "nix-store")
+		return nil, err
 	}
 	callCtx, cancel := context.WithTimeout(ctx, nixInventoryTimeout)
 	defer cancel()

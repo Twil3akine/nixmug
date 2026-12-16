@@ -15,11 +15,19 @@ import (
 
 	"nixmug/internal/console"
 	"nixmug/internal/macos"
+	"nixmug/internal/nix"
 )
 
 var appCatalogFile string
 var appCommand = exec.Command
 var appToolRunner = func(name string, args ...string) (string, error) {
+	if name == "nix-store" {
+		binary, err := nix.LocateStore()
+		if err != nil {
+			return "", err
+		}
+		name = binary
+	}
 	var out, stderr bytes.Buffer
 	cmd := appCommand(name, args...)
 	cmd.Stdout, cmd.Stderr = &out, &stderr

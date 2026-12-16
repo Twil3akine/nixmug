@@ -272,6 +272,22 @@ func TestCatalogInstallRecoversOnlyStoppedMissingManagedApps(t *testing.T) {
 	}
 }
 
+func TestStoreToolUsesProfileEvenWhenMissingFromPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
+	dir := filepath.Join(home, ".nix-profile", "bin")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "nix-store"), []byte("#!/bin/sh\nprintf 'test-store'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := runAppTool("nix-store", "--version"); err != nil || got != "test-store" {
+		t.Fatalf("store lookup: %q %v", got, err)
+	}
+}
+
 func TestFetchAndPinAppUsesFixedHashAndIndirectRoot(t *testing.T) {
 	oldTool, oldClient, oldHome := appToolRunner, appHTTPClient, os.Getenv("HOME")
 	defer func() { appToolRunner, appHTTPClient = oldTool, oldClient; _ = os.Setenv("HOME", oldHome) }()

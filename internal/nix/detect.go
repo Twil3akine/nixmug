@@ -61,19 +61,28 @@ func inspectNix() nixInspection {
 
 // Locate looks for Nix on PATH and in standard installation directories.
 func Locate() (string, error) {
+	return locateTool("nix")
+}
+
+// LocateStore uses the same profile search for DMG roots and inventory.
+func LocateStore() (string, error) {
+	return locateTool("nix-store")
+}
+
+func locateTool(name string) (string, error) {
 	var candidates []string
-	if path, err := exec.LookPath("nix"); err == nil {
+	if path, err := exec.LookPath(name); err == nil {
 		candidates = append(candidates, path)
 	}
 	home := os.Getenv("HOME")
 	if home != "" {
-		candidates = append(candidates, filepath.Join(home, ".nix-profile/bin/nix"))
+		candidates = append(candidates, filepath.Join(home, ".nix-profile/bin", name))
 	}
 	candidates = append(candidates,
-		"/nix/var/nix/profiles/default/bin/nix",
-		"/run/current-system/sw/bin/nix",
-		"/opt/homebrew/bin/nix",
-		"/usr/local/bin/nix",
+		"/nix/var/nix/profiles/default/bin/"+name,
+		"/run/current-system/sw/bin/"+name,
+		"/opt/homebrew/bin/"+name,
+		"/usr/local/bin/"+name,
 	)
 	seen := make(map[string]bool)
 	for _, candidate := range candidates {
@@ -88,7 +97,7 @@ func Locate() (string, error) {
 		}
 		return abs, nil
 	}
-	return "", errors.New("nix executable not found")
+	return "", fmt.Errorf("%s executable not found", name)
 }
 
 // Command prepares a Nix subprocess using the detected executable.
