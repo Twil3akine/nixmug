@@ -58,6 +58,12 @@ type rawCask struct {
 	SupportedPlatforms []string                     `json:"supported_platforms"`
 }
 
+var allowedCaskVariationFields = map[string]bool{
+	"url": true, "url_specs": true, "version": true, "sha256": true,
+	"depends_on": true, "artifacts": true, "bundle_version": true,
+	"bundle_short_version": true, "skip_livecheck": true,
+}
+
 var caskSHA256 = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 var safeAppName = regexp.MustCompile(`^[^/\\\x00-\x1f]+\.app$`)
 
@@ -126,21 +132,31 @@ func parseCaskCandidate(raw json.RawMessage, token, macOS string) (caskCandidate
 		return fail("Apple Silicon向けmacOS配布がありません")
 	}
 
+	var targetVariation map[string]json.RawMessage
+	if c.Variations != nil {
+		if rawVariation, exists := c.Variations["arm64_"+platform]; exists {
+			if err := json.Unmarshal(rawVariation, &targetVariation); err != nil || targetVariation == nil {
+				return fail("プラットフォーム別variationが不正です")
+			}
+			for key, value := range targetVariation {
+				if !allowedCaskVariationFields[key] {
+					return fail("対象macOSのvariationに未対応項目があります: " + key)
+				}
+				if key == "url_specs" && !rawNull(value) && !rawEmpty(value) {
+					return fail("対象macOSのvariationにURL特殊条件があります")
+				}
+			}
+		}
+	}
 	fields := map[string]json.RawMessage{}
 	for _, key := range []string{"url", "version", "sha256", "artifacts", "depends_on", "bundle_version", "bundle_short_version"} {
-		if c.Variations != nil {
-			if v, exists := c.Variations["arm64_"+platform]; exists {
-				var m map[string]json.RawMessage
-				if err := json.Unmarshal(v, &m); err != nil {
-					return fail("プラットフォーム別variationが不正です")
+		if targetVariation != nil {
+			if override, present := targetVariation[key]; present {
+				if rawNull(override) {
+					return fail("対象macOS向けの配布情報がありません")
 				}
-				if override, present := m[key]; present {
-					if rawNull(override) {
-						return fail("対象macOS向けの配布情報がありません")
-					}
-					fields[key] = override
-					continue
-				}
+				fields[key] = override
+				continue
 			}
 		}
 		var v json.RawMessage

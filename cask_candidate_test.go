@@ -71,6 +71,9 @@ func TestRejectsUnsafeOrUnsupportedCasks(t *testing.T) {
 		"unsupported-root-field": strings.Replace(string(fixture(``)), `"token":"demo"`, `"token":"demo","future_installer":true`, 1),
 		"invalid-macos-version":  strings.Replace(string(fixture(`,"depends_on":{"macos":{">=":["13"]}}`)), `"13"`, `"not-a-version"`, 1),
 		"missing-arm64-platform": strings.Replace(string(fixture(``)), `"arm64_tahoe"`, `"intel_tahoe"`, 1),
+		"variation-preflight":    strings.Replace(string(fixture(`,"variations":{"arm64_tahoe":{"preflight_steps":[{}]}}`)), `"preflight_steps":[{}]`, `"preflight_steps":[{}]`, 1),
+		"variation-unknown":      strings.Replace(string(fixture(`,"variations":{"arm64_tahoe":{"future_installer":true}}`)), `"future_installer":true`, `"future_installer":true`, 1),
+		"variation-url-specs":    strings.Replace(string(fixture(`,"variations":{"arm64_tahoe":{"url_specs":{"verified":true}}}`)), `"verified":true`, `"verified":true`, 1),
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -93,5 +96,12 @@ func TestRejectsMacOSMinimumAboveRequestedVersion(t *testing.T) {
 	raw := fixture(`,"depends_on":{"macos":{">=":["27"]}}`)
 	if _, err := parseCaskCandidate(raw, "demo", "26.2.0"); err == nil {
 		t.Fatal("accepted a cask requiring newer macOS")
+	}
+}
+
+func TestIgnoresUnsupportedFieldsInNonTargetVariation(t *testing.T) {
+	raw := fixture(`,"variations":{"arm64_sequoia":{"preflight_steps":[{}],"future_installer":true}}`)
+	if _, err := parseCaskCandidate(raw, "demo", "26.2.0"); err != nil {
+		t.Fatalf("non-target variation affected candidate: %v", err)
 	}
 }
