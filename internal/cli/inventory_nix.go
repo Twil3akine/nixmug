@@ -159,12 +159,8 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 	// alias shares the very same Nix output directory.
 	for _, name := range sortedNames(managed.Packages) {
 		record := managed.Packages[name]
-		_, version := storeNameVersion(record.Output)
-		if record.ResolvedVersion != "" {
-			version = record.ResolvedVersion
-		}
 		it := inventoryItem{
-			Name: name, Source: "nixmug", Kind: "cli", Version: version, Recorded: record.ResolvedVersion,
+			Name: name, Source: "nixmug", Kind: "cli", Version: record.displayVersion(), Recorded: record.ResolvedVersion,
 			Path: record.Output, Commands: uniqueSorted(record.Commands), nixAttr: packageAttribute(name, record),
 			nixRef: packageNixpkgsRef(record), Next: "mug upgrade " + name,
 		}
@@ -353,6 +349,17 @@ func storePathFromExecutable(path string) string {
 	}
 	return root
 }
+
+// displayVersion prefers the resolved version and falls back to the recorded
+// Nix output name for older installations. Never run the installed command.
+func (record packageRecord) displayVersion() string {
+	if record.ResolvedVersion != "" {
+		return record.ResolvedVersion
+	}
+	_, version := storeNameVersion(record.Output)
+	return version
+}
+
 func storeNameVersion(path string) (string, string) {
 	base := filepath.Base(path)
 	if storePathPattern.MatchString(path) {

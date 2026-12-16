@@ -42,10 +42,7 @@ func Run(args []string) int {
 		if len(args) > 1 && args[1] == "--all" {
 			return inventoryCLI(false, args[2:])
 		}
-		if len(args) != 1 {
-			return console.UsageError("list takes no arguments")
-		}
-		return listPackages()
+		return listPackages(args[1:])
 	case "update":
 		return inventoryCLI(true, args[1:])
 	case "doctor":

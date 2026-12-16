@@ -31,6 +31,16 @@ mug run ripgrep --version
 mug list
 ```
 
+Use `mug list` for one row per managed CLI package. The version comes from the record or the Nix output name. A suffix like `+2` counts additional commands. If another executable takes priority or the managed link is missing, the row suggests a `mug doctor` command. Multiple paths to the same managed executable count as one selection.
+
+```sh
+mug list codex rg
+mug list -v codex
+mug list --verbose
+```
+
+Filter by a package name, alias, or command. For example, `rg` selects its owner, `ripgrep`. The verbose view shows revisions, full paths, and every candidate. Use [`mug list --all`](updates.md) to include other managers.
+
 `mug run` uses the recorded Nix attribute and revision. Invoking `rg` directly uses your shell's command resolution. `mug doctor rg` examines executable files in `PATH` order without running any candidate. A shell alias, function, or cached path can still affect what you run. Use `type -a rg` in the affected terminal to check those cases.
 
 If an operation on several packages fails partway through, check the per-package messages before retrying. Independent targets can succeed. A nonzero exit code can also indicate cleanup work left after a record was saved.

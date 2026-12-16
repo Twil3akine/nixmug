@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -9,7 +10,16 @@ import (
 	"nixmug/internal/macapp"
 )
 
-func listPackages() int {
+func listPackages(args []string) int {
+	verbose := len(args) > 0 && (args[0] == "--verbose" || args[0] == "-v")
+	if verbose {
+		args = args[1:]
+	}
+	for _, name := range args {
+		if !validCommand(name) {
+			return console.UsageError("use list [--verbose] [NAME...] or list --all [--json] [NAME...]")
+		}
+	}
 	paths, err := pathsForUser()
 	if err != nil {
 		console.Error("Cannot locate the NixMug state directory", err)
@@ -20,12 +30,22 @@ func listPackages() int {
 		console.Error("Could not read NixMug state", err)
 		return 1
 	}
-	names := sortedNames(state.Packages)
-	if len(names) == 0 {
+	if len(args) == 0 && len(state.Packages) == 0 {
 		fmt.Println("No packages are installed")
-		macapp.Audit()
-		return 0
 	}
+	names, missing := listPackageNames(state, args)
+	if verbose {
+		printPackageDetails(paths, state, names)
+	} else if len(names) > 0 {
+		printPackageSummary(os.Stdout, paths, state, names)
+	}
+	if len(args) == 0 {
+		macapp.Audit()
+	}
+	return exitCode(missing)
+}
+
+func printPackageDetails(paths userPaths, state lockState, names []string) {
 	for _, name := range names {
 		record := state.Packages[name]
 		fmt.Printf("%s\tNixMug record revision: %s\t%s", name, record.Revision, strings.Join(record.Commands, ","))
@@ -35,8 +55,6 @@ func listPackages() int {
 		fmt.Println()
 		printManagedPackagePathStatus(paths, state, name)
 	}
-	macapp.Audit()
-	return 0
 }
 
 func printManagedPackagePathStatus(paths userPaths, state lockState, packageName string) {

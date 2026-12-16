@@ -8,7 +8,8 @@ Run `mug update` to see available releases, unexpected differences, and possible
 
 | Goal | Command |
 | --- | --- |
-| List NixMug records and active paths | `mug list` |
+| List managed CLI packages and flag PATH mismatches | `mug list` or `mug list codex rg` |
+| Inspect revisions and all executable paths | `mug list --verbose` or `mug list -v codex` |
 | List detected software across managers | `mug list --all` |
 | Check local records without contacting providers | `mug update --offline` |
 | Check for updates and show items needing attention | `mug update` |

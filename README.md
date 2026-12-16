@@ -94,6 +94,7 @@ mug update --offline codex
 
 | Command | What happens |
 | --- | --- |
+| `mug list` | See managed packages, versions, and commands. Use `mug list -v codex` for paths. |
 | `mug list --all` | See software detected across your Mac. |
 | `mug update` | Check for available updates and differences from recorded versions. |
 | `mug update codex rg` | Limit the check to selected names. |

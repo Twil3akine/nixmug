@@ -54,7 +54,7 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 		t.Fatal(err)
 	}
 	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, h.fakeBin}, string(os.PathListSeparator)))
-	code, stdout, stderr := h.invoke(t, workDir, "list")
+	code, stdout, stderr := h.invoke(t, workDir, "list", "--verbose")
 	if code != 0 {
 		t.Fatalf("list with NixMug first failed (%d): %s", code, stderr)
 	}
@@ -67,7 +67,7 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 	path := strings.Join([]string{npmBin, h.publicBin, h.fakeBin}, string(os.PathListSeparator))
 	h.setenv(t, "PATH", path)
 
-	code, stdout, stderr = h.invoke(t, workDir, "list")
+	code, stdout, stderr = h.invoke(t, workDir, "list", "--verbose")
 	if code != 0 {
 		t.Fatalf("list failed (%d): %s", code, stderr)
 	}

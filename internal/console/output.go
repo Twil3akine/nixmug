@@ -12,7 +12,8 @@ const Usage = `NixMug manages CLI tools with Nix and checks for updates across y
 Use mug or nixmug. Both commands use the same per-user package records.
 
 Inspect software
-  mug list                              Show managed packages and their commands
+  mug list [NAME...]                    Show managed packages, versions and commands
+  mug list --verbose [NAME...]          Show revisions and every PATH candidate (-v)
   mug list --all [--json] [NAME...]     Include other sources on this Mac
   mug doctor COMMAND                    Find the executable selected by PATH
   mug update [--all | NAME...]          Check for updates without applying them
