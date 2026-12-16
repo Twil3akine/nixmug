@@ -206,3 +206,65 @@ func TestSyncAppsLeavesExistingDriftedAppAndRecordUntouched(t *testing.T) {
 		t.Fatalf("test bundle contents were modified: %v", err)
 	}
 }
+
+func TestAuditDoesNotRecommendAdoptForOtherPathProcessWhenDiskMatches(t *testing.T) {
+	oldOS, oldArch, oldHome, oldRunner, oldRunning := appOS, appArch, os.Getenv("HOME"), appToolRunner, appRunningCode
+	defer func() {
+		appOS, appArch, appToolRunner, appRunningCode = oldOS, oldArch, oldRunner, oldRunning
+		_ = os.Setenv("HOME", oldHome)
+	}()
+	home := t.TempDir()
+	_ = os.Setenv("HOME", home)
+	appOS, appArch = "darwin", "arm64"
+	dir := filepath.Join(home, ".local", "share", "nixmug", "apps")
+	dest := filepath.Join(home, "Applications", "NixMug")
+	path := filepath.Join(dest, "Nani.app")
+	if err := os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	rec := appRecord{Name: "nani", BundleName: "Nani.app", SourceURL: "https://example.invalid/nani.dmg", Version: "1.0", BundleVersion: "1.0", BundleBuild: "10", BundleID: "jp.example.nani", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("a", 64), DMGSize: 1, StorePath: "/nix/store/fake", InstalledPath: path, BundleCDHash: oldTestCDHash}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAppState(filepath.Join(dir, "apps.json"), appState{Version: 1, Apps: map[string]appRecord{"nani": rec}}); err != nil {
+		t.Fatal(err)
+	}
+	appToolRunner = func(name string, args ...string) (string, error) {
+		switch name {
+		case "plutil":
+			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"jp.example.nani","CFBundleShortVersionString":"1.0","CFBundleVersion":"10","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"nani"}`, nil
+		case "lipo":
+			return "arm64", nil
+		case "codesign":
+			if args[0] == "-dv" {
+				return "Identifier=jp.example.nani\nTeamIdentifier=not set\nSignature=adhoc\nCDHash=" + oldTestCDHash + "\n", nil
+			}
+			return "", nil
+		default:
+			t.Fatalf("unexpected tool %s", name)
+			return "", nil
+		}
+	}
+	appRunningCode = func(string) (runningCode, error) {
+		other := filepath.Join(home, "Other.app")
+		return runningCode{Found: true, PID: 77, BundlePath: other, ExecutablePath: filepath.Join(other, "Contents", "MacOS", "nani"), Identifier: rec.BundleID, CDHash: oldTestCDHash}, nil
+	}
+	oldOut := os.Stdout
+	rd, wr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = wr
+	auditManagedApps()
+	_ = wr.Close()
+	os.Stdout = oldOut
+	var out bytes.Buffer
+	_, _ = io.Copy(&out, rd)
+	_ = rd.Close()
+	if !strings.Contains(out.String(), "ディスク=Nix記録と一致") || !strings.Contains(out.String(), "別パスのプロセスにはadoptを使えません") {
+		t.Fatalf("audit output: %s", out.String())
+	}
+	if strings.Contains(out.String(), "mug app adopt nani") {
+		t.Fatalf("audit recommended adopt for a different-path process: %s", out.String())
+	}
+}

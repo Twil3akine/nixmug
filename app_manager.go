@@ -41,6 +41,12 @@ var appQuarantine = quarantineApp
 var appOS = runtime.GOOS
 var appArch = runtime.GOARCH
 var appRunningCode = runningAppCode
+var appDiskInspector = inspectDiskApp
+var appManagedAppAuditor = auditManagedApps
+var appRestoreConfirm = confirmAppRestore
+var appBundleSwap = swapAppBundles
+var appRestoreMaterializer = materializeAppAt
+var appRestoreStateWriter = writeAppState
 
 const kagaminaHostDMGURL = "https://github.com/Twil3akine/Kagamina/releases/download/v1.2.0/KagaminaHost-v1.2.0-arm64.dmg"
 const githubReleaseAssetsHost = "release-assets.githubusercontent.com"
@@ -153,7 +159,7 @@ func (s appState) MarshalJSON() ([]byte, error) {
 
 func runAppCommand(args []string) int {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app adopt NAME\n  mug app sync [NAME]")
+		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]")
 		return 0
 	}
 	switch args[0] {
@@ -172,6 +178,11 @@ func runAppCommand(args []string) int {
 			return usageError("app adopt にはアプリ名を1つ指定してください")
 		}
 		return adoptApp(args[1])
+	case "restore":
+		if (len(args) != 2 && len(args) != 3) || !validName(args[1]) || (len(args) == 3 && args[2] != "--previous") {
+			return usageError("app restore にはアプリ名と任意の--previousを指定してください")
+		}
+		return restoreApp(args[1], len(args) == 3)
 	case "sync":
 		if len(args) > 2 || len(args) == 2 && !validName(args[1]) {
 			return usageError("app sync の対象は省略またはアプリ名1つです")
@@ -221,7 +232,8 @@ func listApps() int {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	auditManagedApps()
+	fmt.Println("管理アプリの状態:")
+	appManagedAppAuditor()
 	if len(names) == 0 {
 		fmt.Println("利用可能なアプリ定義はありません。公式配布元と取得物を確認後、apps/catalog.json に追加してください。")
 		return 0
@@ -340,6 +352,10 @@ func syncApps(name string) int {
 		return 1
 	}
 	defer unlock()
+	if err := refusePendingAppRestore(dir); err != nil {
+		printError("未完了のアプリ復元があるため同期を止めました", err)
+		return 1
+	}
 	state, err := readAppState(filepath.Join(dir, "apps.json"))
 	if err != nil {
 		printError("アプリ記録を確認できません", err)
@@ -358,7 +374,8 @@ func syncApps(name string) int {
 		fmt.Println("復元対象のアプリはありません")
 		return 0
 	}
-	auditManagedApps()
+	fmt.Println("管理アプリの状態（読み取り専用。syncでは置き換えません）:")
+	appManagedAppAuditor()
 	failed := false
 	for _, n := range names {
 		record, ok := state.Apps[n]
@@ -373,8 +390,26 @@ func syncApps(name string) int {
 			continue
 		}
 		if _, err := os.Lstat(record.InstalledPath); err == nil {
-			fmt.Fprintf(os.Stderr, "%s: 管理アプリが既に存在するため、起動中・ディスク版の確認結果を保ち自動置換しません\n", n)
-			failed = true
+			_, diskStatus := appDiskInspector(record.InstalledPath, record)
+			running, runErr := appRunningCode(record.BundleID)
+			switch {
+			case strings.HasPrefix(diskStatus, "Nix記録と一致") && runErr == nil && (!running.Found || runningMatchesRecord(running, record)):
+				fmt.Printf("%s: 記録済み復元版と一致しています。変更はありません\n", n)
+			case runErr != nil:
+				fmt.Fprintf(os.Stderr, "%s: 起動状態を確認できないため既存アプリを保ちました: %v\n", n, runErr)
+				failed = true
+			case running.Found:
+				fmt.Fprintf(os.Stderr, "%s: 起動中コードを復元版と確認できないため既存アプリを保ちました (PID %d)\n", n, running.PID)
+				failed = true
+			default:
+				fmt.Fprintf(os.Stderr, "%s: %s。syncでは既存アプリを置き換えません\n", n, diskStatus)
+				if strings.Contains(diskStatus, "未検証の差分あり") && (n == "nani" || n == "paco") {
+					fmt.Fprintf(os.Stderr, "\t対処: 検証済みの自己更新版を取り込む場合は `mug app adopt %s`、以前の版へ戻す場合は確認後に `mug app restore %s --previous` を実行してください\n", n, n)
+				} else {
+					fmt.Fprintln(os.Stderr, "\t対処: 既存アプリと記録を維持しました。状態を確認してから明示的な復元を実行してください")
+				}
+				failed = true
+			}
 			continue
 		} else if !errors.Is(err, os.ErrNotExist) {
 			fmt.Fprintf(os.Stderr, "%s: 配置先を確認できません: %v\n", n, err)
@@ -458,6 +493,10 @@ func mutateApp(name string) int {
 		return 1
 	}
 	defer unlock()
+	if err := refusePendingAppRestore(dir); err != nil {
+		printError("未完了のアプリ復元があるため操作を止めました", err)
+		return 1
+	}
 	state, err := readAppState(filepath.Join(dir, "apps.json"))
 	if err != nil {
 		printError("アプリ記録を確認できません", err)
@@ -667,8 +706,15 @@ func downloadAppDMG(path string, d appDistribution) error {
 func runAppTool(name string, args ...string) (string, error) { return appToolRunner(name, args...) }
 
 func materializeApp(rec appRecord, roots, dest string) (resultErr error) {
+	return materializeAppAt(rec, roots, dest, filepath.Join(dest, rec.BundleName))
+}
+
+func materializeAppAt(rec appRecord, roots, dest, target string) (resultErr error) {
 	if appOS != "darwin" || appArch != "arm64" {
 		return errors.New("隔離属性を維持できるmacOS+cgo環境が必要です")
+	}
+	if !pathWithin(dest, target) || filepath.Base(target) != rec.BundleName {
+		return errors.New("アプリ配置先が管理領域内の期待された.appではありません")
 	}
 	src := rec.StorePath
 	if !filepath.IsAbs(src) {
@@ -738,7 +784,6 @@ func materializeApp(rec appRecord, roots, dest string) (resultErr error) {
 		return fmt.Errorf("DMGをdetachできないため配置しません: %w", err)
 	}
 	mounted = false
-	target := filepath.Join(dest, rec.BundleName)
 	if err := publishAppNoReplace(tempApp, target); err != nil {
 		return fmt.Errorf("アプリを既存項目を置き換えずに公開できません: %w", err)
 	}

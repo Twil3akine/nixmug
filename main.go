@@ -23,7 +23,7 @@ const usage = `使い方:
   nixmug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE] [--apply]
   nixmug remove NAME...
   nixmug sync
-  nixmug app list|install NAME|adopt NAME|sync [NAME]
+  nixmug app list|install NAME|adopt NAME|sync [NAME]|restore NAME [--previous]
   nixmug run NAME [ARGS...]
   nixmug help
 `
@@ -883,7 +883,9 @@ func removePackages(names []string) int {
 }
 
 func syncPackages() int {
+	fmt.Println("管理アプリ状態（読み取り専用。Nix CLIの同期ではアプリbundleを置き換えません）:")
 	auditManagedApps()
+	fmt.Println("Nix CLI package sync:")
 	if err := requireNix(); err != nil {
 		printError("Nix が必要です。Nix を導入してから再実行してください。変更は行っていません", err)
 		return 1

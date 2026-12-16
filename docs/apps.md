@@ -45,6 +45,12 @@ Release本文・asset情報はGitHub APIで再確認しました。bundleと署�
 
 ## 明示的な自己更新の採用
 
+`mug app sync [NAME]` は、起動中コード、ディスク上のアプリ、Nixから復元できる記録版を表示します。記録と現物が一致する場合は成功し、何も変更しません。ディスク版に差分・署名不一致・状態不明がある場合も現物を置き換えず、理由と次の操作を表示します。Nani/Pacoのディスク版だけが記録版と異なるときに限り、公式feedで検証できる候補を `mug app adopt NAME` で採用できます。起動中コードが別パスまたは不明なら、adoptを案内せず終了後の再確認を案内します。トップレベルの `mug sync` は最初に「管理アプリ状態（読み取り専用）」、続けて「Nix CLI package sync」を表示し、Nix CLIの同期ではアプリbundleを置き換えません。
+
+`mug app restore NAME` は記録版と現物が一致しているかを再確認するだけです。未採用の自己更新版など差分のあるbundleを戻すときは、Nani/Pacoなら先に `mug app adopt NAME` で公式配布情報と実体を検証し、その後 `mug app restore NAME --previous` を実行します。復元先の版、現在の版、アプリデータを変更しないことを表示し、利用者が `yes` と入力した場合だけ切り替えます。プロセス起動中、状態不明、リンク、署名・内容不一致、Nix固定入力の不一致、volume swap非対応では中止します。アプリbundle以外のユーザーデータやパスは読み書きせず、bundleのswapだけを行います。現在版と前回版のNix DMGを再検証し、前回版へ切り替えた後は切り替え前の版を`previous`として保持します。
+
+復元では、アプリ配置先と同じvolumeに新bundleをstageし、`RENAME_SWAP`で配置版とstage版を交換します。Nix管理記録の保存に失敗した場合は、両bundleのCDHashと内容digestを再照合してから逆交換します。逆交換や中断復旧の状態を確認できない場合は、bundleと`restore-NAME.json` journalを残してapp変更を止め、手動復旧を案内します。既存bundleを削除・強行置換せず、未完了journalの自動cleanupや自動復帰はしません。
+
 `mug app adopt NAME` は、管理記録があり、現在の組み込みカタログでNani TranslateまたはPacoとして登録されている場合だけ使えます。自動実行はしません。Hostは署名付きの検証可能な更新feedがないため対象外です。
 
 採用処理は、組み込みの公式feedだけを取得して、ディスク上の `.app` のbundle ID・version・build・最低OS・署名ID・arm64を確認します。起動中アプリの情報はディスク版の判定に使いません。起動中コードが別のパスにある、または起動状態を確認できない場合は中止します。起動中コードはそのまま動き続けます。

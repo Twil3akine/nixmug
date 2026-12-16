@@ -277,6 +277,10 @@ func adoptApp(name string) int {
 		return 1
 	}
 	defer unlock()
+	if err := refusePendingAppRestore(dir); err != nil {
+		printError("未完了のアプリ復元があるため採用を止めました", err)
+		return 1
+	}
 	statePath := filepath.Join(dir, "apps.json")
 	state, err := readAppState(statePath)
 	if err != nil {
