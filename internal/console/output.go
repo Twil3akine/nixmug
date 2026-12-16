@@ -35,6 +35,7 @@ Manage CLI tools
   mug remove NAME...                    Remove managed CLI tools
   mug migrate COMMAND                   Preview a switch from global npm to NixMug
   mug migrate --brew [NAME...]          Preview Homebrew transfers, add --apply to confirm
+  mug migrate --home-manager [OPTIONS]  Retire matching CLI entries after import
   mug migrate --help                    See how to switch providers safely
 
 Use configured providers

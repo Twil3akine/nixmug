@@ -20,6 +20,11 @@ import (
 
 const migrationHelp = `Move software to NixMug
 
+Home Manager
+  mug migrate --home-manager [--host HOST] (--all | NAME...) [--apply]
+  Remove verified CLI entries after mug import. Preview evaluates the
+  before and after package lists. System activation is a separate step.
+
 Homebrew
   mug migrate --brew                      Preview installed Casks
   mug migrate --brew NAME... --apply      Verify each transfer before confirmation
@@ -61,6 +66,9 @@ type npmMigrationCandidate struct {
 }
 
 func migrateCommand(args []string) int {
+	if len(args) > 0 && args[0] == "--home-manager" {
+		return migrateHome(args[1:])
+	}
 	if len(args) > 0 && args[0] == "--brew" {
 		return migrateBrew(args[1:])
 	}

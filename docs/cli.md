@@ -78,6 +78,17 @@ The preview reads the direct `nixpkgs` input in `~/.config/nix/flake.lock`. It m
 
 `--apply` registers the matching output, links its commands and updates an existing `config.toml`. Later upgrades follow the NixMug channel. NixMug leaves system declarations, services and login shells in place. Check any absolute paths in your configuration before retiring a previous package declaration. A system login shell still needs a working executable even if the user removes a package.
 
+### Retire Home Manager entries
+
+```sh
+mug migrate --home-manager --host macbook fish git
+mug migrate --home-manager --host macbook --all --apply
+```
+
+After importing the matching CLI packages, use the name of your nix-darwin configuration as `--host`. Omit it for a standalone `homeConfigurations.USER` output. The preview compares two offline evaluations of `home.packages`. It requires identical executables, working Mug links and an exact match for every removed Nix output. It preserves commands still referenced directly by registered LaunchAgents. Review other scripts and absolute paths before activating.
+
+The editor handles simple lists and direct `callPackage ./packages/NAME.nix { }` entries in `~/.config/nix/home.nix`. It skips app outputs and leaves module options, other files and dynamic declarations to their owners. `--apply` asks before saving a deduplicated configuration backup and editing the file. This never activates the system. Review the system build separately. The running generation can still expose the old paths until activation.
+
 ### Custom Nix packages
 
 ```sh
