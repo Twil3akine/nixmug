@@ -27,6 +27,9 @@ func buildPackage(paths userPaths, name, rev string) (packageRecord, error) {
 // Rebuild the recorded output without replacing its alias, migration or
 // rollback history. Nix can choose a suffixed root for a split output.
 func rebuildRecordedPackage(paths userPaths, name string, record packageRecord) (packageRecord, error) {
+	if record.Source != "" {
+		return buildCustom(paths, name, record)
+	}
 	rootName, err := uniqueRootName(paths, name, record.Revision)
 	if err != nil {
 		return packageRecord{}, err

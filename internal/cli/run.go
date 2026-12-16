@@ -134,7 +134,12 @@ func runPackageCLI(args []string) int {
 		fmt.Fprintf(os.Stderr, "Package is not installed: %s\n", name)
 		return 1
 	}
-	if err := runPackage(packageAttribute(name, record), record.Revision, args[1:]); err != nil {
+	if record.Source != "" {
+		err = runCustom(paths, name, record, args[1:])
+	} else {
+		err = runPackage(packageAttribute(name, record), record.Revision, args[1:])
+	}
+	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			if exitErr.ExitCode() < 0 {

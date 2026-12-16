@@ -54,6 +54,10 @@ func upgrade(names []string) int {
 			continue
 		}
 		known = append(known, name)
+		if record.Source != "" && storePathPattern.MatchString(record.Source) {
+			fmt.Printf("%s is pinned to a Nix store output. Skipping upgrade\n", name)
+			continue
+		}
 		condition, err := packageRecordCondition(name, record)
 		if err != nil {
 			console.Error("Could not read the version specification for "+name, err)
@@ -80,6 +84,9 @@ func upgrade(names []string) int {
 	latestByRef := make(map[string]string)
 	latestErrors := make(map[string]error)
 	for _, name := range updateTargets {
+		if state.Packages[name].Source != "" {
+			continue
+		}
 		ref := packageNixpkgsRef(state.Packages[name])
 		if _, checked := latestByRef[ref]; checked {
 			continue
@@ -98,7 +105,20 @@ func upgrade(names []string) int {
 		old := state.Packages[name]
 		ref := packageNixpkgsRef(old)
 		latest, latestOK := latestByRef[ref]
-		if !latestOK {
+		var custom packageRecord
+		if old.Source != "" {
+			var err error
+			custom, err = customRecord(context.Background(), old.Source)
+			if err == nil {
+				err = customUpgrade(old, custom)
+			}
+			if err != nil {
+				console.Error("Cannot upgrade "+name, err)
+				failed = true
+				continue
+			}
+			latest = custom.Revision
+		} else if !latestOK {
 			console.Error("Could not check the nixpkgs branch for "+name, latestErrors[ref])
 			failed = true
 			retryNames = append(retryNames, name)
@@ -131,7 +151,9 @@ func upgrade(names []string) int {
 			continue
 		}
 		var newRecord packageRecord
-		if condition.Kind == versionConditionNone {
+		if old.Source != "" {
+			newRecord, err = buildCustom(paths, name, custom)
+		} else if condition.Kind == versionConditionNone {
 			rootName, rootErr := uniqueRootName(paths, name, latest)
 			if rootErr != nil {
 				err = rootErr
@@ -177,14 +199,14 @@ func upgrade(names []string) int {
 			}
 			newRecord.Commands = append([]string(nil), old.Commands...)
 		}
-		if condition.Kind == versionConditionNone {
+		if old.Source == "" && condition.Kind == versionConditionNone {
 			newRecord.Attribute = old.Attribute
 			newRecord.VersionSpec = old.VersionSpec
 			newRecord.ResolvedVersion = old.ResolvedVersion
 			newRecord.MainProgram = old.MainProgram
 		}
 		sameVersion := samePackageVersion(old, newRecord)
-		if !sameVersion && condition.Kind == versionConditionNone {
+		if !sameVersion && old.Source == "" && condition.Kind == versionConditionNone {
 			sameVersion, err = checkUpgradeVersions(name, old, newRecord)
 			if err != nil {
 				console.Error("Upgrade canceled for "+name, err)

@@ -29,7 +29,11 @@ func printPackageDetails(paths userPaths, state lockState, names []string) {
 		if record.VersionSpec != "" {
 			fmt.Printf("  Package  %s%s  (Nix attribute %s)\n", packageRecordPackageName(name, record), record.VersionSpec, record.Attribute)
 		}
-		fmt.Printf("  nixpkgs  %s @ %s\n", packageNixpkgsRef(record), record.Revision)
+		if record.Source != "" {
+			fmt.Printf("  Source   %s\n", record.Source)
+		} else {
+			fmt.Printf("  nixpkgs  %s @ %s\n", packageNixpkgsRef(record), record.Revision)
+		}
 		printManagedPackagePathStatus(paths, state, name, false)
 	}
 	if len(names) > 0 {

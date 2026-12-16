@@ -22,6 +22,7 @@ const defaultChannel = "nixpkgs-unstable"
 type packageSpec struct {
 	installRequest
 	channel string
+	source  string
 }
 
 type userConfig struct {
@@ -72,10 +73,21 @@ func configCommand(args []string) int {
 func fromRecord(name string, record packageRecord) packageSpec {
 	// loadState has already checked the constraint and alias.
 	condition, _ := packageRecordCondition(name, record)
-	return packageSpec{installRequest{Condition: condition, Alias: record.Alias}, packageNixpkgsRef(record)}
+	spec := packageSpec{installRequest{Condition: condition, Alias: record.Alias}, packageNixpkgsRef(record), record.Source}
+	if record.Source != "" {
+		spec.channel = ""
+	}
+	return spec
 }
 
 func (spec packageSpec) line(channel string) string {
+	if spec.source != "" {
+		kind := "flake"
+		if storePathPattern.MatchString(spec.source) {
+			kind = "store"
+		}
+		return fmt.Sprintf("%s = { %s = %q }", toml.Key{spec.Condition.Name}.String(), kind, spec.source)
+	}
 	value := strings.TrimPrefix(spec.Condition.Requested, "@")
 	key := "version"
 	if spec.Alias != "" {
@@ -225,6 +237,13 @@ func parseConfigPackage(name string, value any, alias bool, channel string) (pac
 				return spec, fmt.Errorf("expected a string for %q", k)
 			}
 			switch k {
+			case "store", "flake":
+				if alias || len(v) != 1 || !validPackageSource(k, s) {
+					return spec, errors.New("expected a single custom store path or flake reference")
+				}
+				spec.Condition.Name = name
+				spec.source = s
+				return spec, nil
 			case "channel":
 				channel = s
 			case field:
@@ -269,7 +288,7 @@ func (cfg *userConfig) requested(req installRequest) packageSpec {
 		}
 		defaultRef = cfg.channel
 	}
-	return packageSpec{req, defaultRef}
+	return packageSpec{req, defaultRef, ""}
 }
 
 func (cfg *userConfig) checkRecord(name string, record packageRecord) error {

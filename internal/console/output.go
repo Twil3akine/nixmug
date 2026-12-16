@@ -26,6 +26,8 @@ Manage CLI tools
   mug setup                             Check Nix or ask before installing it
   mug install NAME... [--as COMMAND]    Install packages or alias a version
   mug import NAME... [--apply]          Match CLI tools to your flake.lock
+  mug import NAME --flake REF#ATTR      Match a custom flake output, add --apply to pin
+  mug import NAME --store PATH          Pin an existing store output with --apply
   mug upgrade [NAME... | --all]         Update managed CLI tools, except pins
   mug rollback NAME                     Switch to the previous recorded version
   mug sync [--dry-run]                  Preview or apply config.toml and repair commands

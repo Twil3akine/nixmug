@@ -69,7 +69,7 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 			}
 		}
 		ref := spec.channel
-		if !exists && revisions[ref] == "" && failures[ref] == nil {
+		if !exists && spec.source == "" && revisions[ref] == "" && failures[ref] == nil {
 			revisions[ref], failures[ref] = nix.LatestRevisionForRef(ref)
 			if failures[ref] != nil {
 				console.Error("Could not fetch the latest nixpkgs revision", failures[ref])
@@ -100,7 +100,12 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 			}
 		} else {
 			var buildErr error
-			if condition.Kind == versionConditionNone {
+			if spec.source != "" {
+				newRecord, buildErr = customRecord(context.Background(), spec.source)
+				if buildErr == nil {
+					newRecord, buildErr = buildCustom(paths, name, newRecord)
+				}
+			} else if condition.Kind == versionConditionNone {
 				newRecord, buildErr = buildPackage(paths, name, latest)
 			} else {
 				var resolved resolvedPackageVersion

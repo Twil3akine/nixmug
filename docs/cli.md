@@ -78,6 +78,18 @@ The preview reads the direct `nixpkgs` input in `~/.config/nix/flake.lock`. It m
 
 `--apply` registers the matching output, links its commands and updates an existing `config.toml`. Later upgrades follow the NixMug channel. NixMug leaves system declarations, services and login shells in place. Check any absolute paths in your configuration before retiring a previous package declaration. A system login shell still needs a working executable even if the user removes a package.
 
+### Custom Nix packages
+
+```sh
+mug import mytool --flake "path:$HOME/.config/nix#mytool"
+mug import mytool --flake github:example/tools#mytool --apply
+mug import mytool --store /nix/store/HASH-mytool-1.2.0 --apply
+```
+
+Choose one source. Import checks every executable on PATH against an existing output. The flake form follows a local or GitHub package attribute. The store form pins an exact local output that may not be available on another Mac. Both keep a Nix GC root. `mug run` uses that recorded output and `mug sync` repairs the links. NixMug never looks up a custom name in nixpkgs.
+
+Only declare flakes you trust. Previewing a flake evaluates its metadata and can fetch its inputs. NixMug disables import from derivation and automatic flake configuration, and uses `--no-write-lock-file`. `mug update` checks the declared output. `mug upgrade` follows the package as defined by its publisher or your local flake. It skips direct store pins and rejects incomparable or older flake releases. Updating a local package definition or its dependencies remains the flake author's responsibility.
+
 ## Configuration
 
 Run `mug config init` once to create `~/.config/nixmug/config.toml` from your current CLI and app records. It refuses to replace an existing file. `mug config` or `mug config path` prints the absolute path. You can also create the file yourself.

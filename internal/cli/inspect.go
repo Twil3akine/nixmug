@@ -91,7 +91,9 @@ func doctorCommand(command string) int {
 		alias = "none"
 	}
 	if recorded {
-		if record.VersionSpec != "" {
+		if record.Source != "" {
+			fmt.Printf("NixMug record: %s (source %s)\n", recordedPackage, record.Source)
+		} else if record.VersionSpec != "" {
 			fmt.Printf("NixMug record: %s (package %s / requested %s / version %s / Nix attribute %s / revision %s / alias: %s)\n", recordedPackage, packageRecordPackageName(recordedPackage, record), record.VersionSpec, record.ResolvedVersion, record.Attribute, record.Revision, alias)
 		} else {
 			fmt.Printf("NixMug record: %s (revision %s / alias: none)\n", recordedPackage, record.Revision)

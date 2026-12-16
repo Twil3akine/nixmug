@@ -36,6 +36,7 @@ type inventoryItem struct {
 	feedHint              bool
 	publicRegistry        bool
 	nixAttr, nixRef       string
+	customSource          string
 	major                 string
 	app                   *macapp.Record
 }

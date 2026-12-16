@@ -28,6 +28,7 @@ const (
 var commandPattern = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$`)
 
 type packageRecord struct {
+	Source          string                `json:"source,omitempty"`
 	Revision        string                `json:"revision"`
 	NixpkgsRef      string                `json:"nixpkgs_ref,omitempty"`
 	Root            string                `json:"root"`
@@ -281,8 +282,11 @@ func validateState(state lockState) error {
 		if !validPackageName(name) {
 			return fmt.Errorf("invalid package name: %q", name)
 		}
-		if !nix.ValidRevision(record.Revision) {
+		if !validSourceRevision(record.Source, record.Output, record.Revision, record.NixpkgsRef) {
 			return fmt.Errorf("invalid revision: %q", record.Revision)
+		}
+		if record.Source != "" && (record.Alias != "" || record.Attribute != "" || record.Migration != nil || record.VersionSpec != "" || !safeInventoryText(record.ResolvedVersion)) {
+			return fmt.Errorf("invalid custom package record: %q", name)
 		}
 		if !nix.ValidRef(record.NixpkgsRef) {
 			return errors.New("invalid nixpkgs branch")
@@ -299,7 +303,7 @@ func validateState(state lockState) error {
 		roots[record.Root] = name
 		if record.Previous != nil {
 			previous := record.Previous
-			if !nix.ValidRevision(previous.Revision) || previous.Root == "" || filepath.Base(previous.Root) != previous.Root || previous.Root == "." || previous.Root == ".." || !strings.HasPrefix(previous.Root, name+"-"+previous.Revision) || previous.Output == "" || !filepath.IsAbs(previous.Output) {
+			if !validSourceRevision(record.Source, previous.Output, previous.Revision, previous.NixpkgsRef) || previous.Root == "" || filepath.Base(previous.Root) != previous.Root || previous.Root == "." || previous.Root == ".." || !strings.HasPrefix(previous.Root, name+"-"+previous.Revision) || previous.Output == "" || !filepath.IsAbs(previous.Output) {
 				return fmt.Errorf("invalid previous-version record: %q", name)
 			}
 			if !nix.ValidRef(previous.NixpkgsRef) {
@@ -321,8 +325,11 @@ func validateState(state lockState) error {
 				if err != nil || condition.Kind == versionConditionNone || previous.Attribute == "" || !condition.matches(previous.ResolvedVersion) {
 					return fmt.Errorf("invalid version condition in previous-version record: %q", name)
 				}
-			} else if previous.ResolvedVersion != "" {
+			} else if record.Source == "" && previous.ResolvedVersion != "" {
 				return fmt.Errorf("resolved previous version has no version condition: %q", name)
+			}
+			if record.Source != "" && (previous.VersionSpec != "" || previous.Attribute != "" || !safeInventoryText(previous.ResolvedVersion)) {
+				return fmt.Errorf("invalid previous custom package: %q", name)
 			}
 			if len(previous.Commands) == 0 {
 				return fmt.Errorf("previous-version command list is empty: %q", name)
@@ -347,7 +354,7 @@ func validateState(state lockState) error {
 			if err != nil || condition.Kind == versionConditionNone || record.Attribute == "" || !condition.matches(record.ResolvedVersion) {
 				return fmt.Errorf("invalid version condition record: %q", name)
 			}
-		} else if record.ResolvedVersion != "" {
+		} else if record.Source == "" && record.ResolvedVersion != "" {
 			return fmt.Errorf("resolved version has no version condition: %q", name)
 		}
 		if record.MainProgram != "" && !validCommand(record.MainProgram) {

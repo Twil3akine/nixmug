@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,6 +72,12 @@ func importPackage(paths userPaths, state lockState, name, rev string, apply boo
 	if err != nil || !storePathPattern.MatchString(output) {
 		return errors.New("cannot resolve this package from the local nixpkgs pin")
 	}
+	record.Output = output
+	return importOutput(paths, state, name, record, apply)
+}
+
+func importOutput(paths userPaths, state lockState, name string, record packageRecord, apply bool) (err error) {
+	output := record.Output
 	commands, err := packageCommands(output)
 	if err != nil {
 		return err
@@ -83,7 +90,7 @@ func importPackage(paths userPaths, state lockState, name, rev string, apply boo
 		state.Packages[name] = packageRecord{Commands: commands}
 		return nil
 	}
-	root, err := uniqueRootName(paths, name, rev)
+	root, err := uniqueRootName(paths, name, record.Revision)
 	if err != nil {
 		return err
 	}
@@ -128,6 +135,36 @@ func importPackages(args []string) int {
 	apply := len(args) > 0 && args[len(args)-1] == "--apply"
 	if apply {
 		args = args[:len(args)-1]
+	}
+	if len(args) == 3 && (args[1] == "--store" || args[1] == "--flake") {
+		name, source := args[0], args[2]
+		if !validPackageName(name) || name == "mug" || name == "nixmug" || !validPackageSource(strings.TrimPrefix(args[1], "--"), source) {
+			return console.UsageError("mug import NAME (--flake REF#ATTR | --store /nix/store/OUTPUT) [--apply]")
+		}
+		paths, unlock, state, code := beginMutation()
+		if code != 0 {
+			return code
+		}
+		defer unlock()
+		if _, ok := state.Packages[name]; ok {
+			fmt.Fprintln(os.Stderr, "Already managed:", name)
+			return 1
+		}
+		record, err := customRecord(context.Background(), source)
+		if err == nil {
+			err = paths.config.checkRecord(name, record)
+		}
+		if err == nil {
+			err = importOutput(paths, state, name, record, apply)
+		}
+		if err != nil {
+			console.Error("Cannot import "+name, err)
+			return 1
+		}
+		if !apply {
+			fmt.Println("Preview only. Add --apply to pin the matching output.")
+		}
+		return 0
 	}
 	names, invalid := uniqueValidNames(args)
 	if len(names) == 0 || invalid {

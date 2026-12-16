@@ -164,6 +164,14 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 			Path: record.Output, Commands: uniqueSorted(record.Commands), nixAttr: packageAttribute(name, record),
 			nixRef: packageNixpkgsRef(record), Next: "mug upgrade " + name,
 		}
+		if record.Source != "" {
+			it.nixAttr, it.nixRef = "", ""
+			if storePathPattern.MatchString(record.Source) {
+				it.Status, it.Next, it.Via = "pinned", "", "store"
+			} else {
+				it.customSource, it.Via = record.Source, "flake"
+			}
+		}
 		if record.PackageName != "" && record.PackageName != name {
 			it.Aliases = append(it.Aliases, record.PackageName)
 		}
@@ -216,6 +224,21 @@ func checkNixInventory(ctx context.Context, items []inventoryItem) []string {
 	branches := map[string]map[string]bool{}
 	for i := range items {
 		it := &items[i]
+		if it.customSource != "" && it.Status == "" {
+			next, err := customRecord(ctx, it.customSource)
+			if err != nil {
+				it.Status = "unknown"
+			} else if next.Output == it.Path {
+				it.Status = "current"
+			} else {
+				it.offer(next.displayVersion(), "", "flake")
+				if it.Status == "current" {
+					it.Status = "available"
+					it.Notes = append(it.Notes, "A new build of the same version is available")
+				}
+			}
+			continue
+		}
 		if it.BundleID != "" || it.Kind == "flake" || it.Status == "pinned" || it.nixAttr == "" {
 			continue
 		}
