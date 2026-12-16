@@ -174,14 +174,32 @@ func knownNixVersion(version string) bool {
 	return knownVersion(version) != ""
 }
 
+// Homebrew appends _N when a formula is rebuilt without an upstream release.
+func splitFormulaVersion(version string) (string, string) {
+	if i := strings.LastIndexByte(version, '_'); i > 0 && versions.IsNumeric(version[i+1:]) {
+		return version[:i], version[i+1:]
+	}
+	return version, "0"
+}
+
 func homebrewMetadata(executable string) (candidateMetadata, bool) {
 	parts := splitPath(executable)
 	for i := 0; i+4 < len(parts); i++ {
 		if parts[i] != "Cellar" || parts[i+1] == "" || parts[i+3] != "bin" {
 			continue
 		}
+		version := parts[i+2]
+		base, _ := splitFormulaVersion(version)
+		if knownVersion(base) == "" {
+			for _, part := range strings.Split(base, ".") {
+				if !versions.IsNumeric(part) {
+					version = ""
+					break
+				}
+			}
+		}
 		return candidateMetadata{
-			Owner: ownerHomebrew, Package: parts[i+1], Version: knownVersion(parts[i+2]),
+			Owner: ownerHomebrew, Package: parts[i+1], Version: version,
 			Evidence: "Executable is inside the Homebrew Cellar formula/version/bin directory",
 		}, true
 	}

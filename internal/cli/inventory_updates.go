@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -260,6 +261,7 @@ func checkRegistryVersion(ctx context.Context, it *inventoryItem, client *http.C
 	var result struct {
 		Version  string
 		Versions struct{ Stable string }
+		Revision json.RawMessage
 		Info     struct{ Version string }
 		Crate    struct {
 			Version string `json:"max_stable_version"`
@@ -296,6 +298,17 @@ func checkRegistryVersion(ctx context.Context, it *inventoryItem, client *http.C
 	switch it.Source {
 	case "homebrew-formula":
 		v = result.Versions.Stable
+		var revision int
+		if v == "" || !safeInventoryText(v) || (len(result.Revision) != 0 && json.Unmarshal(result.Revision, &revision) != nil) || revision < 0 {
+			return
+		}
+		installed, installedRevision := splitFormulaVersion(it.Version)
+		it.Status = versions.UpdateStatus(installed, installedRevision, v, strconv.Itoa(revision))
+		it.Latest, it.Via = v, via
+		if revision > 0 {
+			it.Latest += "_" + strconv.Itoa(revision)
+		}
+		return
 	case "uv":
 		v = result.Info.Version
 	case "cargo":

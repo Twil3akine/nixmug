@@ -336,6 +336,31 @@ func TestSecondaryCommandWinsPathForNpmAndCargo(t *testing.T) {
 	}
 }
 
+func TestHomebrewFormulaRevisionComparison(t *testing.T) {
+	for _, tc := range []struct{ installed, stable, revision, latest, status string }{
+		{"2.47.0_1", "2.47.0", "1", "2.47.0_1", "current"},
+		{"2.47.0_1", "2.47.0", "2", "2.47.0_2", "available"},
+		{"2.47.0_1", "2.48.0", "0", "2.48.0", "available"},
+		{"2.47.0_2", "2.47.0", "1", "2.47.0_1", "ahead"},
+		{"2.47.0", "2.47.0", "1", "2.47.0_1", "available"},
+		{"2.47_1", "2.47", "2", "2.47_2", "available"},
+	} {
+		client := &http.Client{Transport: testfixture.RoundTripper(func(*http.Request) (*http.Response, error) {
+			body := `{"versions":{"stable":"` + tc.stable + `"},"revision":` + tc.revision + `}`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+		})}
+		it := inventoryItem{Source: "homebrew-formula", tap: "homebrew/core", Name: "git", Version: tc.installed}
+		checkRegistryVersion(context.Background(), &it, client, false)
+		if it.Status != tc.status || it.Latest != tc.latest || it.Version != tc.installed {
+			t.Errorf("%s vs %s: got %s (%s)", tc.installed, tc.latest, it.Status, it.Latest)
+		}
+		got, ok := homebrewMetadata("/opt/homebrew/Cellar/git/" + tc.installed + "/bin/git")
+		if !ok || got.Version != tc.installed {
+			t.Errorf("missing Cellar revision: %+v", got)
+		}
+	}
+}
+
 func TestHomebrewFormulaUsesItsOwnNameRules(t *testing.T) {
 	calls := 0
 	client := &http.Client{Transport: testfixture.RoundTripper(func(r *http.Request) (*http.Response, error) {
