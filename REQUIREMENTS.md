@@ -1,113 +1,59 @@
-# NixMug 要件案
+# NixMug behavior and limits
 
-本書は初回リリースの要件を共有するための文書です。「確認済みの判断」は決定事項、「提案」と記した操作の細部や判定方法は未確定です。記載した機能は現行プロトタイプの説明ではありません。
+NixMug is a per-user package manager for Apple Silicon Macs. A user should be able to identify the executable their terminal will select, change one tool without rebuilding their entire Mac, and return to the previous version. The normal workflow requires no hand-written Nix expressions.
 
-## 目的
+This document describes the current scope and the behavior changes must preserve. [Getting started](README.md) covers installation. [Project management](docs/project-management.md) is a separate proposal.
 
-NixMug は Nix の再現性とロールバックの利点を、利用者が Nix を学んだり、複数のパッケージ管理方法から選んだりせずに使えるようにするツールです。Nix の概念を教える機能は提供しません。
+## Who owns each change?
 
-背景には Codex 0.177.4 を導入したのに別の npm のインストール先に残る 0.177.3 が選ばれる問題と、Codex の更新時に無関係な Blender の依存ビルドが失敗した例があります。NixMug は記録されたバージョンと PATH 上で次に選ばれる候補を示し、対象ごとに更新・復元できることを目指します。
+| Area | NixMug can do today | Remains with the existing owner |
+| --- | --- | --- |
+| CLI tools installed with NixMug | Resolve, build, link, update, roll back, run, and remove registered packages | Shell functions, aliases, session settings, shell completions and system-wide paths |
+| Global npm tools | Preview multiple installations and switch one eligible executable link after confirmation | The npm package, npm settings, unselected copies, and unsupported links |
+| Existing Nix profiles and Home Manager | Inspect sources and duplicate commands, compare installed versions | Profile changes, package declarations, configuration files, and activation |
+| nix-darwin | Read selected locks and the active system version | System packages, services, defaults, system generations, and Homebrew activation |
+| Homebrew | Read receipts, check supported releases, and use eligible Cask metadata for an independent app install | Formula management, Brewfiles, taps, hooks, privileged installation steps, and existing receipts |
+| Mac apps | Manage selected DMGs, verify in-app changes, restore managed copies, and retain restore inputs for imported apps | Application settings, user files, App Store purchases, and updates by the original owner |
+| Other tools | Discover supported installations and query selected providers | General management of npm, uv, Cargo, mise, vendor updaters, and private registries |
 
-## 確認済みの判断
+The same app or command can have multiple records. A matching name, store path, or bundle ID is evidence for inspection. It never grants permission to overwrite another manager's files.
 
-- 製品名は NixMug です。短いコマンド `mug` と正式名 `nixmug` は同じ操作と状態を使います。既存の `mug` コマンドやファイルは上書きしません。競合時は短い名前を有効にせず、`nixmug` を案内します。
-- 初回は Apple Silicon Mac 向けの CLI から始めます。同じユーザーの全ターミナルとどの作業フォルダからでも使えるユーザー単位の管理を提供します。あるフォルダで導入した CLI は別のフォルダや新しいターミナルから通常のコマンド名で呼び出せます。`mug run` は不要です。フォルダごとの管理は後続機能です。現行の共有範囲と将来の選択方法は[フォルダ単位の管理設計](docs/project-management.md)にまとめます。
-- NixMug の初回導入は Nix があることを前提にしません。既存の Nix は再利用します。Nix がなければ、導入で生じる主なシステム変更と管理者認証が必要かを表示し、確認後に導入します。拒否時は何も変更しません。導入が中断した場合や既存状態を確認できない場合は、再導入を強行しません。
-- 既存ツールとの競合を診断し、変更内容を事前に表示して確認を得てから、対応できる対象を移行します。初回に移行するのは npm のグローバル CLI です。Home Manager、Nix profile、Homebrew などは競合と対処方法を表示する範囲とし、移行・削除・設定変更をしません。所有元が不明なものにも手を加えません。
-- Nix の利点を利用者に届け、管理方法を選ばせません。Nix の学習機能は提供しません。
-- 初版はパッケージの主コマンドを別名で管理できます。別名は通常のユーザー単位のコマンドとして直接呼び出せます。通常の `node`、`npm`、`npx` はそのまま残します。
+## Acceptance criteria
 
-## 初回要件の操作
+### Initial setup
 
-次の利用者向けの結果は初回要件です。コマンド名や引数、操作中の表示、競合の判定方法は提案です。
+- Reuse an existing Nix CLI. Check standard paths even when the shell cannot find it.
+- For a missing Nix installation, explain the system changes and administrator authentication before downloading the installer. Require explicit consent and verify the pinned installer hash.
+- Preserve the system on refusal. Stop on an interrupted or ambiguous installation and provide recovery instructions.
+- Leave shell configuration and the user's Nix settings alone. Enable the required experimental features only for subprocesses.
 
-| 操作 | 要件 |
-|---|---|
-| `install NAME...`（`i`） | 対象を同じユーザーの全ターミナルと全フォルダから通常のコマンド名で呼び出せるようにします |
-| `upgrade [NAME...]`（`up`） | 指定対象または NixMug 管理下の全対象を更新します。名前省略と `--all` は全件指定です。更新後と最新版だった場合の両方で PATH 上の選択候補と実バージョンを再確認し、管理記録と異なる場合は食い違いと次の確認方法を示します。更新対象は NixMug で管理しているものに限ります |
-| `list`（`ls`） | 管理対象と記録した revision、PATH 上の全候補、選択候補の導入元・特定できる実バージョンを区別します。複数の PATH 項目が同じ実体を指す場合と別の実体を指す場合も判別できる情報を示し、値を特定できない場合は「不明」とします |
-| `remove NAME...`（`rm`） | 指定した管理対象を外します。外部管理のファイルや設定は削除しません |
-| `doctor COMMAND` | 読み取り専用で状態を調べます。導入元、別名、記録上のハッシュ、PATH 上の候補、実際のバージョンを特定できない場合は「不明」と示し、確認に使う次のコマンドを案内します。実行中プロセスや対象コマンドを調べるために起動しません |
-| `rollback NAME` / `sync` | rollback は対象を最後に記録した以前のバージョンに戻して記録します。sync は記録したバージョンを復元し、最新バージョンに置き換えません |
+### CLI packages
 
-### Nix の初回導入
+- A command installed in one directory is available in other directories and new terminals with the same user `PATH`. Running it directly requires no wrapper.
+- Keep the requested package name, version condition, actual version when known, alias, and selected executable distinguishable. Report unknown values honestly.
+- Install `nodejs@22 --as node22` alongside `nodejs@22.1.0 --as node2210`. Update the first within its major series and skip the exact pin. Removing one alias preserves the other alias and the normal `node`, `npm`, and `npx`.
+- Fail safely if a version cannot be verified, a name is reserved, or an existing executable would be overwritten. Keep unrelated commands and records intact.
+- If an upgrade of one target fails, continue with independent targets. Preserve the failed package's working version when possible, report partial failure with a nonzero exit code, and explain how to retry. Distinguish cleanup failures after a successful save.
+- Check `PATH` after upgrades, including when the package is already current. A refreshed nixpkgs revision with the same output must not be reported as a changed executable.
+- Retain one previous distinct version per managed name. Rollback uses that version without querying the latest branch. Sync reconstructs the recorded versions and preserves unrelated files.
 
-Nix がない場合は、主なシステム変更と管理者認証の要否を示してから確認します。確認後に導入し、拒否時は変更しません。中断した場合や状態を判定できない場合は再導入せず、状態確認と復旧方法を案内します。[Nix の公式導入案内](https://nixos.org/download/)と[Nix マニュアル](https://nixos.org/manual/nix/stable/installation/installing-binary.html)を参照先にします。
+### Diagnosis and migration
 
-### npm CLI の移行と競合診断
+- `mug doctor COMMAND` inspects ownership, links, versions, and selection order without executing the target.
+- `mug migrate COMMAND` previews the npm source, package, version, unselected copies, and predicted path. Switching requires an explicit absolute source path, `--apply`, and confirmation. A known downgrade needs another confirmation.
+- Reject an unsafe owner, a changed symlink, an occupied destination, or a Nix output that does not provide exactly the requested command. On failure, restore what can be safely restored and retain recovery information when needed.
+- Never remove an unselected installation or rewrite Home Manager, Homebrew, or shell configuration to resolve a conflict.
 
-初回に移行できる対象は npm のグローバル CLI です。`mug doctor COMMAND`は読み取り専用の診断です。移行は`mug migrate COMMAND`で候補をプレビューし、`--apply`と対話確認を指定して実行します。複数のnpmインストール先が見つかった場合は、移行元を選び、対象パッケージとバージョン、切替後にPATH上で選ばれる候補、移行後も残すコピーを示します。拒否時は変更しません。準備に失敗した場合は以前の状態を保つか、変更前に戻します。
+### Inventory and apps
 
-Home Manager、Nix profile、Homebrew などが管理する対象は競合箇所と対処方法を示すだけで、初回には移行・削除・設定変更をしません。所有元不明の対象にも書き込みません。診断時に対象コマンドを実行しません。npm のグローバル CLI はインストール先に実行ファイルを置き、その場所が PATH 上の選択に関わるため、インストール先と PATH 上の候補を確認します（[npm の global 設定](https://docs.npmjs.com/cli/config/)、[npm のフォルダ構成](https://docs.npmjs.com/cli/v11/configuring-npm/folders/)）。
+- Keep `mug update` and `mug list --all` read-only with respect to software and management records. Provide local checks, provider-specific results, multiple-name filters, and structured JSON. Inconclusive checks must remain distinct from current versions.
+- Distinguish an app's running code, on-disk contents, and verified restore input. Do not infer the running version from mutable metadata alone.
+- Verify supported sources, bundles, hashes, and signatures before use. Never execute Cask scripts. Refuse unsupported update metadata or mismatching app contents.
+- Keep imported apps in place. A missing managed copy can be recreated with `mug app sync`. A changed copy must survive sync. Preserve the previous restore input if adoption fails.
+- Stop conflicting app operations when a restore journal requires attention. App data is outside the rollback boundary.
 
-### 主コマンドの別名とバージョン指定
+## Outside the current scope
 
-同じパッケージの別バージョンを別名で管理できます。別名は個別の管理単位で、指定した別名だけを upgrade、remove、rollback、doctor の対象にできます。
+NixMug cannot automatically move an entire flake, Home Manager configuration, Homebrew installation, or Mac into its own records. It does not deploy system configurations, replace launchd, run unattended upgrades, resolve arbitrary historical versions, or act as a general PKG or App Store installer. Linux test coverage does not imply full platform support.
 
-`mug install nodejs@22 --as node22` と `mug install nodejs@22.1.0 --as node2210` は実装済みの構文です。別名、利用者が指定した条件、実際に導入したバージョンを別々に記録し、`list`で区別します。細部は[README](README.md)を参照してください。
-
-`@22` は 22 系内で更新し、`@22.1.0` は固定します。一括・個別 upgrade とも固定指定はエラーなく更新対象から除外します。sync は記録したバージョンを復元します。
-
-別名の衝突や不明な指定バージョンでは既存項目とコマンドを保ち、別バージョンへ黙って置き換えません。別名導入とnpm CLI移行は独立した操作です。別名とバージョン指定は実装済みです。
-
-#### 受け入れ条件
-
-- 22 系を `node22`、22.1.0 固定版を `node2210` として登録し、一括・個別 upgrade、list、sync を行います。22 系指定は範囲内で更新し、固定指定は更新せず、sync はそれぞれの記録済みバージョンを復元します。
-- 別名の衝突または不明なバージョン指定では明示的に失敗し、既存項目、コマンド、PATH 上の通常候補を保ちます。別名を追加しても通常の `node`、`npm`、`npx` は残ります。
-- `mug remove node22` の後も `node2210` と通常の `node`、`npm`、`npx` の実行先は変わりません。
-
-### 複数対象の失敗
-
-複数対象の処理で一部に失敗した場合は、失敗項目の以前の記録を保ち、残りの処理を続行します。終了時に項目ごとの結果と再試行方法を表示し、終了コードは非ゼロです。記録の更新後に古い参照先の整理が失敗した場合は、状態の更新と整理の失敗を分けて報告します。依頼対象以外のシステム設定やパッケージへの変更はありません。
-
-## 受け入れ条件
-
-| 場面 | 確認方法と期待結果 |
-|---|---|
-| Nix がすでにある状態で初回導入 | 既存の Nix を再利用し、再導入しません |
-| Nix がない状態で初回導入に同意 | 主なシステム変更と管理者認証の要否を表示します。確認後に Nix の導入が完了し、NixMug の初回導入へ進みます |
-| Nix 導入の拒否・中断 | 拒否時は何も変更しません。中断または状態不明の後は再導入を強行せず、状態確認と復旧方法を案内します |
-| フォルダやターミナルをまたいだ起動 | あるフォルダで `mug install codex` を実行し、別フォルダで新しいターミナルを開きます。`codex` を直接実行すると NixMug が管理する CLI が選ばれます。`mug run` は使いません |
-| 複数対象の更新で一部に失敗 | codex の更新が失敗する条件で `mug upgrade codex gh` を実行します。以前の codex は引き続き `codex` で実行でき、gh は更新されます。無関係な Blender の状態は変わりません。終了コードは非ゼロで、再試行コマンドとして失敗した codex だけを対象にする `mug upgrade codex` のみを示します |
-| 更新後も別のインストール先が選ばれる | `mug upgrade codex` 後に PATH 上の候補を再確認します。管理対象へ切り替わったことを示すか、古い候補との食い違いと次の対処コマンドを示します |
-| npm の複数インストール先から1件を移行 | `mug doctor codex` は読み取り専用で診断します。`mug install codex` のプレビューは、候補の中から移行する1つの npm インストール先、対象パッケージ、切替後に選ばれるパス、残すコピーを示します。確認後にその1件だけを移行し、PATH 上で選ばれるパスを再確認します。選ばれなかったコピーなど無関係な項目は残ります |
-| npm CLI 移行を拒否、または準備に失敗 | 拒否時は何も変更しません。準備失敗時は以前の状態を保つか復元します |
-| Home Manager などが管理する対象や所有元不明の対象 | 競合と対処方法を示します。移行・削除・設定変更はせず、所有元不明の対象にも書き込みません |
-| `mug rollback codex` と `sync` | rollback は最後に記録した以前の codex バージョンだけを復元し、そのバージョンを記録します。sync は新しいバージョンが利用可能でも記録済みバージョンを復元します。記録したリビジョンを取得できない場合は明示的に失敗し、最新バージョンへ置き換えません。成功した異なる版への更新ごとに、直前の異なる版1件をGC root付きで保持します |
-| `mug` がすでに存在する | 既存コマンドやファイルを変更せず、`nixmug` で同じ状態を操作できると案内します |
-
-## 後続機能と提案の細部
-
-フォルダごとの管理は後続機能で、設計は[フォルダ単位の管理設計](docs/project-management.md)にまとめています。npm 以外の導入元からの移行、プラグイン、拡張機能も初回には含めません。zsh と fish での確認、通常の日常操作で `sudo` や管理者認証を求めないこと、初回に診断する導入元の一覧、コマンド引数と表示形式、中断後に示す復旧手順は提案です。パッケージのrollbackは直前の異なる版を1つ保持します。
-
-### 公式配布の Mac アプリ
-
-公式配布のMacアプリ管理は実装済みです。Nani Translate、Paco、Kagamina Hostをアプリ別定義で扱います。アプリ内更新後の状態を採用できる対象はNani TranslateとPacoです。Hostの更新・取り込み方針とKagamina Clientの独立配布は未決です。検証範囲と配布元の根拠は[アプリ配布調査](docs/apps.md)を参照してください。
-
-#### 決定事項
-
-- アプリを通常の方法で起動でき、書き換え可能なアプリでは元から備わるアプリ内更新機能を維持します。Nix で同じバージョンを再構築・再配置できることを管理の基準とします。リストのバージョン表示だけでは管理済みとみなしません。
-- 起動されるバージョンと、Nix で復元できるバージョンを区別して示します。アプリ内更新後のバージョンを記録する前に、配布元と取得物の同一性を確認し、署名がある場合は署名情報も照合します。bundle identifier、バージョンと build、内容ハッシュ付きの取得元を確認し、その入力から Nix で復元できることを確かめます。ハッシュだけで開発元の署名を証明したとはみなしません。確認できない場合や再取得できない場合は、古いバージョンへ自動で戻さず、次の対処方法を示します。
-- `mug app list`、`mug app sync` とトップレベルの `mug list`、`mug sync` は、NixMugの記録にあるアプリだけを読み取り専用で調べます。実行中コードはPIDに対応するSecurity.framework署名情報のCDHashを、署名検証して保存した値と照合します。Info.plistはディスク上の版を示す情報としてのみ扱います。停止中、複数候補、別パス、旧記録、署名・CDHash・ID・版/buildの照合失敗は「停止中」「別物」「不明」「未検証」と区別し、Nix復元版へ昇格させません。この確認ではネット照会やアプリ起動を行いません。既存アプリがある場合、`mug app sync` は置き換えません。
-- `sync` で新しいバージョンを暗黙に巻き戻しません。以前のバージョンへの復元は明示操作に限り、アプリのデータは対象外です。ほかの所有者のアプリや設定を上書きせず、Home Manager などと二重に所有しません。
-
-#### 提案・未決事項
-
-#21のアプリ状態検出と#22の更新後版の明示的な取り込みは実装済みです。取り込みはNani TranslateとPacoに限り、公式feed・署名・取得物を検証できた候補だけを対象にします。Hostの更新取り込みとClientの独立配布は未決のため、現状の調査情報を示します。
-
-Nani TranslateとPacoの確認済み配布情報は[アプリ配布調査](docs/apps.md)を参照してください。未決事項は次のとおりです。
-
-- [Kagamina Host](https://github.com/Twil3akine/Kagamina/releases/tag/v1.2.0): v1.2.0 のバージョン別 DMG と SHA-256 が公開されています。Host のパッケージに Client は含まれません。Host は ad hoc 署名で、アプリ内更新機構とNixMugから更新を取り込む方針は未確認です。
-- Kagamina Client: macOS向けソースはありますが、独立配布物は確認できていません。根拠は[アプリ配布調査](docs/apps.md#kagamina-client)を参照してください。
-
-## 対象外
-
-Nix の概念を教える機能や学習教材は提供しません。
-
-## 旧試作と第1段階の実装
-
-旧 `nixbrew` 試作はコマンドを実行したディレクトリごとに `nixbrew.lock` と `.nixbrew/` で状態を管理します。この状態は新しいユーザー単位の管理へ移行せず、別の状態として残します。
-
-第1段階のユーザー単位CLIとインストーラーに加え、Nixの初回導入、npm CLIの移行、別名とバージョン指定、rollback、公式Macアプリ管理を実装しました。ロックファイルは`$HOME/.local/share/nixmug/nixmug.lock`に置き、`mug`と`nixmug`から同じ管理状態を操作します。現在の案内は[README](README.md)を参照してください。
-
-フォルダ単位管理とKagamina Hostの更新取り込み、Kagamina Clientの独立配布は未実装です。記載した未決事項は、確定済みの要件を変更しません。
+See [CLI workflows](docs/cli.md), [provider coverage](docs/updates.md), and [app recovery](docs/apps.md) for the relevant checks and limitations.

@@ -1,47 +1,60 @@
-# Mac のソフトと更新候補を確認する
+# Checking for updates
 
-普段は `mug update` を実行します。新しいバージョンが見つかったソフトや、管理記録と手元のバージョンが違うソフト、重複している可能性があるソフトをまとめて表示します。アプリの起動、更新、削除や管理元の切り替えは行いません。
+Run `mug update` to see available releases, unexpected differences, and possible duplicates across your Mac. It does not install updates, edit your flake, switch a system generation, or change ownership of a package.
 
-| 知りたいこと | コマンド |
+## Pick a scope
+
+| Goal | Command |
 | --- | --- |
-| どのソフトに更新があるか | `mug update` |
-| 指定したソフトのバージョンと導入元 | `mug update codex rg "My App"` |
-| 参考情報や未確認の項目を含む全件 | `mug update --all` |
-| ネットに接続せずに導入元と重複を確認 | `mug list --all` または `mug update --offline` |
-| 実行するとどのファイルが選ばれるか | `mug doctor codex` |
-| npm と uv のパッケージ名も公開レジストリに照会 | `mug update --registries` |
-| 結果をほかのツールで使う | `mug update --json` または `mug list --all --json` |
+| List NixMug records and active paths | `mug list` |
+| List detected software across managers | `mug list --all` |
+| Check local records without contacting providers | `mug update --offline` |
+| Check for updates and show items needing attention | `mug update` |
+| Include matching and inconclusive results | `mug update --all` |
+| Check several names | `mug update codex rg "Visual Studio Code"` |
+| See every copy of one command | `mug doctor codex` |
+| Include public npm and PyPI lookups | `mug update --registries` |
+| Read the full result as JSON | `mug update --json` or `mug list --all --json` |
 
-名前にはパッケージ名、公開コマンド名、アプリ名、bundle ID、導入済み Cask の名前が使えます。空白を含む名前は引用符で囲みます。`mug list` は従来どおり NixMug が管理しているものを表示します。
+Names can be package names, executable names, aliases, app names, bundle identifiers, or installed Cask tokens. Quote names that contain spaces. `--all` and an explicit list of names are mutually exclusive. So are `--offline` and `--registries`.
 
-## 結果の見方
+## Read the results
 
-- 「記録との差あり」は、ディスク上のアプリが導入時の記録と違う場合などに表示します。アプリ内で更新すると、手元のほうが新しいこともあります。起動中のバージョンと復元できるバージョンは `mug app list` で確認できます。
-- 「重複候補」は同じ名前やコマンド、同じ bundle ID が複数ある場合に表示します。「PATH で優先」は現在の PATH で選ばれるコマンドです。シェルの関数やエイリアスは調べません。
-- 「更新候補」は照会先でより新しい版が見つかったという意味です。「参考」と記した nixpkgs の候補には、手元の flake と異なる設定で配布されているものもあります。実際にインストールできるかどうかは、各管理元で確認してください。アプリ名だけが Cask と一致する場合は「参考情報」とし、更新候補の数から除きます。
-- 配布元が不明な場合、通信に失敗した場合、バージョンの新旧を判断できない場合などは「未確認」と表示します。App Store で新しいバージョンが見つかっても、手元の macOS が配布元の条件を満たさない場合や比較できない場合は「この環境では対象外」と表示します。
-- 件数にはパッケージ、コマンド、アプリ、flake の入力が含まれます。間接的に入ったツールや、同じソフトの別の導入記録も含むため、Mac アプリの本数とは異なります。
+One item may represent a package, an app, an executable, or a flake input. Multiple records can describe the same software. Counts measure inventory entries.
 
-## 確認範囲と通信先
-
-| 対象 | 確認する内容 |
+| Signal | Meaning |
 | --- | --- |
-| NixMug の CLI | `~/.local/share/nixmug/nixmug.lock` に記録した属性名とバージョンの条件を使います。通常は `nixpkgs-unstable` を参照し、`master` の記録がある場合はその配布元を維持します。 |
-| Nix プロファイル、Home Manager、nix-darwin | 稼働中のプロファイルからコマンドや Nix store の参照を読み取ります。Home Manager と nix-darwin の属性名は出力名から推定し、公開 nixpkgs の参考値と比較します。独自パッケージや個別の固定条件には対応しきれません。 |
-| flake | `~/.config/nix/flake.lock` の主要な入力と稼働中の nix-darwin、nixpkgs のリビジョンを比較します。手元の flake を評価したり、ロックを更新したりしません。 |
-| Homebrew | 標準の配置先と `HOMEBREW_PREFIX` の導入記録を読みます。公式の [署名付き Cask 一覧](https://formulae.brew.sh/api/cask.jws.json) と、[Formula の情報](https://formulae.brew.sh/docs/api/)を参照します。独自の tap は公式の同名パッケージと区別します。 |
-| Mac アプリ | `/Applications`、`~/Applications` の直下とその下の2階層、登録済みの配置先を確認します。対応するアプリはコード署名を検証し、Sparkle や Electron の配布元に更新情報を問い合わせます。独自の更新機能やログインが必要な配布には未対応です。 |
-| App Store | 購入記録のあるアプリの bundle ID と、取得できた場合は Mac の地域設定を [Apple の検索 API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/LookupExamples.html) に送ります。アカウントの購入履歴や段階配信の対象は確認できません。 |
-| その他の CLI | npm、uv、Cargo、mise やユーザー用の標準的な配置先を確認します。公開 crates.io 由来のツールは既定で照会します。npm と uv は `--registries` でそれぞれ npm と PyPI に名前を送ります。非公開名を含む場合は指定しないでください。 |
+| Update available | A provider reports a newer version. For a Nix package inferred from the running environment, the result can differ from what your flake would build. |
+| Difference from record | The installed app differs from the installer's receipt, or a locked input differs from the running system. An in-app update can put the local app ahead of its receipt. |
+| Possible duplicate | More than one candidate shares a name, command, or bundle ID. Check the first match on `PATH`. Shell functions and aliases are outside this check. |
+| Reference only | A name match suggests a possible source, such as a Homebrew Cask. This does not count as an available update. |
+| Unknown or missing | The source, installed version, or comparison could not be verified. A failed lookup does not establish that the software is current. |
+| Not supported on this system | The published App Store version has a macOS requirement the check could not satisfy. |
 
-`mug update` は配布情報の取得に伴い Nix のキャッシュなどを使います。対応する管理アプリでは、保管済みの DMG を読み取り専用で開いて更新先を検証する場合があります。ネット照会を避けたいときは `--offline` を指定します。JSON にはパスや導入済みのソフト名が含まれるため、共有前に内容を確認してください。
+To compare running code, the app on disk, and the version available for recovery, use `mug app list`. A suggested DMG source still needs full verification before import.
 
-## 更新と取り込み
+## Coverage and network requests
 
-`mug upgrade` で更新するのは NixMug 管理の CLI です。`mug upgrade codex ripgrep` のように複数指定できます。個別に版を固定したものは更新せず、メジャー版の指定があるものはその範囲で更新します。異なる版への更新後は `mug rollback NAME` で直前の版に戻せます。
+`mug list --all` and `mug update --offline` use local information. Online checks can populate caches. To verify an updater configuration, NixMug may mount an existing pinned DMG read-only.
 
-アプリは表示された管理元で更新します。[対応するアプリ](apps.md)では、更新後に `mug app adopt NAME` で復元用 DMG を照合できます。照合候補はバージョンなどが合う配布元です。DMG の内容やアプリの署名が手元と一致するかは、取り込み時に改めて検証します。既存アプリの取り込みは `mug app import` を使い、検証と確認の後に行います。
+| Source | What the check uses |
+| --- | --- |
+| Managed CLI tools | The recorded nixpkgs attribute, revision, branch, and version constraints. New packages normally follow `nixpkgs-unstable`. Existing `master` records keep their source. |
+| Nix profiles, Home Manager, nix-darwin | Active profile links and store references. For Home Manager and nix-darwin, NixMug infers attributes from output names. Public nixpkgs versions are estimates for custom or pinned configurations. |
+| Flakes | Selected inputs in `~/.config/nix/flake.lock` compared with the running nix-darwin and nixpkgs revisions. The check does not evaluate your local flake or update its lock. |
+| Homebrew | Receipts under standard prefixes and `HOMEBREW_PREFIX`. NixMug checks the [signed Cask index](https://formulae.brew.sh/api/cask.jws.json) and [official Formula API](https://formulae.brew.sh/docs/api/). A custom tap remains separate from a same-named official package. |
+| Mac apps | Registered paths, `/Applications`, `~/Applications`, and up to two levels below them. Supported signed apps can supply Sparkle or Electron HTTPS feed URLs. Private updaters and login-required feeds may be unavailable. |
+| App Store | A bundle ID and, when available, the Mac's regional setting go to the [Apple lookup API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/LookupExamples.html). NixMug does not see account purchase history or phased rollout eligibility. |
+| Other CLI tools | Local metadata for npm, uv, Cargo, mise, and common user directories. Public crates.io packages can be checked by default. Local detection does not guarantee an online source. |
 
-## 終了コード
+**Package-name privacy.** `--registries` sends npm package names to the public npm registry and uv package names to PyPI. Omit this option if you have private names. Review JSON and diagnostics before sharing them. They can include paths, bundle IDs, tool names, and version details.
 
-確認処理が完了すると `0`、対象名が見つからない場合や一覧の取得に警告があった場合は `1` を返します。個別の「未確認」や「更新候補」はエラー扱いになりません。JSON の `items` は表示を省略した項目も含みます。
+## Apply a change
+
+- For registered CLI tools, use `mug upgrade NAME...`. An exact pin stays fixed. An alias follows its recorded version constraint. [CLI updates and rollback](cli.md#updates-and-rollback)
+- For externally managed tools, update through the existing manager. A matching name does not transfer ownership.
+- For self-updating apps, use the app's own updater. On a supported recorded app, `mug app adopt NAME` can verify the new version and retain its restore DMG. [App workflows](apps.md)
+
+## Exit codes and JSON
+
+A completed check returns `0` even when updates are available or an individual result is unknown. A missing requested target or an inventory warning returns `1`. Invalid options return `2`. JSON includes `online`, `items`, and any `warnings`. The `items` array includes entries omitted by the default text summary.

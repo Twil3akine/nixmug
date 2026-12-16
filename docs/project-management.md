@@ -1,47 +1,32 @@
-# フォルダ単位の管理設計
+# Project-scoped packages
 
-この文書は[#24](https://github.com/Twil3akine/nixmug/issues/24)の設計判断です。ここに記すフォルダ単位の操作は将来案で、現行CLIには実装されていません。
+**Proposal only.** The current CLI has no `--project` flag. See the [CLI guide](cli.md) for the per-user commands available today.
 
-## 現行の既定
+## Current behavior
 
-現行のNixMugは同じユーザーのすべてのターミナルと作業フォルダで共通の状態を使います。`mug`と`nixmug`は同じパッケージ記録を操作し、起動した場所によって管理対象は変わりません。パッケージの記録は`$HOME/.local/share/nixmug/nixmug.lock`、GC rootは同じユーザーデータ領域、公開コマンドは`$HOME/.local/bin`にあります。管理されたコマンドはPATHの順序に従ってどのフォルダからも選ばれます。
+The same user has the same CLI records in every working directory. `mug` and `nixmug` use `~/.local/share/nixmug/nixmug.lock` and keep their garbage collector roots in the same data area. Command links in `~/.local/bin` follow the normal shell search order.
 
-アプリもユーザー単位です。記録とGC rootは`$HOME/.local/share/nixmug/apps/`以下、配置先は`$HOME/Applications/NixMug`です。Nix本体の導入はMacのシステム設定に及ぶ操作で、プロジェクトの管理対象にはしません。npmなど外部ツールからの移行もユーザーのPATHやインストール先に関わるため、同様にユーザー単位の操作です。
+App records live under `~/.local/share/nixmug/apps/`. Managed app copies live under `~/Applications/NixMug`. Installing Nix changes the Mac itself. Migrating an existing npm command changes a user's command path. Both require their own confirmation workflows.
 
-## 将来案: 明示したフォルダのパッケージ管理
+## Proposed behavior
 
-フォルダ別管理を実装する場合は、利用者が対象フォルダを明示したときだけ有効にします。たとえば`mug --project <dir> install ripgrep`や`mug --project <dir> list`のような形を候補とします。これは構文案であり、実装済みのコマンドではありません。指定がない操作は常に現在のユーザー単位の状態を使い、cwdから暗黙に切り替えません。
+A future release could accept an explicit directory in commands such as `mug --project ./demo install ripgrep` and `mug --project ./demo list`. Until the syntax and storage model are finalized, these examples cannot be run.
 
-フォルダ状態はそのフォルダのパッケージ記録と対応するGC rootだけを所有します。`install`、`upgrade`、`list`、`remove`、`sync`、`run`などの対象は選択した状態に限ります。ユーザー単位のパッケージ記録やGC root、アプリ状態、PATH上の公開コマンドは変更しません。プロジェクト状態はPATHにコマンドを公開せず、実行時は選択した記録に対応する出力を使います。履歴を設ける場合もプロジェクトの状態に閉じ、ユーザー単位の履歴やrootと共有・交換しません。Nix storeのGCは自動実行しません。
+| Situation | Expected behavior |
+| --- | --- |
+| No directory supplied | Use the user's normal records. Do not search the current directory, Git root, or ancestors. |
+| An explicitly selected directory | Resolve a canonical path, so a symlink to the same directory selects the same records. |
+| A new directory | A read reports that it has no project state. An explicit install can create it. |
+| Nested directories | Each selected directory has its own scope. A child never inherits the parent's packages. |
+| A name exists in two projects | Each project can keep its own version. Conflicts are checked within the selected scope. |
+| A directory moves | Leave the old state in place. A new path starts unregistered until an explicit move operation is designed. |
 
-アプリ操作、Nix本体の導入、外部パッケージ管理元からの移行、シェルやシステム設定の変更はフォルダ単位の対象外です。これらは対象を選ぶ指定があってもユーザーまたはシステム単位の操作として扱い、別の確認手順を使います。
+Project scope would own its package records, roots, and any rollback history. Install, upgrade, list, remove, sync, and run would act only within the chosen scope. Project commands would run against the selected records without publishing links onto the user's global `PATH`. No operation would trigger system-wide garbage collection.
 
-## 選択と衝突の判断
+App management, Nix setup, migration from other managers, and shell or system configuration remain outside project scope. The design still needs a storage location and an explicit move procedure.
 
-- 明示した`--project <dir>`だけを選択に使います。指定先は絶対パスに正規化し、シンボリックリンクをたどった実体パスを状態の識別に使います。同じ実体を別のパスで指定しても、同じフォルダ状態を選びます。
-- フォルダ指定がないときはユーザー単位を選びます。cwd、Git root、親ディレクトリは探索せず、登録済みフォルダ状態へ自動で切り替えません。
-- 未登録のフォルダを`list`や`run`で指定した場合は、そのフォルダ状態が未作成だと示します。参照操作だけで状態を作らず、ユーザー単位の記録へフォールバックしません。`install`など状態を作る操作は明示指定されたフォルダにだけ新しい状態を作ります。
-- ネストしたフォルダは親の状態を継承しません。親子それぞれを明示した場合だけ別々の状態として扱います。
-- フォルダ状態の同名パッケージは同じフォルダ内で衝突として扱い、ユーザー単位や別フォルダの同名パッケージとは独立させます。別フォルダの項目を選択・更新・削除したり、全体操作に混ぜたりしません。
-- フォルダ状態のコマンドはユーザーPATHへ公開しません。そのため、ユーザー単位の同名コマンドがある場合もPATH優先順位を変えません。フォルダ内での実行方法は明示操作の対象に閉じます。
-- フォルダを移動した場合、元の状態を新しいパスへ自動追跡・移動しません。新しい場所では未登録として扱い、古い状態は元の識別先に残します。利用者が明示的に状態を移す手順は別途設計します。
+## Legacy projects
 
-## 既存状態を自動採用しない
+An early prototype stored `nixbrew.lock` and `.nixbrew/` in the working directory. NixMug ignores these files and leaves them untouched. Future project support must not silently adopt, merge, move, or delete legacy records, or transfer packages between user and project scopes.
 
-旧試作は実行時のフォルダに`nixbrew.lock`と`.nixbrew/`を作りました。これらは現行のユーザー単位状態や将来のフォルダ状態とは別形式です。現行CLIおよび将来案は旧ファイルを読み込んで採用したり、書き換えたり、移動・削除したりしません。フォルダ状態を実装した場合も旧形式からの取り込みは明示操作と事前確認を伴う別機能として設計されるまで行いません。
-
-ユーザー単位のロックへ旧フォルダ状態を自動で合成しません。また、将来のフォルダ状態をユーザー単位の状態へ自動昇格したり、逆方向に取り込んだりしません。どちらの状態も、利用者が明示的に選んだ側だけを変更します。
-
-## 具体例
-
-| 操作 | 対象 |
-|---|---|
-| フォルダAで`mug install ripgrep` | 現行仕様ではユーザー単位に追加され、フォルダBや新しいターミナルからも同じ項目を利用します |
-| 将来、Aを`--project`で指定して導入 | Aの状態だけに追加し、ユーザー単位・B・PATH公開は変更しません |
-| 将来、AとBをそれぞれ`--project`で指定 | 独立した状態です。同名の`ripgrep`があっても別々に管理します |
-| Aの中の未登録フォルダやAの子フォルダで指定なしの操作 | cwdや親を探索せず、通常のユーザー単位状態を使います |
-| 未登録フォルダを`--project`で`list` | 未登録と表示し、Aやユーザー状態を参照しません |
-| symlink経由でAを`--project`指定 | 正規化後のAと同じ状態を選びます |
-| 管理中のAを別の場所へ移動 | 自動で追跡せず、移動先を未登録として扱います。旧状態は自動変更しません |
-
-実装前に、フォルダ状態の保存場所と移動を明示的に行う手順を別途確定します。
+[Current CLI guide](cli.md) · [Requirements](../REQUIREMENTS.md)

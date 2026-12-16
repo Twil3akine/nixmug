@@ -1,0 +1,73 @@
+# Contributing to NixMug
+
+NixMug targets Apple Silicon Macs. A useful bug report starts with the command you ran, the executable you expected, and the one your terminal selected.
+
+## Report a problem
+
+1. Include your macOS version, architecture, shell, and NixMug commit if known.
+2. Give the smallest sequence that reproduces the problem and the actual exit code. For a path conflict, include the relevant lines from `mug doctor COMMAND`.
+3. Remove usernames, home paths, credentials, private package names, internal hostnames, and signed URL parameters. Inventory JSON, npm configuration, and lock files can reveal more than the command you ran.
+
+Use [GitHub Issues](https://github.com/Twil3akine/nixmug/issues) for ordinary bugs. For a suspected security issue, avoid posting sensitive details publicly. Use GitHub's private reporting option if it is available, or ask the maintainer for a private channel without disclosing sensitive details.
+
+## Build and test
+
+Use Go 1.22 or later and Apple's command line tools. A local build can run directly from a checkout.
+
+```sh
+go build -o ./nixmug .
+./nixmug help
+go test -count=1 ./...
+go test -race -count=1 ./...
+CGO_ENABLED=0 go test -count=1 ./...
+go vet ./...
+git diff --check
+```
+
+Format changed Go files with `gofmt`. Keep unrelated changes out of the diff. The cgo-disabled tests cover fallback paths. Test signing, quarantine, running-app identity, and bundle exchange on macOS with cgo enabled.
+
+For a local CLI smoke test, use a temporary home and an existing working Nix installation. Avoid putting the host's `~/.local/bin` on the test path. In a fresh directory, install `ripgrep`, open another shell using the same temporary home, and run `rg --version`. Confirm that `mug doctor rg` selects the test link, `mug sync` can repair a missing managed link, and `mug remove ripgrep` leaves unrelated files intact. If the environment already supplies `rg`, test the refusal to overwrite it.
+
+## Linux arm64 checks in OrbStack
+
+An isolated container can test the Go logic without mounting the checkout or the Mac's Nix store. This optional example assumes that the `ubuntu:24.04` arm64 image is already available locally. Run it from the repository root in a POSIX shell.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  container=
+  cleanup() {
+    if [ -n "$container" ]; then
+      docker --context orbstack rm -f "$container" >/dev/null
+    fi
+    rm -rf "$work"
+  }
+  trap cleanup EXIT
+  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c -o "$work/nixmug.test" .
+  container=$(docker --context orbstack create --pull=never --init --network none \
+    --platform linux/arm64 ubuntu:24.04 /tmp/nixmug.test)
+  docker --context orbstack cp "$work/nixmug.test" "$container":/tmp/nixmug.test
+  docker --context orbstack start -a "$container"
+  test "$(docker --context orbstack inspect -f '{{.State.ExitCode}}' "$container")" = 0
+)
+```
+
+This check exercises the test binary. Real Nix resolution needs a separate environment with Nix and access to its inputs. Linux does not exercise Apple's native app APIs.
+
+## Before submitting a change
+
+- Include a regression test for the failure you fixed. Use a temporary home and fixtures for destructive paths. Do not run the real Nix installer in a test.
+- Keep the CLI and its diagnostics in English. Preserve JSON keys and the ability to read existing records. Include an explicit migration plan if a storage format changes.
+- Treat an unchecked source, an ambiguous version, and a failed lookup as distinct from a confirmed match.
+- Preserve existing files, recovery data, and user control over migrations. Test a refusal or failed verification as well as the successful path.
+- Check [the current constraints](REQUIREMENTS.md) and [app catalog requirements](apps/README.md) when adding a provider. Explain the input format, trust checks, network requests, and behavior on failure.
+- Update the relevant guide and verify each example on the platform it targets.
+
+## Before a public release
+
+- Check the exact files, Git history, tag metadata, issues, and release notes that will become public. Look for personal email addresses, machine-specific paths, credentials, and private links.
+- Check the repository URL in the installation steps, the issue tracker, and the HTTP user agent. Confirm that the support and private reporting channels are available.
+- Test the installation steps in a clean environment on an Apple Silicon Mac. Verify `mug doctor`, `mug update --offline`, a CLI install, and recovery from a missing link.
+- Recheck the Nix installer digest, the Homebrew verification key, and app metadata against their upstream sources. Include [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md) in source distributions.
+- Identify the tested revision and known limits in the release notes. If distributing binaries, document how users can verify each artifact.

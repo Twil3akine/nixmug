@@ -1,11 +1,21 @@
-# 公式DMG配布定義
+# App catalog and update verification
 
-`catalog.json` には管理名と実際の `.app` ファイル名、公式HTTPS配布URL、DMGの厳密なサイズとSHA-256、bundle ID/version/build、対応アーキテクチャと最低OS、署名Team IDまたは明示的なad-hoc署名を記録します。公表SHA-512とSparkle Ed25519署名がある場合はそれも登録します。DMG内の `.app` 名とカタログの `bundle_name` は完全一致が必要です。
+The [catalog](catalog.json) records the exact DMG inputs managed by NixMug. Each entry names the app and its `.app` bundle, gives a public HTTPS download URL and exact DMG size and SHA-256, and records the bundle ID, version, build, supported architectures, minimum macOS version, and expected signing Team ID or an explicit ad hoc signature. SHA-512 and Sparkle Ed25519 values are recorded when available. The bundle name inside the DMG must match `bundle_name`.
 
-定義は、公式配布元と取得物を確認したものだけ追加してください。定義のない対象やサイズ・ハッシュ・bundle識別情報・署名が一致しない対象は、未検証の理由を表示し、検証済みとして扱いません。実在アプリの定義は個別調査後に追加します。
+A matching hash establishes that the downloaded DMG has the recorded bytes. It does not establish that the publisher or software is trustworthy. Signature checks verify the recorded signing requirements. They do not establish notarization status unless a separate check says so.
 
-# 自己更新版の採用
+Add an app only after checking its official distribution source and the actual DMG. Record only metadata that can be verified. A missing catalog entry or a mismatch in the DMG, bundle identity, architecture, operating-system requirement, or signature must not be treated as a verified app.
 
-Nani/Pacoは組み込みの公式feed経路を維持します。他の管理済みアプリでも、旧記録のNix固定DMGとGC rootを再検証でき、その中の署名済み.appに対応設定がある場合に `mug app adopt NAME` を実行できます。Sparkleは `SUFeedURL` と有効な `SUPublicEDKey` を必要とします。`SURequireSignedFeed` が省略された場合は既定値falseを使い、存在する場合は真偽値を要求します。trueなら署名済みfeedを必須にし、feed署名が提示された場合は設定にかかわらず検証します。DMGのEd25519署名は常に必須です。Electronは `Contents/Resources/app-update.yml` のgeneric HTTPS providerだけを受け付け、`latest-mac.yml` の単一DMGにあるSHA-512とサイズを検証します。両経路でHTTPS取得、Developer ID Team、版/build/アーキテクチャ、CDHashとbundle全体を照合し、同じ内容のNix固定DMGを復元用に記録します。更新後のbundleにある設定は、旧Nix固定版が認証した取得を検証する入力には使いません。非対応provider、署名方式、複数artifact、symlinkまたは不完全な設定は拒否します。外部.appの場合もadoptはその.appの内容や配置先を変更せず、restoreは再検証済みDMGのNix store pathを案内します。
+## Adopting self-updated versions
 
-設定形式の根拠は[SparkleのInfo.plist設定](https://sparkle-project.github.io/documentation/customization/)、[Sparkleのfeed署名と配布形式](https://sparkle-project.github.io/documentation/)、[electron-builderの自動更新](https://www.electron.build/docs/features/auto-update/)を参照してください。Electronの更新設定は平文としてアプリに含まれるため、秘密情報を含む設定は受け付けません（[electron-builderのpublish設定](https://www.electron.build/docs/publish/)）。
+`mug app adopt NAME` verifies a newer version already present at a managed app path and records its DMG as a Nix-pinned restore input. Nani and Paco retain their built-in feed handling. Other managed apps can use this command only when NixMug can reverify the old Nix-pinned DMG and GC root and read a supported updater configuration from the signed app in that DMG. Settings in the mutable, self-updated app are never used to establish the feed URL or verification keys.
+
+Sparkle support requires a public HTTPS `SUFeedURL` and a valid `SUPublicEDKey`. If `SURequireSignedFeed` is absent, Sparkle's default of `false` applies. If present, it must be a boolean. A feed signature is verified whenever one is provided, and is required when the setting is `true`. The candidate DMG must always have a valid Ed25519 signature from the configured key.
+
+Electron support is limited to the generic HTTPS provider in `Contents/Resources/app-update.yml`. NixMug accepts one DMG from `latest-mac.yml` and checks its size and SHA-512. Other providers, signature manifest formats, ambiguous artifacts, malformed configuration, and unsafe paths are rejected. Electron updater configuration is stored in plain text in the app. Do not put secrets in it.
+
+For either updater, NixMug checks the HTTPS source, Developer ID Team, version, build, architecture, CDHash, and full bundle contents. It compares the candidate in the DMG with the app already on disk. The digest includes symlink targets. Links that escape the bundle and unsupported file types are rejected. A successful adoption records the verified DMG for restoration and keeps the previous restore record for one generation. It does not move, replace, launch, or edit the app at its existing path, and it does not change app data. If verification, pinning, or state recording fails, the prior record and root are preserved.
+
+For an externally placed app, `mug app restore NAME [--previous]` revalidates and prints the pinned DMG path. It does not write to the external `.app`. The user can inspect the DMG manually. The external app stays at its original path.
+
+See [the app lifecycle and command guide](../docs/apps.md) for supported installation, import, synchronization, and restore workflows. Updater format references include [Sparkle configuration](https://sparkle-project.org/documentation/customization/), [Sparkle feeds and signatures](https://sparkle-project.org/documentation/), and [electron-builder auto-update](https://www.electron.build/docs/features/auto-update/).

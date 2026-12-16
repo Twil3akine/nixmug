@@ -1,0 +1,98 @@
+# Managing CLI tools
+
+NixMug keeps one set of packages per user. The working directory does not affect which packages are installed. `mug` and `nixmug` read the same records.
+
+## Setting up Nix
+
+The [source installer](../install.sh) builds NixMug itself and links the CLI into `~/.local/bin`. You can inspect your Mac before installing Nix. To prepare for package management, run the following command.
+
+```sh
+mug setup
+```
+
+NixMug looks for the Nix CLI on `PATH` and in standard locations. A working installation is reused. An incomplete installation, an unreadable installation record, or an uncertain state stops setup. The first `mug install` can also start setup.
+
+On an Apple Silicon Mac without Nix, NixMug explains the [official multi-user installation](https://nix.dev/manual/nix/2.36/installation/installing-binary.html). It sets up an APFS volume for `/nix`, mount entries in `/etc/synthetic.conf` and `/etc/fstab`, build users and a group, and a launchd daemon. The installer requires administrator authentication. NixMug asks you to type `yes` before downloading it and leaves the installer's own prompts intact.
+
+The [installer settings](../nix_install.go) pin the [Nix 2.36.0 Apple Silicon installer](https://releases.nixos.org/nix/nix-2.36.0/nix-installer-aarch64-darwin) to SHA-256 `ccb2ba98a044ec0725ae197206595ab25d2821a7680557203f763e2f19e3aac2`. A mismatch stops installation. NixMug enables `nix-command` and `flakes` only for the Nix processes it starts. It does not edit your Nix configuration.
+
+If setup stops after the installer starts, inspect its output and the recorded state before retrying. Review the [official recovery and uninstall instructions](https://nix.dev/manual/nix/2.36/installation/uninstall.html) for your installation method. Removing Nix affects other tools that use it.
+
+## Packages and commands
+
+The package name is a top-level nixpkgs attribute. The executable can have a different name. For example, `ripgrep` provides `rg`.
+
+```sh
+mug install ripgrep fd
+mug doctor rg
+mug run ripgrep --version
+mug list
+```
+
+`mug run` uses the recorded Nix attribute and revision. Invoking `rg` directly uses your shell's command resolution. `mug doctor rg` examines executable files in `PATH` order without running any candidate. A shell alias, function, or cached path can still affect what you run. Use `type -a rg` in the affected terminal to check those cases.
+
+If an operation on several packages fails partway through, check the per-package messages before retrying. Independent targets can succeed. A nonzero exit code can also indicate cleanup work left after a record was saved.
+
+## Versions and aliases
+
+```sh
+mug install nodejs@22 --as node22
+mug install nodejs@22.1.0 --as node2210
+mug list
+mug upgrade node22
+mug remove node22
+```
+
+- `node22` follows the 22.x series. `node2210` stays at 22.1.0. Both individual and bulk upgrades skip exact pins.
+- `--as` requires a version condition. It exposes only the package's main command under the alias. Companion commands such as `npm` and `npx` stay where they were. Other versions and aliases remain independent.
+- Use the alias as the managed name for `upgrade`, `run`, `rollback`, and `remove`. Run `mug doctor node22` to check its path.
+- Resolution checks versioned and ordinary nixpkgs attributes. Exact requests can also use the [historical catalog](../version.go), which currently includes Node.js 22.1.0 and 22.24.0, ripgrep 14.1.1, and GNU Hello 2.12.1. The resolver verifies the version before using a candidate. It fails when no match can be verified. Older packages can be unavailable on your Mac or blocked by nixpkgs policy.
+
+## Updates and rollback
+
+```sh
+mug update rg fd
+mug upgrade ripgrep fd
+mug rollback ripgrep
+```
+
+The first command checks for new versions. The second changes registered packages. The third requires a successful change to a different version. Running `mug upgrade` without names or with `--all` targets all managed CLI packages except exact pins.
+
+New packages normally use `nixpkgs-unstable`. Records from `master` keep that branch for updates, sync, and rollback. A GitHub rate limit can trigger one `git ls-remote` lookup on the same branch. Git must be available for that fallback. A new nixpkgs revision can point to the same executable, in which case the CLI says the executable is unchanged.
+
+Each managed name can retain one previous distinct version. A failed upgrade, a rebuild of the same version, or `mug sync` preserves the previous version. Rollback swaps the two records. It uses the previous revision without looking up the newest one. If the old output is missing, NixMug tries to rebuild it and keeps the current version if the rebuild fails. An ordinary upgrade rejects a downgrade when both versions can be compared reliably.
+
+## Conflicts and npm migration
+
+Start with a preview. Replace `example` with the command you use.
+
+```sh
+mug doctor example
+mug migrate example
+```
+
+The preview reads npm metadata, reports other copies, and predicts which executable would win on `PATH`. It runs neither npm nor the command. Use the exact absolute path it reports. If the nixpkgs attribute differs from the command, supply `--to`.
+
+```sh
+mug migrate example --from /absolute/path/to/bin/example --to example
+mug migrate example --from /absolute/path/to/bin/example --to example --apply
+```
+
+Switching requires `--from`, `--apply`, and confirmation. The npm link and its directories must pass ownership checks. The Nix package must expose exactly one executable matching the selected command. Some popular packages contain helper commands and therefore cannot migrate this way. When comparable numeric versions show a downgrade, NixMug asks again before switching.
+
+NixMug switches only the selected npm link. The npm package, settings, and other copies remain in place. `mug remove NAME` can restore the original link if ownership still matches and the original path is vacant. If recovery cannot finish safely, keep both paths and the recovery record until you have reviewed the error. Home Manager, Homebrew, Nix profiles, and unidentified executables stay under their existing managers.
+
+## State and recovery
+
+| Location | Purpose |
+| --- | --- |
+| `~/.local/share/nixmug/cli/nixmug` | NixMug executable built by `install.sh` |
+| `~/.local/share/nixmug/nixmug.lock` | CLI revisions, outputs, commands, and recovery history |
+| `~/.local/share/nixmug/` | [Garbage collector roots](https://nix.dev/manual/nix/stable/command-ref/nix-store/realise) that keep selected Nix outputs available |
+| `~/.local/bin/` | Command links alongside any unrelated local tools |
+| `~/.local/share/nixmug/apps/` | Separate app records, restore inputs, and recovery state |
+| `~/Applications/NixMug/` | Copies installed by NixMug |
+
+Use `mug sync` to rebuild the recorded CLI revisions and repair their links. It also checks app state. Use `mug app sync` for [app recovery](apps.md). Rebuilding can require network access and upstream artifacts. A lock file alone does not back up package bytes, app data, or your Mac.
+
+To retire a managed tool, use `mug remove NAME` while NixMug can still read its records. This removes the tool's managed links and releases its current and previous roots. NixMug does not run a system-wide garbage collection. Keep the state directory while you depend on recorded tools, imported apps, or migration recovery data.
