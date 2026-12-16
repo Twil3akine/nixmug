@@ -71,6 +71,7 @@ type lockState struct {
 }
 
 type userPaths struct {
+	config   *userConfig
 	Home     string
 	StateDir string
 	LockFile string

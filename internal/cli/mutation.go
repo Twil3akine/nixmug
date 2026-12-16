@@ -31,6 +31,12 @@ func beginMutation() (userPaths, func(), lockState, int) {
 		console.Error("Could not read NixMug state", err)
 		return userPaths{}, nil, lockState{}, 1
 	}
+	paths.config, err = readConfig(paths)
+	if err != nil {
+		unlock()
+		console.Error("Cannot read config.toml", err)
+		return userPaths{}, nil, lockState{}, 1
+	}
 	return paths, unlock, state, 0
 }
 

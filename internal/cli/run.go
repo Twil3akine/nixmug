@@ -32,6 +32,8 @@ func Run(args []string) int {
 		info, _ := debug.ReadBuildInfo()
 		fmt.Println(buildLabel(releaseVersion, info))
 		return 0
+	case "config":
+		return configCommand(args[1:])
 	case "setup":
 		if len(args) != 1 {
 			return console.UsageError("setup takes no arguments")
@@ -63,11 +65,17 @@ func Run(args []string) int {
 	case "remove":
 		return removePackages(args[1:])
 	case "sync":
+		if len(args) == 2 && args[1] == "--dry-run" {
+			return previewSync(false)
+		}
 		if len(args) != 1 {
-			return console.UsageError("sync takes no arguments")
+			return console.UsageError("usage: mug sync [--dry-run]")
 		}
 		return syncPackages()
 	case "app":
+		if len(args) >= 3 && (args[1] == "install" || args[1] == "import") {
+			return registerApp(args[1:])
+		}
 		return macapp.Run(args[1:])
 	case "run":
 		return runPackageCLI(args[1:])

@@ -1,0 +1,196 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+
+	"github.com/BurntSushi/toml"
+
+	"nixmug/internal/userdir"
+)
+
+const maxConfigSize = 1 << 20
+
+func readConfigFile(paths userPaths) ([]byte, error) {
+	if _, err := os.Lstat(configPath(paths)); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err := configDirectory(paths, false); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	path := configPath(paths)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 {
+		return nil, errors.New("config.toml must be a regular file writable only by its owner")
+	}
+	if err := userdir.VerifyFileOwner(info, path); err != nil {
+		return nil, err
+	}
+
+	data, err := io.ReadAll(io.LimitReader(f, maxConfigSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxConfigSize {
+		return nil, errors.New("config.toml exceeds 1 MiB")
+	}
+	return data, nil
+}
+
+// A nil before means create exclusively. An editor may have saved during a build.
+func writeConfig(paths userPaths, before, after []byte) error {
+	if len(after) > maxConfigSize {
+		return errors.New("config.toml exceeds 1 MiB")
+	}
+	if err := configDirectory(paths, true); err != nil {
+		return err
+	}
+	path := configPath(paths)
+	f, err := os.CreateTemp(filepath.Dir(path), ".config-*.toml")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(after); err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if before == nil {
+		return os.Link(f.Name(), path)
+	}
+	actual, err := readConfigFile(paths)
+	if err != nil {
+		return err
+	}
+	if actual == nil || !bytes.Equal(actual, before) {
+		return errors.New("config.toml changed while NixMug was running. Review it and try again")
+	}
+	return os.Rename(f.Name(), path)
+}
+
+// Change one assignment in the normal one-line form. Reparse and compare the
+// entire document to refuse ambiguous syntax instead of reformatting user text.
+func (cfg *userConfig) edit(section, name, line string) (*userConfig, error) {
+	expected := make(map[string]map[string]any)
+	if _, err := toml.Decode(string(cfg.raw), &expected); err != nil {
+		return nil, err
+	}
+	if line == "" {
+		delete(expected[section], name)
+	} else {
+		if expected[section] == nil {
+			expected[section] = map[string]any{}
+		}
+		var entry map[string]any
+		if _, err := toml.Decode(line, &entry); err != nil {
+			return nil, err
+		}
+		expected[section][name] = entry[name]
+	}
+	newline := "\n"
+	if bytes.Contains(cfg.raw, []byte("\r\n")) {
+		newline = "\r\n"
+	}
+	lines := strings.Split(string(cfg.raw), newline)
+	inTable, found := false, false
+	for i, s := range lines {
+		stmt := strings.TrimSpace(s)
+		if strings.HasPrefix(stmt, "[") {
+			header, _, _ := strings.Cut(stmt, "#")
+			inTable = strings.TrimSpace(header) == "["+section+"]"
+			if inTable && line != "" {
+				lines[i] += newline + line
+				found = true
+				break
+			}
+		} else if inTable && line == "" {
+			key, _, ok := strings.Cut(stmt, "=")
+			if ok && strings.TrimSpace(key) == (toml.Key{name}).String() {
+				lines = append(lines[:i], lines[i+1:]...)
+				found = true
+				break
+			}
+		}
+	}
+	if !found && line != "" {
+		lines = append(lines, "["+section+"]", line, "")
+	}
+	data := []byte(strings.Join(lines, newline))
+	var actual map[string]map[string]any
+	if _, err := toml.Decode(string(data), &actual); err != nil || !reflect.DeepEqual(actual, expected) {
+		return nil, fmt.Errorf("cannot safely edit %s.%s. Use a single-line assignment under [%s] in config.toml", section, name, section)
+	}
+	return parseConfig(data)
+}
+
+func (cfg *userConfig) packageEdit(name string, state lockState) (*userConfig, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	spec, declared := cfg.packages[name]
+	record, installed := state.Packages[name]
+	if installed && declared {
+		return cfg, cfg.checkRecord(name, record)
+	}
+	if !installed && !declared {
+		return cfg, nil
+	}
+	line := ""
+	if installed {
+		spec = fromRecord(name, record)
+		line = spec.line(cfg.channel)
+	}
+	section := "packages"
+	if spec.Alias != "" {
+		section = "aliases"
+	}
+	return cfg.edit(section, name, line)
+}
+
+// Write intent first so a failed state write never releases a referenced root.
+// On failure revert only the exact text we wrote, never an intervening edit.
+func savePackageChange(paths userPaths, state lockState, name string) error {
+	cfg := paths.config
+	next, err := cfg.packageEdit(name, state)
+	if err != nil {
+		return err
+	}
+	if next == cfg {
+		return saveState(paths, state)
+	}
+	if err := writeConfig(paths, cfg.raw, next.raw); err != nil {
+		return err
+	}
+	if err := saveState(paths, state); err != nil {
+		return errors.Join(err, writeConfig(paths, next.raw, cfg.raw))
+	}
+	*cfg = *next
+	return nil
+}

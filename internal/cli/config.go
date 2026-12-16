@@ -1,0 +1,279 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"nixmug/internal/console"
+	"nixmug/internal/nix"
+	"nixmug/internal/userdir"
+)
+
+const defaultChannel = "nixpkgs-unstable"
+
+type packageSpec struct {
+	installRequest
+	channel string
+}
+
+type userConfig struct {
+	raw      []byte
+	channel  string
+	packages map[string]packageSpec
+	apps     map[string]string
+}
+
+func configPath(paths userPaths) string {
+	return filepath.Join(paths.Home, ".config", "nixmug", "config.toml")
+}
+
+func configCommand(args []string) int {
+	if len(args) > 1 || len(args) == 1 && args[0] != "path" && args[0] != "init" && args[0] != "check" {
+		return console.UsageError("usage: mug config [path | init | check]")
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		console.Error("Cannot locate configuration", err)
+		return 1
+	}
+	if len(args) == 0 || args[0] == "path" {
+		fmt.Println(configPath(paths))
+		return 0
+	}
+	if args[0] == "check" {
+		return previewSync(true)
+	}
+	unlock, err := lockUser(paths)
+	if err == nil {
+		defer unlock()
+		err = initConfig(paths)
+	}
+	if err != nil {
+		console.Error("Could not initialize config.toml", err)
+		return 1
+	}
+	fmt.Printf("Created %s\nReview your choices with mug sync --dry-run.\n", configPath(paths))
+	return 0
+}
+
+func fromRecord(name string, record packageRecord) packageSpec {
+	// loadState has already checked the constraint and alias.
+	condition, _ := packageRecordCondition(name, record)
+	return packageSpec{installRequest{Condition: condition, Alias: record.Alias}, packageNixpkgsRef(record)}
+}
+
+func (spec packageSpec) line(channel string) string {
+	value := strings.TrimPrefix(spec.Condition.Requested, "@")
+	key := "version"
+	if spec.Alias != "" {
+		value = spec.Condition.Name + spec.Condition.Requested
+		key = "package"
+	} else if value == "" {
+		value = "*"
+	}
+	rhs := strconv.Quote(value)
+	if spec.channel != channel {
+		if value == "*" {
+			rhs = fmt.Sprintf("{ channel = %q }", spec.channel)
+		} else {
+			rhs = fmt.Sprintf("{ %s = %q, channel = %q }", key, value, spec.channel)
+		}
+	}
+	return toml.Key{installIdentity(spec.installRequest)}.String() + " = " + rhs
+}
+
+func initConfig(paths userPaths) error {
+	state, err := loadState(paths)
+	if err != nil {
+		return err
+	}
+	apps, err := recordedApps()
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Preview edits with mug sync --dry-run, then run mug sync.\n[settings]\nchannel = %q\n", defaultChannel)
+	for _, section := range []string{"packages", "aliases"} {
+		fmt.Fprintf(&b, "\n[%s]\n", section)
+		for _, name := range sortedNames(state.Packages) {
+			spec := fromRecord(name, state.Packages[name])
+			if (spec.Alias != "") == (section == "aliases") {
+				fmt.Fprintln(&b, spec.line(defaultChannel))
+			}
+		}
+	}
+	fmt.Fprintln(&b, "\n[apps]")
+	for _, name := range sortedKeys(apps) {
+		fmt.Fprintf(&b, "%s = %q\n", toml.Key{name}.String(), apps[name])
+	}
+	data := []byte(b.String())
+	if _, err := parseConfig(data); err != nil {
+		return err
+	}
+	return writeConfig(paths, nil, data)
+}
+
+func sortedKeys[T any](m map[string]T) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func parseConfig(data []byte) (*userConfig, error) {
+	var tables map[string]map[string]any
+	if _, err := toml.Decode(string(data), &tables); err != nil {
+		return nil, err
+	}
+	cfg := &userConfig{raw: data, channel: defaultChannel, packages: make(map[string]packageSpec), apps: make(map[string]string)}
+	for section := range tables {
+		switch section {
+		case "settings", "packages", "aliases", "apps":
+		default:
+			return nil, fmt.Errorf("unknown config section %q", section)
+		}
+	}
+	for key, value := range tables["settings"] {
+		if key != "channel" {
+			return nil, fmt.Errorf("unknown setting %q", key)
+		}
+		channel, ok := value.(string)
+		if !ok || channel == "" || !nix.ValidRef(channel) {
+			return nil, errors.New("settings.channel must be nixpkgs-unstable or master")
+		}
+		cfg.channel = channel
+	}
+	for _, section := range []string{"packages", "aliases"} {
+		for _, name := range sortedKeys(tables[section]) {
+			if _, exists := cfg.packages[name]; exists {
+				return nil, fmt.Errorf("both a package and an alias are named %q", name)
+			}
+			spec, err := parseConfigPackage(name, tables[section][name], section == "aliases", cfg.channel)
+			if err != nil {
+				return nil, fmt.Errorf("%s.%s: %w", section, name, err)
+			}
+			cfg.packages[name] = spec
+		}
+	}
+	for name, value := range tables["apps"] {
+		source, ok := value.(string)
+		if !ok || !validAppSource(name, source) {
+			return nil, fmt.Errorf("invalid app or source in apps.%s", name)
+		}
+		cfg.apps[name] = source
+	}
+	return cfg, nil
+}
+
+func parseConfigPackage(name string, value any, alias bool, channel string) (packageSpec, error) {
+	var spec packageSpec
+	if !userdir.ValidName(name) || name == "mug" || name == "nixmug" {
+		return spec, errors.New("invalid or reserved name")
+	}
+	field := "version"
+	if alias {
+		field = "package"
+		spec.Alias = name
+	}
+	var target string
+	switch v := value.(type) {
+	case string:
+		target = v
+	case map[string]any:
+		if len(v) == 0 {
+			return spec, errors.New("empty package specification")
+		}
+		target = "*"
+		for k, val := range v {
+			s, ok := val.(string)
+			if !ok || s == "" {
+				return spec, fmt.Errorf("expected a string for %q", k)
+			}
+			switch k {
+			case "channel":
+				channel = s
+			case field:
+				target = s
+			default:
+				return spec, fmt.Errorf("unknown option %q", k)
+			}
+		}
+	default:
+		return spec, errors.New("expected a version string or options table")
+	}
+	if !nix.ValidRef(channel) || channel == "" {
+		return spec, errors.New("unknown nixpkgs channel")
+	}
+	if !alias {
+		if target == "*" {
+			target = name
+		} else {
+			target = name + "@" + target
+		}
+	}
+	condition, err := parsePackageVersionCondition(target)
+	if err != nil {
+		return spec, err
+	}
+	if !validNixAttribute(condition.Name) {
+		return spec, errors.New("invalid nixpkgs attribute")
+	}
+	if alias && condition.Kind == versionConditionNone {
+		return spec, errors.New("aliases require a version such as nodejs@22")
+	}
+	spec.Condition = condition
+	spec.channel = channel
+	return spec, nil
+}
+
+func (cfg *userConfig) requested(req installRequest) packageSpec {
+	defaultRef := defaultChannel
+	if cfg != nil {
+		if spec, ok := cfg.packages[installIdentity(req)]; ok {
+			return spec
+		}
+		defaultRef = cfg.channel
+	}
+	return packageSpec{req, defaultRef}
+}
+
+func (cfg *userConfig) checkRecord(name string, record packageRecord) error {
+	if cfg == nil {
+		return nil
+	}
+	if spec, ok := cfg.packages[name]; ok && spec != fromRecord(name, record) {
+		return fmt.Errorf("%s differs from its locked request. The installed version was kept. Restore the declaration or run mug remove %s followed by mug sync to replace it", name, name)
+	}
+	return nil
+}
+
+func readConfig(paths userPaths) (*userConfig, error) {
+	data, err := readConfigFile(paths)
+	if err != nil || data == nil {
+		return nil, err
+	}
+	return parseConfig(data)
+}
+
+func configDirectory(paths userPaths, create bool) error {
+	for _, path := range []string{filepath.Join(paths.Home, ".config"), filepath.Dir(configPath(paths))} {
+		if create {
+			if err := os.Mkdir(path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+				return err
+			}
+		}
+		if err := userdir.VerifyDirectory(path, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}

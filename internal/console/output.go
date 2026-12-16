@@ -21,11 +21,12 @@ Inspect software
              [--offline | --registries] [--json]
 
 Manage CLI tools
+  mug config [path | init | check]      Locate, create, or validate config.toml
   mug setup                             Check Nix or ask before installing it
   mug install NAME... [--as COMMAND]    Install packages or alias a version
   mug upgrade [NAME... | --all]         Update managed CLI tools, except pins
   mug rollback NAME                     Switch to the previous recorded version
-  mug sync                              Rebuild recorded commands and check apps
+  mug sync [--dry-run]                  Preview or apply config.toml and repair commands
   mug run NAME [ARGS...]                Run the recorded package through Nix
   mug remove NAME...                    Remove managed CLI tools
   mug migrate COMMAND                   Preview a switch from global npm to NixMug

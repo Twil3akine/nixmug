@@ -88,7 +88,7 @@ A successful adoption keeps one previous restore record. It does not replace the
 
 ## Sync and restore
 
-`mug sync` rebuilds CLI tools and reports app state. `mug app sync [NAME]` checks recorded apps, leaves existing bundles in place, and can restore missing managed copies. A missing or mismatched external app is reported and left alone.
+`mug sync` checks app state and applies missing catalog and Cask declarations from [config.toml](cli.md#configuration), if present. `mug app sync [NAME]` checks recorded apps, leaves existing bundles in place, and can restore missing managed copies. A missing or mismatched external app is reported and left alone.
 
 ```sh
 mug app restore nani

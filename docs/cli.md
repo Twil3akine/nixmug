@@ -62,6 +62,38 @@ Filter by a package name, alias, or command. For example, `rg` selects its owner
 
 If an operation on several packages fails partway through, check the per-package messages before retrying. Independent targets can succeed. A nonzero exit code can also indicate cleanup work left after a record was saved.
 
+## Configuration
+
+Run `mug config init` once to create `~/.config/nixmug/config.toml` from your current CLI and app records. It refuses to replace an existing file. `mug config` or `mug config path` prints the absolute path. You can also create the file yourself.
+
+```toml
+[settings]
+channel = "nixpkgs-unstable"
+
+[packages]
+ripgrep = "*"
+codex = { channel = "master" }
+nodejs = "24"
+
+[aliases]
+node22 = "nodejs@22"
+rg14 = "ripgrep@14.1.1"
+
+[apps]
+paco = "catalog"
+rectangle = "cask"
+```
+
+A star follows the selected channel. Quote version numbers. An alias can specify its own channel with `node22 = { package = "nodejs@22", channel = "master" }`. Supported channels are `nixpkgs-unstable` and `master`.
+
+1. Edit the file and run `mug sync --dry-run` or `mug config check`. This compares the declarations and local records without contacting providers.
+2. Run `mug setup` if Nix is missing. Run `mug sync` to install missing entries and repair broken CLI links. Existing CLI tools keep their locked revisions. On a new Mac, an unpinned request resolves from the current channel.
+3. Use `mug upgrade` to fetch newer CLI versions. Removing a line never uninstalls a package. Use `mug remove NAME` to retire it. If you edited a channel or version, sync stops at the conflict. To replace that tool explicitly, remove the old package and sync again. The edited declaration stays in the file.
+
+With a config file, successful CLI installs, npm migrations, removals and new app registrations also update the corresponding entries. Use one assignment per line under a named section for automatic edits. NixMug checks that edits leave unrelated values intact. If the file changes during an edit, review it before retrying. Keep the file in a user-owned directory and avoid symlinks. Without a config file, the original lock-only workflow still works.
+
+In `[apps]`, `"catalog"` and `"cask"` request a supported [NixMug app install](apps.md). An existing import uses `"import"` and a managed direct download uses `"dmg"`. These last two refer to local recovery records. They omit private paths and URLs. On a new Mac, use the original source with `mug app import` or `mug app install`. An import always stays in place.
+
 ## Versions and aliases
 
 ```sh
@@ -118,6 +150,7 @@ NixMug switches only the selected npm link. The npm package, settings, and other
 
 | Location | Purpose |
 | --- | --- |
+| `~/.config/nixmug/config.toml` | Optional editable package requests, aliases and app sources |
 | `~/.local/share/nixmug/cli/nixmug` | NixMug executable built by `install.sh` |
 | `~/.local/share/nixmug/nixmug.lock` | CLI revisions, outputs, commands, and recovery history |
 | `~/.local/share/nixmug/` | [Garbage collector roots](https://nix.dev/manual/nix/stable/command-ref/nix-store/realise) that keep selected Nix outputs available |

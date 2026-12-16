@@ -1,0 +1,257 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"nixmug/internal/cask"
+	"nixmug/internal/console"
+	"nixmug/internal/macapp"
+	"nixmug/internal/userdir"
+)
+
+func previewSync(requireFile bool) int {
+	paths, err := pathsForUser()
+	if err == nil {
+		paths.config, err = readConfig(paths)
+	}
+	if err != nil {
+		console.Error("Cannot read config.toml", err)
+		return 1
+	}
+	state, err := loadState(paths)
+	if err != nil {
+		console.Error("Cannot read package records", err)
+		return 1
+	}
+	if paths.config == nil {
+		fmt.Printf("No config.toml. Run mug config init to declare your %d locked packages.\n", len(state.Packages))
+		if requireFile {
+			return 1
+		}
+		fmt.Println("Without a configuration, mug sync rebuilds all locked CLI packages.")
+		return 0
+	}
+	return syncConfigured(paths, state, true)
+}
+
+func syncConfigured(paths userPaths, state lockState, preview bool) int {
+	cfg := paths.config
+	fmt.Println(configPath(paths))
+	var missing []installRequest
+	var repair []string
+	failed := false
+	for _, name := range sortedKeys(cfg.packages) {
+		spec := cfg.packages[name]
+		rec, exists := state.Packages[name]
+		if !exists {
+			fmt.Printf("  Install  %s (%s)\n", spec.line(defaultChannel), spec.channel)
+			missing = append(missing, spec.installRequest)
+			continue
+		}
+		if err := cfg.checkRecord(name, rec); err != nil {
+			console.Error("Conflict", err)
+			failed = true
+			continue
+		}
+		needs, err := needsRepair(paths, name, rec)
+		if err != nil {
+			console.Error("Cannot sync "+name, err)
+			failed = true
+			continue
+		}
+		if needs {
+			fmt.Println("  Repair  " + name)
+			repair = append(repair, name)
+		}
+	}
+	for _, name := range sortedNames(state.Packages) {
+		if _, ok := cfg.packages[name]; !ok {
+			fmt.Printf("  Keep    %s (undeclared, remove explicitly with mug remove %s)\n", name, name)
+		}
+	}
+	apps, err := recordedApps()
+	if err != nil {
+		console.Error("Cannot verify app records", err)
+		return 1
+	}
+	var addApps []string
+	for _, name := range sortedKeys(cfg.apps) {
+		want := cfg.apps[name]
+		if source, ok := apps[name]; ok {
+			if source != want {
+				fmt.Fprintf(os.Stderr, "App %s uses %s, config.toml requests %s. Keeping the existing copy.\n", name, source, want)
+				failed = true
+			}
+			continue
+		}
+		if want == "import" || want == "dmg" {
+			fmt.Fprintf(os.Stderr, "Missing restore record for %s. Use mug app import or mug app install with the original source.\n", name)
+			failed = true
+			continue
+		}
+		catalog, err := macapp.LoadCatalog()
+		entry, builtin := catalog[name]
+		if err != nil || builtin != (want == "catalog") {
+			fmt.Fprintf(os.Stderr, "Cannot verify the requested %s source for %s.\n", want, name)
+			failed = true
+			continue
+		}
+		if builtin && existingApp(paths.Home, entry.BundleName) {
+			fmt.Fprintf(os.Stderr, "%s is already installed. Use mug app import with the existing path.\n", name)
+			failed = true
+			continue
+		}
+		fmt.Printf("  Install app  %s (%s)\n", name, want)
+		addApps = append(addApps, name)
+	}
+	fmt.Printf("Configured: %d CLI packages, %d apps. Pending: %d installs, %d repairs.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair))
+	if preview || failed {
+		return exitCode(failed)
+	}
+	if len(repair) > 0 && rebuildPackages(paths, &state, repair) != 0 {
+		failed = true
+	}
+	if len(missing) > 0 && installRequests(paths, state, missing, false) != 0 {
+		failed = true
+	}
+	for _, name := range addApps {
+		if macapp.Run([]string{"install", name}) != 0 {
+			failed = true
+		}
+	}
+	return exitCode(failed)
+}
+
+func needsRepair(paths userPaths, name string, rec packageRecord) (bool, error) {
+	if err := verifyPackageRoot(paths, name, rec); err != nil {
+		return false, err
+	}
+	repair := false
+	for _, cmd := range rec.Commands {
+		path := filepath.Join(paths.BinDir, cmd)
+		target := commandTarget(paths, name, rec, cmd)
+		actual, err := os.Readlink(path)
+		if errors.Is(err, os.ErrNotExist) {
+			repair = true
+			continue
+		}
+		if err != nil || actual != target {
+			return false, fmt.Errorf("will not replace an unrelated file or link: %s", path)
+		}
+		if info, err := os.Stat(target); errors.Is(err, os.ErrNotExist) {
+			repair = true
+		} else if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+			return false, fmt.Errorf("cannot verify executable: %s", path)
+		}
+	}
+	return repair, nil
+}
+
+func validAppSource(name, source string) bool {
+	if !userdir.ValidName(name) && !cask.ValidToken(name) {
+		return false
+	}
+	switch source {
+	case "cask":
+		return cask.ValidToken(name)
+	case "catalog", "import", "dmg":
+		return true
+	}
+	return false
+}
+
+func recordedApps() (map[string]string, error) {
+	records, warnings := macapp.InventoryRecords()
+	if len(warnings) != 0 {
+		return nil, errors.New(strings.Join(warnings, ", "))
+	}
+	out := make(map[string]string)
+	for _, r := range records {
+		switch {
+		case r.Placement == "external":
+			out[r.Name] = "import"
+		case r.SourceKind == "homebrew-cask" || r.SourceToken != "":
+			out[r.Name] = "cask"
+		case r.SourceKind == "catalog":
+			out[r.Name] = "catalog"
+		default:
+			out[r.Name] = "dmg"
+		}
+	}
+	return out, nil
+}
+
+func existingApp(home, bundle string) bool {
+	for _, dir := range []string{"/Applications", filepath.Join(home, "Applications"), filepath.Join(home, "Applications", "Home Manager Apps")} {
+		if _, err := os.Lstat(filepath.Join(dir, bundle)); !errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
+// The app manager checks the bundle and chooses the managed name. Only record
+// a confirmed addition. Direct sources and local paths remain in private state.
+func registerApp(args []string) int {
+	paths, err := pathsForUser()
+	if err != nil {
+		console.Error("Cannot locate configuration", err)
+		return 1
+	}
+	cfg, err := readConfig(paths)
+	if err != nil {
+		console.Error("Cannot read config.toml", err)
+		return 1
+	}
+	if cfg == nil {
+		return macapp.Run(args)
+	}
+	unlock, err := lockUser(paths)
+	if err != nil {
+		console.Error("Cannot lock user state", err)
+		return 1
+	}
+	defer unlock()
+	before, err := recordedApps()
+	if err != nil {
+		console.Error("Cannot read app records", err)
+		return 1
+	}
+	if code := macapp.Run(args); code != 0 {
+		return code
+	}
+	after, err := recordedApps()
+	if err != nil {
+		console.Error("Check the new app record before editing config.toml", err)
+		return 1
+	}
+	for name, source := range after {
+		if _, ok := before[name]; ok {
+			continue
+		}
+		if want, ok := cfg.apps[name]; ok {
+			if want != source {
+				fmt.Fprintf(os.Stderr, "App %s was recorded as %s. Review the conflicting entry in config.toml.\n", name, source)
+				return 1
+			}
+			continue
+		}
+		line := fmt.Sprintf("%s = %q", toml.Key{name}.String(), source)
+		next, err := cfg.edit("apps", name, line)
+		if err == nil {
+			err = writeConfig(paths, cfg.raw, next.raw)
+		}
+		if err != nil {
+			console.Error("App recorded. Add this line under [apps] in config.toml: "+line, err)
+			return 1
+		}
+		cfg = next
+	}
+	return 0
+}

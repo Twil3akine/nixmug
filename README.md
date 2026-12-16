@@ -92,6 +92,16 @@ Rerun the same installation command or run `./install.sh` from an updated checko
 
 </details>
 
+## Keep your setup in one file
+
+```sh
+mug config init
+mug config
+mug sync --dry-run
+```
+
+Edit [`~/.config/nixmug/config.toml`](docs/cli.md#configuration) and run `mug sync`. NixMug installs missing tools, retains locked versions, and leaves undeclared tools in place. To uninstall a package, use `mug remove NAME`.
+
 ## Check first, then choose what to update
 
 If you updated Codex through npm and your terminal still runs an older version, start here.

@@ -8,7 +8,8 @@ trap 'rm -rf "$work"' 0
 trap 'exit 1' HUP INT TERM
 go_bin=$(go env GOROOT)/bin
 GOCACHE=$(go env GOCACHE)
-export GOCACHE GOTOOLCHAIN=local
+GOMODCACHE=$(go env GOMODCACHE)
+export GOCACHE GOMODCACHE GOTOOLCHAIN=local
 export HOME="$work/home" TMPDIR="$work/temp dir"
 export PATH="$work/tools:$HOME/.local/bin:$go_bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export NIXMUG_TEST_SOURCE="$source_dir"
@@ -24,7 +25,7 @@ while [ "$#" -gt 2 ]; do shift; done
 test "$1" = https://github.com/Twil3akine/nixmug.git
 mkdir "$2"
 cd "$NIXMUG_TEST_SOURCE"
-cp -R apps internal main.go go.mod install.sh "$2/"
+cp -R apps internal main.go go.mod go.sum install.sh "$2/"
 GIT
 chmod 700 "$work/tools/git"
 cd "$work/unrelated"

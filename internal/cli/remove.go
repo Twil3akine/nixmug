@@ -63,7 +63,12 @@ func removePackages(names []string) int {
 		}
 		updated := cloneState(state)
 		delete(updated.Packages, name)
-		if err := saveState(paths, updated); err != nil {
+		savePaths := paths
+		if paths.config.checkRecord(name, old) != nil {
+			// An edited declaration requests a replacement on the next sync.
+			savePaths.config = nil
+		}
+		if err := savePackageChange(savePaths, updated, name); err != nil {
 			if rollbackErr := rollback(); rollbackErr != nil {
 				console.Error("Failed to roll back command links", rollbackErr)
 				if restored {

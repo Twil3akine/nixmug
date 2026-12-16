@@ -48,6 +48,11 @@ func upgrade(names []string) int {
 			failed = true
 			continue
 		}
+		if err := paths.config.checkRecord(name, record); err != nil {
+			console.Error("Cannot upgrade "+name, err)
+			failed = true
+			continue
+		}
 		known = append(known, name)
 		condition, err := packageRecordCondition(name, record)
 		if err != nil {

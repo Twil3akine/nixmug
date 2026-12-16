@@ -19,7 +19,7 @@ func install(names []string) int {
 	for _, parseErr := range parseFailures {
 		fmt.Fprintf(os.Stderr, "%v\n", parseErr)
 	}
-	retryNames := make([]string, 0)
+
 	if len(requests) == 0 {
 		return 1
 	}
@@ -33,22 +33,13 @@ func install(names []string) int {
 	}
 	defer unlock()
 
-	needLatest := false
-	for _, request := range requests {
-		if _, exists := state.Packages[installIdentity(request)]; !exists {
-			needLatest = true
-		}
-	}
-	latest := ""
-	var latestErr error
-	if needLatest {
-		latest, latestErr = nix.LatestRevision()
-		if latestErr != nil {
-			console.Error("Could not fetch the latest nixpkgs revision", latestErr)
-			failed = true
-		}
-	}
+	return installRequests(paths, state, requests, failed)
+}
 
+func installRequests(paths userPaths, state lockState, requests []installRequest, failed bool) int {
+	retryNames := make([]string, 0)
+	revisions := map[string]string{}
+	failures := map[string]error{}
 	for _, request := range requests {
 		condition := request.Condition
 		name := installIdentity(request)
@@ -57,6 +48,12 @@ func install(names []string) int {
 			retry += " --as " + request.Alias
 		}
 		old, exists := state.Packages[name]
+		spec := paths.config.requested(request)
+		if spec.installRequest != request || (exists && paths.config.checkRecord(name, old) != nil) {
+			fmt.Fprintf(os.Stderr, "%s conflicts with config.toml. Review mug sync --dry-run before installing.\n", name)
+			failed = true
+			continue
+		}
 		if exists {
 			if old.VersionSpec != condition.Requested || old.Alias != request.Alias || (request.Alias != "" && old.PackageName != condition.Name) {
 				console.Error(name+" is already managed with different options and was not installed", errors.New("The requested options differ from the existing NixMug record. Remove the current package and try again."))
@@ -71,7 +68,16 @@ func install(names []string) int {
 				continue
 			}
 		}
-		if !exists && latestErr != nil {
+		ref := spec.channel
+		if !exists && revisions[ref] == "" && failures[ref] == nil {
+			revisions[ref], failures[ref] = nix.LatestRevisionForRef(ref)
+			if failures[ref] != nil {
+				console.Error("Could not fetch the latest nixpkgs revision", failures[ref])
+			}
+		}
+		latest := revisions[ref]
+		if !exists && failures[ref] != nil {
+			failed = true
 			retryNames = append(retryNames, retry)
 			continue
 		}
@@ -125,6 +131,9 @@ func install(names []string) int {
 				continue
 			}
 		}
+		if !exists && ref != defaultChannel {
+			newRecord.NixpkgsRef = ref
+		}
 		if exists && old.Migration != nil {
 			newRecord.Migration = old.Migration
 		}
@@ -154,7 +163,7 @@ func install(names []string) int {
 		}
 		updated := cloneState(state)
 		updated.Packages[name] = newRecord
-		if err := saveState(paths, updated); err != nil {
+		if err := savePackageChange(paths, updated, name); err != nil {
 			if rollbackErr := rollback(); rollbackErr != nil {
 				console.Error("Failed to roll back command links", rollbackErr)
 			}

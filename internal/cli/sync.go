@@ -22,9 +22,17 @@ func syncPackages() int {
 		return code
 	}
 	defer unlock()
+	if paths.config != nil {
+		return syncConfigured(paths, state, false)
+	}
+	return rebuildPackages(paths, &state, sortedNames(state.Packages))
+}
+
+func rebuildPackages(paths userPaths, current *lockState, targets []string) int {
+	state := *current
 	failed := false
 	failedPackages := false
-	for _, name := range sortedNames(state.Packages) {
+	for _, name := range targets {
 		record := state.Packages[name]
 		if err := verifyPackageRoot(paths, name, record); err != nil {
 			console.Error("Could not verify the GC root for "+name, err)
@@ -63,6 +71,7 @@ func syncPackages() int {
 			continue
 		}
 		state = updated
+		*current = state
 		fmt.Printf("%s rebuilt (%s)\n", name, shortRevision(record.Revision))
 		if err := forgetRoot(paths, record.Root, record.Output); err != nil {
 			reportRootCleanupFailure(paths, name, record, err)

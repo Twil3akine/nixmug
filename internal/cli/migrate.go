@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -285,7 +286,12 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 		return 1
 	}
 
-	revision, err := nix.LatestRevision()
+	spec := paths.config.requested(installRequest{Condition: packageVersionCondition{Name: nixAttribute}})
+	if spec.Alias != "" || spec.Condition.Requested != "" {
+		fmt.Fprintln(os.Stderr, "The version or alias in config.toml conflicts with this migration.")
+		return 1
+	}
+	revision, err := nix.LatestRevisionForRef(spec.channel)
 	if err != nil {
 		console.Error("Could not fetch the latest nixpkgs revision. No changes were made", err)
 		return 1
@@ -327,17 +333,33 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 	}
 	publicPath := filepath.Join(paths.BinDir, command)
 	target := commandTarget(paths, nixAttribute, newRecord, command)
+	if spec.channel != defaultChannel {
+		newRecord.NixpkgsRef = spec.channel
+	}
 	newRecord.Migration = &backup
 	updated := cloneState(state)
 	updated.Version = lockVersion
 	updated.Packages[nixAttribute] = newRecord
-	if err := saveState(paths, updated); err != nil {
+	var previousConfig []byte
+	if paths.config != nil {
+		previousConfig = paths.config.raw
+	}
+	if err := savePackageChange(paths, updated, nixAttribute); err != nil {
 		discardMigrationRoot(paths, nixAttribute, newRecord)
 		console.Error("Failed to save NixMug state. The npm installation is unchanged", err)
 		return 1
 	}
+	undoMigration := func() error {
+		if err := rollbackMigration(paths, original, updated, newRecord, publicPath, target); err != nil {
+			return err
+		}
+		if paths.config != nil && !bytes.Equal(paths.config.raw, previousConfig) {
+			return writeConfig(paths, paths.config.raw, previousConfig)
+		}
+		return nil
+	}
 	if err := os.Symlink(target, publicPath); err != nil {
-		rollbackErr := rollbackMigration(paths, original, updated, newRecord, publicPath, target)
+		rollbackErr := undoMigration()
 		if rollbackErr != nil {
 			console.Error("Could not create the NixMug link. Automatic recovery was incomplete", errors.Join(err, rollbackErr))
 		} else {
@@ -348,7 +370,7 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 
 	if err := removeMigrationSource(backup, os.Geteuid()); err != nil {
 		if verifyMigrationSourceIdentity(backup, os.Geteuid()) == nil {
-			rollbackErr := rollbackMigration(paths, original, updated, newRecord, publicPath, target)
+			rollbackErr := undoMigration()
 			if rollbackErr != nil {
 				console.Error("Could not switch the selected npm link. Automatic recovery was incomplete", errors.Join(err, rollbackErr))
 			} else {
@@ -366,7 +388,7 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 			fmt.Fprintf(os.Stderr, "Verification failed after switching. NixMug could not restore the npm link and kept its own link and recovery record. Check the npm path %s and the NixMug path %s. Once recovered, run mug remove %s. Restore error: %v\n", backup.Path, publicPath, console.ShellQuote(nixAttribute), restoreErr)
 			return 1
 		}
-		rollbackErr := rollbackMigration(paths, original, updated, newRecord, publicPath, target)
+		rollbackErr := undoMigration()
 		if rollbackErr != nil {
 			fmt.Fprintf(os.Stderr, "Verification failed after switching. The original link was restored, but NixMug could not finish rolling back. Check the link at %s and the recovery record at %s. Rollback error: %v\n", publicPath, paths.LockFile, rollbackErr)
 			return 1
