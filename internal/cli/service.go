@@ -1,0 +1,304 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+
+	"nixmug/internal/backup"
+	"nixmug/internal/console"
+	"nixmug/internal/userdir"
+)
+
+const serviceHelp = `mug service list
+mug service import (--all | LABEL...) [--apply]
+mug service start|stop|restart LABEL [--apply]
+
+Manage existing LaunchAgents in your own GUI login session. Import saves
+only the label and a digest. Start and stop leave login settings unchanged.
+`
+
+type userService struct {
+	label, path, digest, state, loadedPath string
+	loaded, onLoad                         bool
+}
+
+func validServiceLabel(name string) bool {
+	return len(name) <= 255 && validCommand(name) && !strings.HasPrefix(name, "com.apple.")
+}
+
+func parseServices(table map[string]any) (map[string]string, error) {
+	out := map[string]string{}
+	for label, raw := range table {
+		digest, ok := raw.(string)
+		if !ok || !validServiceLabel(label) || !backup.ValidID(digest) {
+			return nil, fmt.Errorf("invalid LaunchAgent %q", label)
+		}
+		out[label] = digest
+	}
+	return out, nil
+}
+
+func serviceDomain() string { return fmt.Sprintf("gui/%d", os.Getuid()) }
+
+func inspectService(home, label string) (userService, error) {
+	var s userService
+	if runtime.GOOS != "darwin" || !validServiceLabel(label) || os.Geteuid() == 0 {
+		return s, errors.New("expected an unprivileged macOS user agent")
+	}
+	dir := filepath.Join(home, "Library", "LaunchAgents")
+	if real, err := filepath.EvalSymlinks(dir); err != nil || real != dir || userdir.VerifyDirectory(dir, false) != nil {
+		return s, errors.New("cannot verify LaunchAgents directory")
+	}
+	s.label, s.path = label, filepath.Join(dir, label+".plist")
+	f, err := os.OpenFile(s.path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return s, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || userdir.VerifyFileOwner(st, s.path) != nil {
+		return s, errors.New("unsafe plist ownership or permissions")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, (1<<20)+1))
+	if err != nil || len(data) > 1<<20 {
+		return s, errors.New("cannot read plist up to 1 MiB")
+	}
+	cmd := exec.Command("/usr/bin/plutil", "-convert", "json", "-o", "-", "-")
+	cmd.Stdin = bytes.NewReader(data)
+	b, err := cmd.Output()
+	var job struct {
+		Label, Program   string
+		ProgramArguments []string
+		RunAtLoad        bool
+	}
+	if err != nil || json.Unmarshal(b, &job) != nil || job.Label != label {
+		return s, errors.New("no matching LaunchAgent label")
+	}
+	program := job.Program
+	if program == "" && len(job.ProgramArguments) > 0 {
+		program = job.ProgramArguments[0]
+	}
+	info, err := os.Stat(program)
+	if !filepath.IsAbs(program) || err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
+		return s, errors.New("requires an existing absolute executable")
+	}
+	s.digest = fmt.Sprintf("%x", sha256.Sum256(data))
+	s.onLoad = job.RunAtLoad
+	// launchctl print includes environment variables. Do not log or save it.
+	output, err := exec.Command("/bin/launchctl", "print", serviceDomain()+"/"+label).Output()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 113 && bytes.Contains(exit.Stderr, []byte("Could not find service")) {
+			s.state = "unloaded"
+			return s, nil
+		}
+		return s, errors.New("cannot determine the GUI session state")
+	}
+	s.loaded = true
+	for _, line := range strings.Split(string(output), "\n") {
+		if v, ok := strings.CutPrefix(line, "\tpath = "); ok {
+			s.loadedPath = v
+		}
+		if v, ok := strings.CutPrefix(line, "\tstate = "); ok && safeInventoryText(v) {
+			s.state = v
+		}
+	}
+	if s.loadedPath == "" || s.state == "" {
+		return s, errors.New("cannot verify loaded LaunchAgent")
+	}
+	if s.loadedPath != s.path {
+		return s, errors.New("loaded from another definition")
+	}
+	return s, nil
+}
+
+func serviceCommand(args []string) int {
+	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
+		fmt.Print(serviceHelp)
+		return 0
+	}
+	action := args[0]
+	names, apply, err := selection(args[1:])
+	switch action {
+	case "list":
+		if len(args) != 1 {
+			return console.UsageError(serviceHelp)
+		}
+		err = nil
+	case "import":
+	case "start", "stop", "restart":
+		if len(names) != 1 {
+			return console.UsageError(serviceHelp)
+		}
+	default:
+		return console.UsageError(serviceHelp)
+	}
+	if err != nil {
+		return console.UsageError(serviceHelp)
+	}
+	paths, err := configuredPaths()
+	if err == nil {
+		if action == "list" || action == "import" {
+			err = discoverServices(paths, names, action, apply)
+		} else {
+			err = controlService(paths, names[0], action, apply)
+		}
+	}
+	if err != nil {
+		console.Error("LaunchAgent", err)
+		return 1
+	}
+	return 0
+}
+
+func discoverServices(paths userPaths, names []string, action string, apply bool) error {
+	all := len(names) == 0
+	if all {
+		files, err := os.ReadDir(filepath.Join(paths.Home, "Library/LaunchAgents"))
+		if err != nil {
+			return err
+		}
+		found := map[string]bool{}
+		for _, f := range files {
+			label, ok := strings.CutSuffix(f.Name(), ".plist")
+			if ok && validServiceLabel(label) {
+				found[label] = true
+			}
+		}
+		for label := range paths.config.services {
+			found[label] = true
+		}
+		names = sortedKeys(found)
+	}
+	add := map[string]string{}
+	for _, label := range names {
+		s, err := inspectService(paths.Home, label)
+		if err != nil {
+			if !all {
+				return err
+			}
+			fmt.Printf("  %-41s skipped (%s)\n", label, err)
+			continue
+		}
+		status := "available"
+		old := paths.config.services[label]
+		switch {
+		case old == s.digest:
+			status = "managed"
+		case old != "":
+			status = "changed"
+		}
+		fmt.Printf("  %-41s %-13s %s\n", label, s.state, status)
+		if action == "import" && old != s.digest && (!all || old == "") {
+			add[label] = s.digest
+		}
+	}
+	if action == "list" {
+		return nil
+	}
+	if !apply {
+		fmt.Printf("Preview: %d LaunchAgents. Add --apply to record their definitions.\n", len(add))
+		return nil
+	}
+	if err := saveDeclarations(paths, "services", add); err != nil {
+		return err
+	}
+	fmt.Printf("Recorded %d LaunchAgents. No jobs were started or stopped.\n", len(add))
+	return nil
+}
+
+func serviceSteps(s userService, action string) [][]string {
+	domain := serviceDomain()
+	target := domain + "/" + s.label
+	var steps [][]string
+	if s.loaded && action != "start" {
+		steps = append(steps, []string{"bootout", target})
+	}
+	if action != "stop" {
+		if !s.loaded || action == "restart" {
+			steps = append(steps, []string{"bootstrap", domain, s.path})
+			if s.onLoad {
+				return steps
+			}
+		} else if s.state == "running" {
+			return nil
+		}
+		steps = append(steps, []string{"kickstart", target})
+	}
+	return steps
+}
+
+func serviceInventory(paths userPaths, cfg *userConfig) []inventoryItem {
+	var items []inventoryItem
+	for _, label := range sortedKeys(cfg.services) {
+		s, err := inspectService(paths.Home, label)
+		it := inventoryItem{Kind: "service", Source: "launchd", Name: label, Path: s.path, Managed: true, Status: "reference", Via: "launchctl", Next: "Check with mug service list", Version: s.state}
+		if err != nil {
+			it.Status, it.Changed, it.Next = "unknown", true, err.Error()
+		} else if s.digest != cfg.services[label] {
+			it.Status, it.Changed, it.Next = "changed", true, "Review with mug service import "+label
+		}
+		items = append(items, it)
+	}
+	return items
+}
+
+func controlService(paths userPaths, label, action string, apply bool) error {
+	s, err := inspectService(paths.Home, label)
+	if err != nil {
+		return err
+	}
+	if paths.config.services[label] != s.digest {
+		return errors.New("review this definition with mug service import " + label)
+	}
+	steps := serviceSteps(s, action)
+	if len(steps) == 0 {
+		fmt.Println("No session changes needed.")
+		return nil
+	}
+	for _, step := range steps {
+		fmt.Println("  launchctl", strings.Join(step, " "))
+	}
+	if !apply {
+		fmt.Println("Preview only. Add --apply to confirm.")
+		return nil
+	}
+	fmt.Fprint(os.Stderr, "This may interrupt a job or run the registered program. Continue? [yes/no] ")
+	if !confirmMigrationPrompt(bufio.NewReader(os.Stdin)) {
+		fmt.Println("Canceled.")
+		return nil
+	}
+	for i, step := range steps {
+		cfg, err := readConfig(paths)
+		if err != nil || cfg == nil || cfg.services[label] != s.digest {
+			return errors.New("service declaration changed")
+		}
+		current, err := inspectService(paths.Home, label)
+		if err != nil || current.digest != s.digest || i == 0 && current.loaded != s.loaded || (step[0] == "bootstrap") == current.loaded {
+			return errors.New("service changed, check mug service list")
+		}
+		if step[0] == "kickstart" && current.state == "running" {
+			continue
+		}
+		if err := exec.Command("/bin/launchctl", step...).Run(); err != nil {
+			return fmt.Errorf("launchctl %s failed: %w. Check mug service list", step[0], err)
+		}
+	}
+	current, err := inspectService(paths.Home, label)
+	if err != nil || current.loaded != (action != "stop") || current.digest != s.digest {
+		return errors.New("cannot confirm the new session state")
+	}
+	fmt.Println(label, current.state)
+	return nil
+}

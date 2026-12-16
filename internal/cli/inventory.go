@@ -103,6 +103,7 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 	} else if cfg != nil {
 		items = collectRecovery(ctx, paths, cfg, &report, items)
 		items = storeInventory(items, cfg.storeApps)
+		items = append(items, serviceInventory(paths, cfg)...)
 		for name, rec := range cfg.installers {
 			it := inventoryItem{Name: name, Source: "nixmug-pkg", Kind: "installer", Version: rec.Receipts[name], Path: rec.Root(paths.StateDir), Status: "reference", Via: "pkgutil", Next: "Receipts match. Verify the PKG with mug pkg restore " + name}
 			if _, err := rec.StorePath(paths.StateDir); err != nil {

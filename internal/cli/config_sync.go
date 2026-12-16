@@ -114,6 +114,15 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		addApps = append(addApps, name)
 	}
 	fmt.Printf("Configured: %d CLI packages, %d apps. Pending: %d installs, %d repairs.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair))
+	if len(cfg.services) > 0 {
+		fmt.Printf("  LaunchAgents  %d declarations. Inspect with mug service list.\n", len(cfg.services))
+		for _, it := range serviceInventory(paths, cfg) {
+			if it.Changed {
+				fmt.Printf("    %s  %s\n", it.Name, it.Next)
+				incomplete = true
+			}
+		}
+	}
 	if len(cfg.storeApps) > 0 {
 		apps, err := storeApps(paths)
 		if err != nil {

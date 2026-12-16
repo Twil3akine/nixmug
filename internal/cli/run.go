@@ -39,6 +39,8 @@ func Run(args []string) int {
 		return installerCommand(args[1:])
 	case "store":
 		return storeCommand(args[1:])
+	case "service":
+		return serviceCommand(args[1:])
 	case "setup":
 		if len(args) != 1 {
 			return console.UsageError("setup takes no arguments")

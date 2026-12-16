@@ -138,6 +138,19 @@ mug sync --external --dry-run
 
 Native package managers can run scripts, request administrator access, and restart apps. Review the proposed commands before confirming. Provider updates have no NixMug version pin or rollback.
 
+## User services
+
+```sh
+mug service list
+mug service import --all
+mug service import --all --apply
+mug service restart local.example
+```
+
+NixMug reads existing macOS LaunchAgents under `~/Library/LaunchAgents`. It saves only a label and a SHA-256 digest under `[services]`. It never copies launch arguments or environment variables to the configuration. `mug update` reports changes to registered definitions. Review the plist and run `mug service import LABEL --apply` to approve a change. A bulk import only adds new labels.
+
+`start`, `stop` and `restart` preview a single job in the current GUI session. Add `--apply` and confirm to use `launchctl`. Stopping a job unloads it until it is started or the user logs in again. These commands leave the plist, login settings and system daemons alone. A job loaded from a different definition stays with its existing owner. The digest covers the plist, not the executable or referenced files.
+
 ## Versions and aliases
 
 ```sh

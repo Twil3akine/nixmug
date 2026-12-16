@@ -57,6 +57,12 @@ func saveDeclarations(paths userPaths, section string, values map[string]string)
 	for _, key := range sortedKeys(values) {
 		line := fmt.Sprintf("%s = %q", toml.Key{key}.String(), values[key])
 		var err error
+		if section == "services" && cfg.services[key] != "" {
+			cfg, err = cfg.edit(section, key, "")
+			if err != nil {
+				return err
+			}
+		}
 		cfg, err = cfg.edit(section, key, line)
 		if err != nil {
 			return err
