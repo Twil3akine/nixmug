@@ -123,9 +123,22 @@ func mergeInstalledApps(ctx context.Context, items []inventoryItem, found map[st
 		}
 		entries, _ := os.ReadDir(filepath.Join(it.Path, "Applications"))
 		for _, e := range entries {
-			path := filepath.Join(root, e.Name())
-			if !strings.HasSuffix(e.Name(), ".app") || !found[path] {
+			if !strings.HasSuffix(e.Name(), ".app") {
 				continue
+			}
+			path := filepath.Join(root, e.Name())
+			if !found[path] {
+				// Discovery records a linked .app by its resolved bundle. Only
+				// merge when this profile link points to this package's bundle.
+				target, err := filepath.EvalSymlinks(path)
+				if err != nil || !found[target] {
+					continue
+				}
+				origin, err := filepath.EvalSymlinks(filepath.Join(it.Path, "Applications", e.Name()))
+				if err != nil || origin != target {
+					continue
+				}
+				path = target
 			}
 			byPath[path] = i
 			break
@@ -171,6 +184,7 @@ func mergeInstalledApps(ctx context.Context, items []inventoryItem, found map[st
 		it.Version, it.Build = "", ""
 		if rec, ok := managed[path]; ok {
 			it.app = &rec
+			it.BundleID = ""
 			if it.Name != rec.Name {
 				it.Aliases = append(it.Aliases, it.Name)
 			}
@@ -188,17 +202,18 @@ func mergeInstalledApps(ctx context.Context, items []inventoryItem, found map[st
 			it.Status = "missing"
 			it.Changed = true
 			it.Next = "Check the original install location and management record"
+			if it.app != nil && it.app.Placement != "external" {
+				it.Next = "Restore the missing app with `mug app sync " + it.Name + "`"
+			}
 			continue
 		}
 		if err != nil || !fi.IsDir() {
-			it.Status = "unknown"
-			it.Notes = append(it.Notes, "cannot inspect the install location")
+			it.unverifiedApp("Cannot inspect the install location")
 			continue
 		}
 		p, err := read(ctx, path)
 		if err != nil || it.app != nil && it.app.BundleID != p.ID {
-			it.Status = "unknown"
-			it.Notes = append(it.Notes, "Cannot verify app identity")
+			it.unverifiedApp("Cannot verify app identity")
 			continue
 		}
 		it.BundleID, it.Version, it.Build = p.ID, p.Version, p.Build
@@ -217,9 +232,21 @@ func mergeInstalledApps(ctx context.Context, items []inventoryItem, found map[st
 			it.Next = "Check both the Nix configuration and the app bundle"
 		case "nixmug-app":
 			it.Next = "Update in the app, quit it, then run `mug app adopt " + it.Name + "`"
+			if it.Changed {
+				it.Next = "Quit the app, then review it with `mug app adopt " + it.Name + "`"
+			}
 		default:
 			it.Next = "Check for an in-app update or visit the official source"
 		}
 	}
 	return items
+}
+
+func (it *inventoryItem) unverifiedApp(reason string) {
+	it.Status = "unknown"
+	it.Notes = append(it.Notes, reason)
+	if it.app != nil {
+		it.Changed = true
+		it.Next = "Check the app's identity and install location with `mug app list`"
+	}
 }

@@ -118,9 +118,6 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 				it.Status = "unknown"
 			}
 		}
-		if it.Changed && it.app != nil {
-			it.Next = "Quit the app, then review it with `mug app adopt " + it.app.Name + "`"
-		}
 	}
 	sort.SliceStable(report.Items, func(i, j int) bool {
 		a, b := report.Items[i], report.Items[j]

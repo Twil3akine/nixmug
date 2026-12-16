@@ -155,6 +155,84 @@ func TestInventoryHomeManagerComparesAppNotPackageRevision(t *testing.T) {
 	}
 }
 
+func TestInventoryAppRecoveryDependsOnPlacementAndIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, placement, status, hint string
+	}{
+		{"missing", "", "missing", "mug app sync demo"},
+		{"moved", "external", "missing", "original install location"},
+		{"unreadable", "", "unknown", "mug app list"},
+		{"different-id", "external", "unknown", "mug app list"},
+		{"regular-file", "", "unknown", "mug app list"},
+		{"new-version", "external", "", "mug app adopt demo"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			path := filepath.Join(home, "Demo.app")
+			rec := macapp.Record{Name: "demo", Placement: tc.placement, BundleID: "org.example.demo", BundleVersion: "1.0", BundleBuild: "10"}
+			if tc.name == "regular-file" {
+				if err := os.WriteFile(path, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else if tc.status != "missing" {
+				if err := os.Mkdir(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			read := func(context.Context, string) (inventoryPlist, error) {
+				if tc.name == "unreadable" {
+					return inventoryPlist{}, errors.New("bad plist")
+				}
+				id := rec.BundleID
+				if tc.name == "different-id" {
+					id = "org.example.other"
+				}
+				return inventoryPlist{ID: id, Version: "2.0", Build: "20"}, nil
+			}
+			items := mergeInstalledApps(context.Background(), nil, map[string]bool{path: true}, map[string]macapp.Record{path: rec}, home, read)
+			if len(items) != 1 || !items[0].Changed || items[0].Status != tc.status || !strings.Contains(items[0].Next, tc.hint) {
+				t.Fatalf("incorrect recovery guidance: %+v", items)
+			}
+			var out bytes.Buffer
+			printInventory(&out, inventoryReport{Online: true, Items: items}, false)
+			if !strings.Contains(out.String(), tc.hint) || tc.status != "" && strings.Contains(out.String(), "app adopt") {
+				t.Fatalf("default update hid or misreported a problem: %s", out.String())
+			}
+		})
+	}
+}
+
+func TestInventoryHomeManagerSymlinkMergesOnlyMatchingPackage(t *testing.T) {
+	home := t.TempDir()
+	store := filepath.Join(home, "store")
+	app := filepath.Join(store, "Applications", "Demo.app")
+	link := filepath.Join(home, "Applications", "Home Manager Apps", "Demo.app")
+	other := filepath.Join(home, "other")
+	for _, p := range []string{app, filepath.Dir(link), filepath.Join(other, "Applications", "Demo.app")} {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(app, link); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(context.Context, string) (inventoryPlist, error) {
+		return inventoryPlist{ID: "org.example.demo", Version: "1.0", Build: "10"}, nil
+	}
+	items := []inventoryItem{
+		{Name: "right", Source: "home-manager", Kind: "package", Path: store},
+		{Name: "wrong", Source: "home-manager", Kind: "package", Path: other},
+	}
+	got := mergeInstalledApps(context.Background(), items, map[string]bool{resolved: true}, nil, home, read)
+	if len(got) != 2 || got[0].Kind != "app" || got[0].Source != "home-manager" || got[0].Path != resolved || got[1].Kind != "package" {
+		t.Fatalf("wrong package or extra app: %+v", got)
+	}
+}
+
 func TestInventoryCaskHintsSeparateOwnershipAndInstallability(t *testing.T) {
 	raw := testfixture.Cask("")
 	index := map[string]json.RawMessage{"demo": raw}
