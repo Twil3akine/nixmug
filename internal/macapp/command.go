@@ -18,16 +18,16 @@ func Run(args []string) int {
 		fmt.Println(`Manage macOS apps
   mug app list                        Show the catalog and recorded apps
   mug app install NAME                Use a catalog name or supported Cask token
-  mug app install ./Example.dmg       Verify and install a local DMG
+  mug app install ./Example.dmg       Verify and install a local DMG or ZIP
   mug app install https://example.org/Example.dmg
   mug app import /Applications/Example.app [--from SOURCE]
   mug app adopt NAME                  Record a verified in-app update
   mug app sync [NAME]                 Check apps and restore missing managed copies
   mug app restore NAME [--previous]    Verify a record or restore the previous version
 
-Import leaves the app in place and verifies its contents against a matching DMG.
-Use --from with cask:TOKEN, catalog:NAME, a local DMG path, or an HTTPS DMG URL.
-Restore prints the verified DMG path for an imported app.
+Import leaves the app in place and verifies its contents against a matching DMG or ZIP.
+Use --from with cask:TOKEN, catalog:NAME, a local archive, or an HTTPS URL.
+Restore prints the verified archive path for an imported app.
 
 Adopt requires an existing record and supported Sparkle or Electron settings
 from the catalog or the pinned DMG.`)
@@ -41,7 +41,7 @@ from the catalog or the pinned DMG.`)
 		return listApps()
 	case "install":
 		if len(args) != 2 || (!validAppName(args[1]) && !isDirectAppSource(args[1])) {
-			return console.UsageError("app install requires one app name, DMG path, or HTTPS URL")
+			return console.UsageError("app install requires one app name, DMG or ZIP path, or HTTPS URL")
 		}
 		return installApp(args[1])
 	case "adopt":

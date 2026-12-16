@@ -29,7 +29,7 @@ var appDirectMaterializer = materializeApp
 var appDirectInstalledVerifier = verifiedInstalledCDHash
 
 func isDirectAppSource(value string) bool {
-	return strings.HasPrefix(value, "https://") || strings.HasSuffix(strings.ToLower(value), ".dmg")
+	return strings.HasPrefix(value, "https://") || strings.HasSuffix(strings.ToLower(value), ".dmg") || strings.HasSuffix(strings.ToLower(value), ".zip")
 }
 
 func directAppManagedName(bundleID string) string {
@@ -50,7 +50,7 @@ func localDMGQuarantineOrigin(path string) (string, error) {
 	}
 	info, err := os.Lstat(abs)
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return "", errors.New("only regular DMG files are allowed")
+		return "", errors.New("only regular DMG or ZIP files are allowed")
 	}
 	return (&url.URL{Scheme: "file", Path: abs}).String(), nil
 }
@@ -77,7 +77,7 @@ func prepareDirectAppSource(source, placement string) (Record, string, func(), e
 		cleanup()
 		return rec, "", nil, err
 	}
-	stage := filepath.Join(tempDir, "source.dmg")
+	stage := filepath.Join(tempDir, "source"+mediaExtension(source))
 	var origin, kind string
 	if strings.HasPrefix(source, "https://") {
 		if err := appSourceURLValidator(source); err != nil {
@@ -198,9 +198,9 @@ func fetchDirectDMG(destination, source string) error {
 func confirmDirectAppInstall(rec Record) bool {
 	originType := "Direct HTTPS (not matched against the official catalog)"
 	if rec.SourceKind == "direct-local" {
-		originType = "Local DMG (not matched against the official catalog)"
+		originType = "Local archive (not matched against the official catalog)"
 	}
-	fmt.Printf("Managed name: %s\nApp name: %s\nBundle ID: %s\nVersion/build: %s / %s\nSigning identity: %s (Team %s)\nSource: %s — %s\nDMG SHA-256: %s (%d bytes)\nNix storage: pin the SHA-256-verified DMG and create a GC root\nInstall path: %s\n", rec.Name, rec.BundleName, rec.BundleID, rec.BundleVersion, rec.BundleBuild, rec.SignatureSubject, rec.TeamID, originType, rec.SourceURL, rec.DMGSHA256, rec.DMGSize, rec.InstalledPath)
+	fmt.Printf("Managed name: %s\nApp name: %s\nBundle ID: %s\nVersion/build: %s / %s\nSigning identity: %s (Team %s)\nSource: %s — %s\nArchive SHA-256: %s (%d bytes)\nNix storage: pin the SHA-256-verified archive and create a GC root\nInstall path: %s\n", rec.Name, rec.BundleName, rec.BundleID, rec.BundleVersion, rec.BundleBuild, rec.SignatureSubject, rec.TeamID, originType, rec.SourceURL, rec.DMGSHA256, rec.DMGSize, rec.InstalledPath)
 	fmt.Print("Type yes to pin this verified app in Nix and install a new copy: ")
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	return err == nil && strings.TrimSpace(line) == "yes"
@@ -266,7 +266,7 @@ func installDirectApp(source string) int {
 		fmt.Fprintln(os.Stderr, "No changes were made to the Nix record, GC root, or install path because consent was not given.")
 		return 1
 	}
-	cachePath := filepath.Join(dir, "downloads", rec.DMGSHA256+".dmg")
+	cachePath := filepath.Join(dir, "downloads", rec.DMGSHA256+mediaExtension(rec.SourceURL))
 	_, cacheStatErr := os.Lstat(cachePath)
 	cacheExisted := cacheStatErr == nil
 	if err := cacheVerifiedCandidate(dir, stage, rec.DMGSHA256); err != nil {

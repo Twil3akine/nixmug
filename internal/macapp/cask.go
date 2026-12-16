@@ -108,15 +108,11 @@ func inspectSignedDMG(path string, candidate cask.Candidate, dmgSHA256 string, d
 		return result, err
 	}
 	defer os.RemoveAll(mount)
-	if _, err := runAppTool("hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, path); err != nil {
-		return result, errors.New("could not mount the Homebrew Cask DMG read-only")
+	closeMedia, err := openAppMedia(path, mount)
+	if err != nil {
+		return result, err
 	}
-	mounted := true
-	defer func() {
-		if mounted {
-			_, _ = runAppTool("hdiutil", "detach", mount)
-		}
-	}()
+	defer closeMedia()
 	entries, err := os.ReadDir(mount)
 	if err != nil {
 		return result, err
@@ -158,7 +154,7 @@ func inspectSignedDMG(path string, candidate cask.Candidate, dmgSHA256 string, d
 		return result, err
 	}
 	current, ok := cask.ParseVersion(currentVersion)
-	if !ok || !cask.VersionAtLeast(current, minimum) {
+	if !ok || (placement != "external" && !cask.VersionAtLeast(current, minimum)) {
 		return result, errors.New("this macOS version does not meet the bundle minimum OS version")
 	}
 	if !reverseDNS.MatchString(identity.ID) {
@@ -199,10 +195,9 @@ func inspectSignedDMG(path string, candidate cask.Candidate, dmgSHA256 string, d
 	if err != nil {
 		return Record{}, err
 	}
-	if _, err := runAppTool("hdiutil", "detach", mount); err != nil {
+	if err := closeMedia(); err != nil {
 		return Record{}, errors.New("could not safely detach the DMG after verification")
 	}
-	mounted = false
 	return result, nil
 }
 
@@ -389,7 +384,7 @@ func appSourceSummary(rec Record) string {
 		return fmt.Sprintf("Homebrew Cask %s (metadata SHA-256 %s; DMG SHA-256 %s)", rec.SourceToken, rec.SourceMetadataSHA256, rec.DMGSHA256)
 	}
 	if rec.SourceKind == "direct-local" || rec.SourceKind == "direct-https" {
-		return fmt.Sprintf("direct DMG (%s, DMG SHA-256 %s)", rec.SourceKind, rec.DMGSHA256)
+		return fmt.Sprintf("direct archive (%s, SHA-256 %s)", rec.SourceKind, rec.DMGSHA256)
 	}
 	return ""
 }

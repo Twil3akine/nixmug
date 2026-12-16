@@ -26,7 +26,7 @@ func fetchAndPinApp(dir, roots string, d Distribution) (Record, error) {
 	if err := userdir.VerifyDirectory(downloads, true); err != nil {
 		return Record{}, err
 	}
-	download := filepath.Join(dir, "downloads", d.DMGSHA256+".dmg")
+	download := filepath.Join(dir, "downloads", d.DMGSHA256+mediaExtension(d.DMGURL))
 	if _, err := os.Lstat(download); errors.Is(err, os.ErrNotExist) {
 		if err := downloadAppDMG(download, d); err != nil {
 			return Record{}, err

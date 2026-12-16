@@ -26,14 +26,14 @@ func confirmAppImport(path string, rec Record) bool {
 	if rec.AdHoc {
 		team = "none (ad hoc signature, pinned catalog hash)"
 	}
-	fmt.Printf("Existing .app: %s\nBundle ID: %s\nVersion/build: %s / %s\nSigning team: %s\nDMG source: %s\nDMG SHA-256: %s\nThe DMG will be managed in the Nix store for restoration. The existing .app and its settings will not be changed.\n", path, rec.BundleID, rec.BundleVersion, rec.BundleBuild, team, rec.SourceURL, rec.DMGSHA256)
+	fmt.Printf("Existing .app: %s\nBundle ID: %s\nVersion/build: %s / %s\nSigning team: %s\nArchive source: %s\nArchive SHA-256: %s\nThe archive will be managed in the Nix store for restoration. The existing .app and its settings will not be changed.\n", path, rec.BundleID, rec.BundleVersion, rec.BundleBuild, team, rec.SourceURL, rec.DMGSHA256)
 	if intelRecovery(rec) {
 		fmt.Println("Intel-only app (x86_64). Launching it on Apple Silicon requires Rosetta. NixMug will not install Rosetta.")
 	}
 	if source := appSourceSummary(rec); source != "" {
 		fmt.Printf("Distribution identity: %s\n", source)
 	}
-	fmt.Print("Type yes to manage this DMG for restoration: ")
+	fmt.Print("Type yes to manage this archive for restoration: ")
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	return err == nil && strings.TrimSpace(line) == "yes"
 }
@@ -228,7 +228,7 @@ func inspectExternalApp(path string, expected Record) error {
 		return err
 	}
 	if !strings.EqualFold(cdhash, expected.BundleCDHash) || digest != expected.BundleDigest {
-		return errors.New("the existing .app signed CDHash or full digest does not match the distribution DMG")
+		return errors.New("the existing .app signed CDHash or full digest does not match the distribution archive")
 	}
 	return nil
 }
@@ -248,13 +248,19 @@ func cleanupImportRoot(roots string, rec Record) error {
 	return os.Remove(path)
 }
 
+// Installation requires the app to be stopped. A read-only import can also
+// proceed when the signed process matches the exact executable on disk.
 func ensureImportAppStopped(bundleID string) error {
-	running, err := appRunningCode(bundleID)
+	return checkImportRunningCode(Record{BundleID: bundleID})
+}
+
+func checkImportRunningCode(rec Record) error {
+	running, err := appRunningCode(rec.BundleID)
 	if err != nil {
 		return errors.New("cannot determine whether the existing .app is running")
 	}
-	if running.Found {
-		return fmt.Errorf("existing .app is running (PID %d)", running.PID)
+	if running.Found && (rec.AdHoc || rec.TeamID == "" || !runningMatchesRecord(running, rec)) {
+		return fmt.Errorf("running app does not match the verified bundle (PID %d)", running.PID)
 	}
 	return nil
 }
@@ -295,7 +301,7 @@ func WithCaskRecovery(path string, fn func(Record) error) error {
 	if err := inspectExternalApp(path, rec); err != nil {
 		return err
 	}
-	if err := ensureImportAppStopped(rec.BundleID); err != nil {
+	if err := checkImportRunningCode(rec); err != nil {
 		return err
 	}
 	return fn(rec)
@@ -337,7 +343,7 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 	}
 	prepared, err := appImportSourcePreparer(source, path)
 	if err != nil {
-		console.Error("cannot verify distribution DMG", err)
+		console.Error("cannot verify distribution archive", err)
 		return 1
 	}
 	defer prepared.cleanup()
@@ -364,7 +370,7 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 		})
 	}
 	if err != nil {
-		console.Error("cannot compare existing .app with distribution DMG", err)
+		console.Error("cannot compare existing .app with distribution archive", err)
 		return 1
 	}
 	for key, old := range state.Apps {
@@ -377,8 +383,8 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 		fmt.Fprintln(os.Stderr, ".app inside the NixMug install directory cannot be imported")
 		return 1
 	}
-	if err := ensureImportAppStopped(rec.BundleID); err != nil {
-		console.Error("import aborted because an app with the same bundle ID is running or its state is unknown", err)
+	if err := checkImportRunningCode(rec); err != nil {
+		console.Error("import aborted because running code could not be matched", err)
 		return 1
 	}
 	if confirmCask == nil {
@@ -397,7 +403,7 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 		console.Error("import aborted because the existing .app changed during confirmation", err)
 		return 1
 	}
-	if err := ensureImportAppStopped(rec.BundleID); err != nil {
+	if err := checkImportRunningCode(rec); err != nil {
 		console.Error("import aborted because the running state changed during confirmation", err)
 		return 1
 	}
@@ -435,7 +441,7 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 		fmt.Fprintf(os.Stderr, "existing .app changed after pinning in Nix. Record not saved (existing .app check: %v, root cleanup: %v)\n", err, cleanupErr)
 		return 1
 	}
-	if err := ensureImportAppStopped(rec.BundleID); err != nil {
+	if err := checkImportRunningCode(rec); err != nil {
 		cleanupErr := cleanupImportRoot(roots, pinned)
 		fmt.Fprintf(os.Stderr, "running state changed during confirmation. Record not saved (state: %v, root cleanup: %v)\n", err, cleanupErr)
 		return 1
@@ -446,6 +452,6 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 		fmt.Fprintf(os.Stderr, "cannot save import record (record: %v, root cleanup: %v)\n", err, cleanupErr)
 		return 1
 	}
-	fmt.Printf("verified %s %s (%s build %s) at the existing path and registered only its restore DMG with Nix: %s\n", pinned.Name, pinned.Version, pinned.BundleVersion, pinned.BundleBuild, path)
+	fmt.Printf("verified %s %s (%s build %s) at the existing path and registered its restore archive with Nix: %s\n", pinned.Name, pinned.Version, pinned.BundleVersion, pinned.BundleBuild, path)
 	return 0
 }

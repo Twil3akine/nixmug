@@ -302,6 +302,10 @@ func restoreApp(name string, previous bool) int {
 			console.Error("cannot verify or save the restore DMG for the external .app", err)
 			return 1
 		}
+		if isZipMedia(pinned.StorePath) {
+			fmt.Printf("The external .app is unchanged. Reverified restore ZIP: %s\n", pinned.StorePath)
+			return 0
+		}
 		fmt.Printf("The external .app is unchanged. Reverified restore DMG: %s\n", pinned.StorePath)
 		fmt.Printf("To inspect its contents manually: hdiutil attach -readonly %s\n", pinned.StorePath)
 		return 0

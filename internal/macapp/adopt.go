@@ -128,15 +128,11 @@ func inspectCandidateAppDMGWith(dmgPath string, rec Record, visit func(string, s
 		return "", "", err
 	}
 	defer os.RemoveAll(mount)
-	if _, err := runAppTool("hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, dmgPath); err != nil {
+	closeMedia, err := openAppMedia(dmgPath, mount)
+	if err != nil {
 		return "", "", err
 	}
-	mounted := true
-	defer func() {
-		if mounted {
-			_, _ = runAppTool("hdiutil", "detach", mount)
-		}
-	}()
+	defer closeMedia()
 	entries, err := os.ReadDir(mount)
 	if err != nil {
 		return "", "", err
@@ -165,10 +161,9 @@ func inspectCandidateAppDMGWith(dmgPath string, rec Record, visit func(string, s
 			return "", "", err
 		}
 	}
-	if _, err := runAppTool("hdiutil", "detach", mount); err != nil {
+	if err := closeMedia(); err != nil {
 		return "", "", err
 	}
-	mounted = false
 	return cdhash, digest, nil
 }
 

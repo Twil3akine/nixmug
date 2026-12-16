@@ -2,7 +2,7 @@
 
 # Managing Mac apps
 
-NixMug keeps a verified disk image (DMG) in the Nix store so a supported app can be recovered later. The copy you launch stays writable and can use its own updater. App management requires Apple Silicon macOS and a build with cgo.
+NixMug keeps a verified disk image (DMG) or ZIP archive in the Nix store so a supported app can be recovered later. The copy you launch stays writable and can use its own updater. App management requires Apple Silicon macOS and a build with cgo.
 
 ## Choose where the app lives
 
@@ -10,10 +10,10 @@ NixMug keeps a verified disk image (DMG) in the Nix store so a supported app can
 | --- | --- | --- |
 | Inspect the catalog and recorded apps | `mug app list` | Reports state without launching apps. |
 | Install a new copy | `mug app install SOURCE` | Places a verified app in `~/Applications/NixMug`. |
-| Keep using an existing copy | `mug app import /Applications/Example.app` | Records a matching restore DMG and leaves the external app in place. |
+| Keep using an existing copy | `mug app import /Applications/Example.app` | Records a matching restore archive and leaves the external app in place. |
 | Capture an in-app update | `mug app adopt NAME` | Verifies the updated app and changes the restore record. |
 | Recover a missing managed copy | `mug app sync NAME` | Recreates only a missing NixMug-installed app. |
-| Return to the previous recorded version | `mug app restore NAME --previous` | Asks before replacing a matching managed copy. For imports it prints a verified DMG path. |
+| Return to the previous recorded version | `mug app restore NAME --previous` | Asks before replacing a matching managed copy. For imports it prints a verified archive path. |
 
 An app's settings, documents, keychain entries, and other user data are outside this recovery process. Keep a separate backup of those files. There is no general app uninstall command.
 
@@ -48,20 +48,21 @@ mug app install rectangle
 
 An entry can pass the metadata checks and still fail verification of the downloaded app. Cask definitions also change over time. Before installing, review the displayed source, hash, version, signing team, and destination. Type `yes` only if they match what you intended to install.
 
-### Local or remote DMG
+### Local or remote DMG or ZIP
 
 ```sh
 mug app install ./Example.dmg
+mug app install ./Example.zip
 mug app install https://downloads.example.org/Example.dmg
 ```
 
-Replace the example with a file or URL you trust. NixMug copies a local regular file or downloads from a public HTTPS URL. It calculates a SHA-256 digest, mounts the DMG read-only, and checks the bundle, architecture, minimum macOS version, Developer ID signature, and team. It rejects symlink inputs and links that escape the bundle. It asks for `yes` before pinning the input and installing a copy.
+Replace the example with a file or URL you trust. NixMug copies a local regular file or downloads from a public HTTPS URL. It calculates a SHA-256 digest, mounts a DMG read-only or extracts a ZIP into a private directory, and checks the bundle, architecture, minimum macOS version, Developer ID signature, and team. It rejects symlink inputs and links that escape the bundle. It asks for `yes` before pinning the input and installing a copy.
 
 A locally calculated hash lets NixMug recognize the same bytes later. Check that the source and signing team belong to the publisher you intended. If a local DMG disappears from the Nix store, you may need the original file again. A remote source can be fetched again only if it still matches the recorded input.
 
 ## Import an existing app
 
-Quit the app and supply its absolute path. Let NixMug look up a unique source or select one explicitly. These are independent examples.
+Supply the absolute path. A signed app can stay open when its running path, identifier and code hash all match. Otherwise quit it first. Let NixMug look up a unique source or select one explicitly. These are independent examples.
 
 ```sh
 mug app import /Applications/Rectangle.app
@@ -70,9 +71,9 @@ mug app import /Applications/Nani.app --from catalog:nani
 mug app import /Applications/Example.app --from ./Example.dmg
 ```
 
-The source can also be an HTTPS DMG URL. NixMug compares the existing bundle with the distribution copy, including its filename, bundle ID, version, build, signing identity, code directory hash (CDHash), and contents. A similar name or a newer release is insufficient. NixMug asks before registering the verified restore DMG. It leaves the external app, its existing manager, and its settings alone.
+The source can also be a ZIP or an HTTPS URL. NixMug compares the existing bundle with the distribution copy, including its filename, bundle ID, version, build, signing identity, code directory hash (CDHash), and contents. A similar name or a newer release is insufficient. NixMug asks before registering the verified restore archive. It leaves the external app, its existing manager, and its settings alone.
 
-For an existing Developer ID-signed Intel-only app, pass its exact DMG with `--from`. NixMug can retain recovery media on Apple Silicon without installing or starting Rosetta. Running the Intel app still requires [Rosetta](https://support.apple.com/102527). New app installations must include arm64.
+For an existing Developer ID-signed Intel-only app, pass its exact DMG with `--from`. NixMug can retain recovery media on Apple Silicon without installing or starting Rosetta. Running the Intel app still requires [Rosetta](https://support.apple.com/102527). An existing signed app that requires a newer macOS can also be recorded for recovery. This does not confer compatibility. New installs still require arm64 and a supported macOS version.
 
 ## Move a Homebrew Cask
 
@@ -150,6 +151,6 @@ mug app restore nani --previous
 
 The first command checks the current managed copy. The second requires a previous record, a matching current app, a known stopped state, verified inputs, and explicit confirmation. If a restore is interrupted, preserve the journal and both bundles until the result is understood. A pending restore blocks further app changes.
 
-For an imported app, either restore command revalidates and prints the selected DMG's Nix store path. It never writes to the external app. You decide whether to use that DMG.
+For an imported app, either restore command revalidates and prints the selected archive's Nix store path. It never writes to the external app. You decide whether to use that archive.
 
 [Overview](../README.md) · [Update checks](updates.md) · [Verification details](../apps/README.md)

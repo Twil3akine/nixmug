@@ -19,7 +19,7 @@ func materializeApp(rec Record, roots, dest string) (resultErr error) {
 	return materializeAppAt(rec, roots, dest, filepath.Join(dest, rec.BundleName))
 }
 
-func materializeAppAt(rec Record, roots, dest, target string) (resultErr error) {
+func materializeAppAt(rec Record, roots, dest, target string) error {
 	if rec.Placement == "external" {
 		return errors.New("imported apps are restore media only")
 	}
@@ -45,17 +45,11 @@ func materializeAppAt(rec Record, roots, dest, target string) (resultErr error) 
 		return err
 	}
 	defer os.RemoveAll(mount)
-	if _, err := runAppTool("hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, src); err != nil {
+	closeMedia, err := openAppMedia(src, mount)
+	if err != nil {
 		return err
 	}
-	mounted := true
-	defer func() {
-		if mounted {
-			if _, err := runAppTool("hdiutil", "detach", mount); err != nil && resultErr == nil {
-				resultErr = fmt.Errorf("cannot detach DMG: %w", err)
-			}
-		}
-	}()
+	defer closeMedia()
 	entries, err := os.ReadDir(mount)
 	if err != nil {
 		return err
@@ -98,10 +92,9 @@ func materializeAppAt(rec Record, roots, dest, target string) (resultErr error) 
 			return fmt.Errorf("pre-publish copy verification failed: %w", err)
 		}
 	}
-	if _, err := runAppTool("hdiutil", "detach", mount); err != nil {
+	if err := closeMedia(); err != nil {
 		return fmt.Errorf("cannot install the app because the DMG could not be detached: %w", err)
 	}
-	mounted = false
 	if err := appAppPublisher(tempApp, target); err != nil {
 		return fmt.Errorf("cannot publish app without replacing an existing item: %w", err)
 	}
