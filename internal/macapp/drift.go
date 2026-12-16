@@ -44,7 +44,8 @@ func inspectDiskApp(path string, rec Record) (diskAppIdentity, string) {
 	}
 	probe := rec
 	probe.BundleVersion, probe.BundleBuild, probe.MinimumOS = out.Version, out.Build, out.MinimumOS
-	probe.BundleCDHash = ""
+	// Verify the on-disk release first, then compare both identities below.
+	probe.BundleCDHash, probe.BundleDigest = "", ""
 	if err := verifyAppBundle(path, probe); err != nil {
 		return out, fmt.Sprintf("unverified (on disk=%s build %s, signature or content verification failed: %v)", out.Version, out.Build, err)
 	}

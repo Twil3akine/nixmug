@@ -83,12 +83,17 @@ func TestInspectDiskAppDistinguishesVerifiedNixAndUpdatedDisk(t *testing.T) {
 		}
 	}
 	rec := Record{Name: "demo", BundleName: "Demo.app", BundleID: "org.example.demo", Version: "1.0", BundleVersion: "1.0", BundleBuild: "10", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, BundleCDHash: oldTestCDHash}
+	rec.BundleDigest = strings.Repeat("a", 64)
 	identity, status := inspectDiskApp(path, rec)
 	if identity.Version != "2.0" || identity.Build != "20" {
 		t.Fatalf("disk identity = %+v", identity)
 	}
 	if !strings.Contains(status, "unverified changes") || !strings.Contains(status, "Nix record=1.0") {
 		t.Fatalf("status = %q", status)
+	}
+	rec.BundleCDHash = diskTestCDHash
+	if _, status := inspectDiskApp(path, rec); !strings.Contains(status, "unverified bundle content changes") {
+		t.Fatalf("changed content with the same CDHash: %s", status)
 	}
 }
 
