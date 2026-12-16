@@ -1,10 +1,8 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"slices"
 
 	"nixmug/internal/console"
 	"nixmug/internal/macapp"
@@ -37,39 +35,13 @@ func syncPackages() int {
 		if err := diagnosePath(paths, record.Commands); err != nil {
 			fmt.Fprintf(os.Stderr, "%s\n", err)
 		}
-		rootName, err := uniqueRootName(paths, name, record.Revision)
-		if err != nil {
-			console.Error("Could not create a GC root name for "+name, err)
-			failed = true
-			failedPackages = true
-			continue
-		}
-		newRecord, err := buildPackageAtAttribute(paths, name, packageAttribute(name, record), record.Revision, rootName, record.Output)
+		newRecord, err := rebuildRecordedPackage(paths, name, record)
 		if err != nil {
 			console.Error("Failed to build "+name, err)
 			failed = true
 			failedPackages = true
 			continue
 		}
-		newRecord.NixpkgsRef = record.NixpkgsRef
-		newRecord.Attribute = record.Attribute
-		newRecord.VersionSpec = record.VersionSpec
-		newRecord.ResolvedVersion = record.ResolvedVersion
-		newRecord.MainProgram = record.MainProgram
-		newRecord.Previous = record.Previous
-		newRecord.PackageName = record.PackageName
-		newRecord.Alias = record.Alias
-		if record.Alias != "" {
-			if !slices.Contains(newRecord.Commands, record.MainProgram) {
-				console.Error("Could not verify the main command for "+name, errors.New("Alias publication was canceled"))
-				failed = true
-				failedPackages = true
-				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
-				continue
-			}
-			newRecord.Commands = append([]string(nil), record.Commands...)
-		}
-		newRecord.Migration = record.Migration
 		rollback, err := applyPackageLinks(paths, name, &record, newRecord, false)
 		if err != nil {
 			console.Error("Could not restore commands for "+name, err)

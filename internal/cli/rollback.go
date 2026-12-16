@@ -58,33 +58,13 @@ func rollbackPackage(name string) int {
 			console.Error("Nix is required to rebuild the recorded previous version", err)
 			return 1
 		}
-		rootName, rootErr := uniqueRootName(paths, name, previous.Revision)
-		if rootErr != nil {
-			console.Error("Could not create a GC root for restoring "+name, rootErr)
-			return 1
-		}
-		built, buildErr := buildPackageAtAttribute(paths, name, packageAttribute(name, previous), previous.Revision, rootName, previous.Output)
+		built, buildErr := rebuildRecordedPackage(paths, name, previous)
 		if buildErr != nil {
-			if cleanupErr := forgetRoot(paths, rootName, previous.Output); cleanupErr != nil {
-				reportRootCleanupFailure(paths, name, packageRecord{Root: rootName, Output: previous.Output}, cleanupErr)
-			}
 			console.Error("Could not rebuild the previous version of "+name, buildErr)
 			return 1
 		}
+		previous = built
 		createdRoot = true
-		built.NixpkgsRef = previous.NixpkgsRef
-		built.Attribute, built.VersionSpec = previous.Attribute, previous.VersionSpec
-		built.ResolvedVersion, built.MainProgram = previous.ResolvedVersion, previous.MainProgram
-		if previous.Alias != "" && !slices.Contains(built.Commands, previous.MainProgram) {
-			_ = forgetRoot(paths, built.Root, built.Output)
-			console.Error("Could not restore the previous version of "+name, errors.New("The built output does not contain the alias's main command"))
-			return 1
-		}
-		if previous.Alias != "" {
-			built.Commands = append([]string(nil), previous.Commands...)
-		}
-		previous = packageRecordFromVersion(previous, *versionRecordFrom(built))
-		previous.Root = rootName
 	} else if err != nil {
 		console.Error("Could not verify the previous version's GC root for "+name, err)
 		return 1
@@ -116,6 +96,9 @@ func rollbackPackage(name string) int {
 	previous.Previous = versionRecordFrom(current)
 	rollback, err := applyPackageLinks(paths, name, &current, previous, false)
 	if err != nil {
+		if createdRoot {
+			_ = forgetRoot(paths, previous.Root, previous.Output)
+		}
 		console.Error("Restore canceled for "+name, err)
 		return 1
 	}
@@ -126,7 +109,7 @@ func rollbackPackage(name string) int {
 			console.Error("Failed to roll back command links", rollbackErr)
 		}
 		console.Error("Could not save user state", err)
-		if current.Previous != nil && current.Previous.Root != previous.Root {
+		if createdRoot {
 			_ = forgetRoot(paths, previous.Root, previous.Output)
 		}
 		return 1

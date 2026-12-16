@@ -3,10 +3,92 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"nixmug/internal/testfixture"
 )
+
+func TestReinstallKeepsRecordedRollback(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	installRipgrep(t, h, dir)
+	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
+	if code, _, err := h.invoke(t, dir, "upgrade", "ripgrep"); code != 0 {
+		t.Fatal(err)
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(packageRootForRecord(paths, state.Packages["ripgrep"])); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, err := h.invoke(t, dir, "install", "ripgrep"); code != 0 {
+		t.Fatal(err)
+	}
+	if code, _, err := h.invoke(t, dir, "rollback", "ripgrep"); code != 0 || h.lock(t)["ripgrep"] != revOne {
+		t.Fatalf("lost rollback history on reinstall: %s", err)
+	}
+}
+
+func TestRollbackRebuildsTheActualOutputRoot(t *testing.T) {
+	for _, mode := range []string{"split", "link failure", "split link failure"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newMugHarness(t)
+			dir := t.TempDir()
+			if strings.HasPrefix(mode, "split") {
+				script := strings.Replace(fakeNixScript, `/bin/ln -s "$root" "$out"`, `/bin/ln -s "$root" "$out-bin"`, 1)
+				testfixture.WriteExecutable(t, filepath.Join(h.fakeBin, "nix"), script)
+			}
+			installRipgrep(t, h, dir)
+			h.setenv(t, "NIXMUG_TEST_REV", revTwo)
+			if code, _, err := h.invoke(t, dir, "upgrade", "ripgrep"); code != 0 {
+				t.Fatal(err)
+			}
+			paths, err := pathsForUser()
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := loadState(paths)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(paths.StateDir, state.Packages["ripgrep"].Previous.Root)); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(h.publicBin, "rg")
+			if strings.HasSuffix(mode, "failure") {
+				if err := os.Remove(link); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(link, []byte("keep"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if code, _, _ := h.invoke(t, dir, "rollback", "ripgrep"); code == 0 || h.lock(t)["ripgrep"] != revTwo {
+					t.Fatal("rollback replaced a foreign file or changed the lock")
+				}
+				if roots, err := filepath.Glob(filepath.Join(paths.StateDir, "ripgrep-"+revOne+"*")); err != nil || len(roots) != 0 {
+					t.Fatalf("rollback leaked roots: %v, %v", roots, err)
+				}
+				if got, err := os.ReadFile(link); err != nil || string(got) != "keep" {
+					t.Fatalf("foreign command modified: %q %v", got, err)
+				}
+				return
+			}
+			if code, _, err := h.invoke(t, dir, "rollback", "ripgrep"); code != 0 {
+				t.Fatalf("rollback failed: %s", err)
+			}
+			if got, err := h.runRG(t, dir, h.publicBin+string(os.PathListSeparator)+h.fakeBin); err != nil || got != "ripgrep 14.1.0" {
+				t.Fatalf("restored command: %q %v", got, err)
+			}
+		})
+	}
+}
 
 // Nix creates result-bin (and result-man) instead of result for some
 // command-line packages. The GC root has to stay where Nix registered it.

@@ -25,45 +25,25 @@ func buildPackage(paths userPaths, name, rev string) (packageRecord, error) {
 	return buildPackageAtAttribute(paths, name, name, rev, name+"-"+rev, "")
 }
 
-func buildPackageForState(paths userPaths, name string, record packageRecord) (packageRecord, error) {
-	root := packageRootForRecord(paths, record)
-	if info, err := os.Lstat(root); err == nil {
-		if info.Mode()&os.ModeSymlink == 0 {
-			return packageRecord{}, fmt.Errorf("GC root is not a symbolic link: %s", root)
-		}
-		target, err := os.Readlink(root)
-		if err != nil || target != record.Output {
-			return packageRecord{}, errors.New("GC root does not match the recorded output path")
-		}
-		commands, err := packageCommands(root)
-		if err != nil {
-			return packageRecord{}, err
-		}
-		if record.Alias == "" {
-			record.Commands = commands
-		} else if !slices.Contains(commands, record.MainProgram) {
-			return packageRecord{}, errors.New("GC root does not contain the alias's main command")
-		}
-		return record, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return packageRecord{}, fmt.Errorf("could not inspect GC root: %w", err)
-	}
-	newRecord, err := buildPackageAtAttribute(paths, name, packageAttribute(name, record), record.Revision, record.Root, record.Output)
+// Rebuild the recorded output without replacing its alias, migration or
+// rollback history. Nix can choose a suffixed root for a split output.
+func rebuildRecordedPackage(paths userPaths, name string, record packageRecord) (packageRecord, error) {
+	rootName, err := uniqueRootName(paths, name, record.Revision)
 	if err != nil {
 		return packageRecord{}, err
 	}
-	newRecord.NixpkgsRef = record.NixpkgsRef
-	newRecord.Attribute = record.Attribute
-	newRecord.VersionSpec = record.VersionSpec
-	newRecord.ResolvedVersion = record.ResolvedVersion
-	newRecord.MainProgram = record.MainProgram
-	newRecord.PackageName = record.PackageName
-	newRecord.Alias = record.Alias
-	if record.Alias != "" {
-		newRecord.Commands = append([]string(nil), record.Commands...)
+	built, err := buildPackageAtAttribute(paths, name, packageAttribute(name, record), record.Revision, rootName, record.Output)
+	if err != nil {
+		return packageRecord{}, err
 	}
-	newRecord.Migration = record.Migration
-	return newRecord, nil
+	if record.Alias == "" {
+		record.Commands = built.Commands
+	} else if !slices.Contains(built.Commands, record.MainProgram) {
+		_ = forgetRoot(paths, built.Root, built.Output)
+		return packageRecord{}, errors.New("the built output does not contain the alias's main command")
+	}
+	record.Root = built.Root
+	return record, nil
 }
 
 func buildPackageAt(paths userPaths, name, rev, rootName, expectedOutput string) (packageRecord, error) {

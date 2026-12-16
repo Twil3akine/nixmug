@@ -80,7 +80,7 @@ func install(names []string) int {
 		if exists {
 			rootPath := packageRootForRecord(paths, old)
 			if _, err := os.Lstat(rootPath); errors.Is(err, os.ErrNotExist) {
-				newRecord, err = buildPackageForState(paths, name, old)
+				newRecord, err = rebuildRecordedPackage(paths, name, old)
 				if err != nil {
 					console.Error("Failed to build "+name, err)
 					failed = true
@@ -148,7 +148,7 @@ func install(names []string) int {
 			console.Error("Could not publish commands for "+name, err)
 			failed = true
 			retryNames = append(retryNames, retry)
-			if !exists {
+			if !exists || newRecord.Root != old.Root {
 				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
 			}
 			continue
@@ -162,7 +162,7 @@ func install(names []string) int {
 			console.Error("Could not save user state", err)
 			failed = true
 			retryNames = append(retryNames, retry)
-			if !exists {
+			if !exists || newRecord.Root != old.Root {
 				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
 			}
 			continue
