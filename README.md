@@ -40,16 +40,16 @@ NixMug is in early development for **Apple Silicon Macs**. The [installer](insta
 **Private access** · Sign in with [GitHub CLI](https://cli.github.com/) and make sure Git can clone this repository over HTTPS.
 
 ```sh
-gh api repos/Twil3akine/nixmug/contents/install.sh -H 'Accept: application/vnd.github.raw+json' | /bin/sh
+/bin/sh -c 'script=$(gh api repos/Twil3akine/nixmug/contents/install.sh -H "Accept: application/vnd.github.raw+json") && test -n "$script" && /bin/sh -c "$script"'
 ```
 
 **Public access** · The following command works only when the repository is public.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Twil3akine/nixmug/main/install.sh | /bin/sh
+/bin/sh -c 'script=$(curl -fsSL https://raw.githubusercontent.com/Twil3akine/nixmug/main/install.sh) && test -n "$script" && /bin/sh -c "$script"'
 ```
 
-Both commands build the latest `main` in a temporary checkout and remove it afterwards. To inspect or pin the source first, follow the [manual installation steps](docs/cli.md#install-from-a-checkout).
+Both commands wait for the download to succeed before running the installer. They build the latest `main` in a temporary checkout and remove it afterwards. To inspect or pin the source first, follow the [manual installation steps](docs/cli.md#install-from-a-checkout).
 
 ```sh
 "$HOME/.local/bin/nixmug" --version

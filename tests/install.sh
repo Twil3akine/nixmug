@@ -38,12 +38,44 @@ fi
 test ! -e "$HOME/.local"
 test -z "$(ls -A "$TMPDIR")"
 
+# Test the documented commands, including a partial response that must not run.
+cat > "$work/tools/curl" <<'FETCH'
+#!/bin/sh
+case "$FETCH_MODE" in
+  failed) exit 22 ;;
+  empty) exit 0 ;;
+  partial) echo 'touch "$HOME/partial"'; exit 18 ;;
+  success) cat "$NIXMUG_TEST_SOURCE/install.sh" ;;
+  *) exit 1 ;;
+esac
+FETCH
+chmod 700 "$work/tools/curl"
+ln -s curl "$work/tools/gh"
+for tool in curl gh; do
+  example=$(grep -F "script=\$($tool " "$source_dir/README.md")
+  for mode in failed empty partial; do
+    if FETCH_MODE=$mode /bin/sh -c "$example"; then
+      echo "unexpected success after $mode download via $tool" >&2
+      exit 1
+    fi
+    test ! -e "$HOME/partial"
+    test ! -e "$HOME/.local"
+  done
+done
+
 /bin/sh < "$source_dir/install.sh"
 installed_version=$(mug --version)
 printf '%s\n' "$installed_version" | grep -Eq '^NixMug v[0-9]+\.[0-9]+\.[0-9]+-dev$'
 test "$(nixmug --version)" = "$installed_version"
 test -z "$(ls -A "$TMPDIR")"
 test ! -e "$HOME/.local/share/nixmug/nixmug.lock"
+
+for tool in curl gh; do
+  example=$(grep -F "script=\$($tool " "$source_dir/README.md")
+  FETCH_MODE=success /bin/sh -c "$example"
+  test "$(mug --version)" = "$installed_version"
+  test -z "$(ls -A "$TMPDIR")"
+done
 
 # A failed rebuild must leave the previous installation usable.
 printf '#!/bin/sh\nexit 1\n' > "$work/tools/go"
