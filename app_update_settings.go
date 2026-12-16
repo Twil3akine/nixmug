@@ -135,10 +135,14 @@ func trustedUpdaterSettingsFromVerifiedBundle(appPath string) (trustedUpdaterSet
 	if hasAnySparkle {
 		feedURL, feedOK := info["SUFeedURL"].(string)
 		publicKey, keyOK := info["SUPublicEDKey"].(string)
-		requireSignedFeed, policyOK := info["SURequireSignedFeed"].(bool)
+		requireSignedFeed := false
+		policyOK := true
+		if hasSignedPolicy {
+			requireSignedFeed, policyOK = info["SURequireSignedFeed"].(bool)
+		}
 		key, keyErr := base64.StdEncoding.DecodeString(publicKey)
 		u, urlErr := url.Parse(feedURL)
-		if !hasFeed || !hasKey || !hasSignedPolicy || !feedOK || !keyOK || !policyOK || keyErr != nil || len(key) != 32 || urlErr != nil || u == nil || filepath.Ext(u.Path) != ".xml" || appSourceURLValidator(feedURL) != nil {
+		if !hasFeed || !hasKey || !feedOK || !keyOK || !policyOK || keyErr != nil || len(key) != 32 || urlErr != nil || u == nil || filepath.Ext(u.Path) != ".xml" || appSourceURLValidator(feedURL) != nil {
 			return empty, errors.New("Sparkleの取得元・Ed25519公開鍵・署名ポリシーが完全に検証できません")
 		}
 		return trustedUpdaterSettings{Kind: "sparkle", FeedURL: feedURL, SparklePublicKey: publicKey, RequireSignedFeed: requireSignedFeed}, nil

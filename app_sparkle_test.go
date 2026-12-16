@@ -64,6 +64,10 @@ func TestSparkleSignedFeedVerificationAndTamper(t *testing.T) {
 	if _, err := sparkleCandidateFromAppcast(cfg, "1.0.2", "12", "arm64", signed); err == nil {
 		t.Fatal("tampered signed feed was accepted")
 	}
+	cfg.RequireSignedFeed = false
+	if _, err := sparkleCandidateFromAppcast(cfg, "1.0.2", "12", "arm64", signed); err == nil {
+		t.Fatal("invalid presented signature was ignored when feed signatures were optional")
+	}
 }
 
 func TestSparkleRejectsAmbiguousOrUntrustedCandidates(t *testing.T) {

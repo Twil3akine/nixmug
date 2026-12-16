@@ -46,6 +46,16 @@ func setupUpdaterSettingsFixture(t *testing.T, mode string) *updaterSettingsFixt
 	switch mode {
 	case "sparkle":
 		f.info = `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.trusted","CFBundleShortVersionString":"1.2.0","CFBundleVersion":"120","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"trusted","SUFeedURL":"https://updates.example.com/appcast.xml","SUPublicEDKey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","SURequireSignedFeed":true}`
+	case "sparkle-default":
+		f.info = `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.trusted","CFBundleShortVersionString":"1.2.0","CFBundleVersion":"120","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"trusted","SUFeedURL":"https://updates.example.com/appcast.xml","SUPublicEDKey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}`
+	case "rectangle-default":
+		f.info = `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.trusted","CFBundleShortVersionString":"1.2.0","CFBundleVersion":"120","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"trusted","SUFeedURL":"` + rectangleFeedURL + `","SUPublicEDKey":"` + rectanglePublicKey + `"}`
+	case "sparkle-policy-type":
+		f.info = `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.trusted","CFBundleShortVersionString":"1.2.0","CFBundleVersion":"120","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"trusted","SUFeedURL":"https://updates.example.com/appcast.xml","SUPublicEDKey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","SURequireSignedFeed":"false"}`
+	case "sparkle-bad-key":
+		f.info = `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.trusted","CFBundleShortVersionString":"1.2.0","CFBundleVersion":"120","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"trusted","SUFeedURL":"https://updates.example.com/appcast.xml","SUPublicEDKey":"not-a-valid-key","SURequireSignedFeed":false}`
+	case "sparkle-missing-url":
+		f.info = `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.trusted","CFBundleShortVersionString":"1.2.0","CFBundleVersion":"120","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"trusted","SUPublicEDKey":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","SURequireSignedFeed":false}`
 	case "sparkle-partial":
 		f.info = `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.trusted","CFBundleShortVersionString":"1.2.0","CFBundleVersion":"120","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"trusted","SUFeedURL":"https://updates.example.com/appcast.xml"}`
 	case "sparkle-duplicate":
@@ -167,6 +177,8 @@ func TestTrustedUpdaterSettingsComeFromReverifiedPinnedBundle(t *testing.T) {
 		mode, want string
 	}{
 		{mode: "sparkle", want: "sparkle"},
+		{mode: "sparkle-default", want: "sparkle"},
+		{mode: "rectangle-default", want: "sparkle"},
 		{mode: "electron", want: "electron"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -178,8 +190,8 @@ func TestTrustedUpdaterSettingsComeFromReverifiedPinnedBundle(t *testing.T) {
 			if got.Kind != tc.want || got.FeedURL == "" || f.verifyCalls != 1 || f.attachCalls != 1 {
 				t.Fatalf("settings=%+v verifier=%d mounts=%d", got, f.verifyCalls, f.attachCalls)
 			}
-			if tc.mode == "sparkle" && (got.SparklePublicKey == "" || !got.RequireSignedFeed) {
-				t.Fatalf("Sparkle trust inputs missing: %+v", got)
+			if strings.HasPrefix(tc.mode, "sparkle") && (got.SparklePublicKey == "" || got.RequireSignedFeed != (tc.mode == "sparkle")) {
+				t.Fatalf("Sparkle trust inputs or default policy mismatch: %+v", got)
 			}
 			if tc.mode == "electron" && got.FeedURL != "https://updates.example.com/releases/latest-mac.yml" {
 				t.Fatalf("unexpected Electron feed: %+v", got)
@@ -189,7 +201,7 @@ func TestTrustedUpdaterSettingsComeFromReverifiedPinnedBundle(t *testing.T) {
 }
 
 func TestTrustedUpdaterSettingsFailClosed(t *testing.T) {
-	for _, mode := range []string{"sparkle-partial", "sparkle-duplicate", "sparkle-private", "both", "electron-symlink", "electron-large"} {
+	for _, mode := range []string{"sparkle-partial", "sparkle-duplicate", "sparkle-private", "sparkle-policy-type", "sparkle-bad-key", "sparkle-missing-url", "both", "electron-symlink", "electron-large"} {
 		t.Run(mode, func(t *testing.T) {
 			f := setupUpdaterSettingsFixture(t, mode)
 			if _, err := trustedUpdaterSettingsFromPinnedApp(f.rec); err == nil {
