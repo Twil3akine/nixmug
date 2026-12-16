@@ -38,14 +38,14 @@ To compare running code, the app on disk, and the version available for recovery
 
 ## Coverage and network requests
 
-`mug list --all` and `mug update --offline` use local information. Online checks can populate caches. To verify an updater configuration, NixMug may mount an existing pinned DMG read-only.
+`mug list --all` and `mug update --offline` use local information. Online checks can populate caches. To verify an updater configuration, NixMug may mount an existing pinned DMG read-only. If an app has no supported feed and its contents match the recorded copy, NixMug skips the mount. The latest version can still be unknown.
 
 | Source | What the check uses |
 | --- | --- |
 | Saved PKGs | Local Nix roots and installed component receipts. A match is a reference. It makes no claim about the latest release. Use `mug pkg restore ID` for a full media check. |
-| Managed CLI tools | The recorded nixpkgs attribute, revision, branch, and version constraints. New packages normally follow `nixpkgs-unstable`. Existing `master` records keep their source. |
+| Managed CLI tools | The recorded nixpkgs attribute, revision, branch and version constraints. A custom flake package follows its declared output. A direct store path stays pinned. |
 | Nix profiles, Home Manager, nix-darwin | Active profile links and store references. For Home Manager and nix-darwin, NixMug infers attributes from output names. Public nixpkgs versions are estimates for custom or pinned configurations. |
-| Flakes | Selected inputs in `~/.config/nix/flake.lock` compared with the running nix-darwin and nixpkgs revisions. The check does not evaluate your local flake or update its lock. |
+| Flakes | Selected inputs in `~/.config/nix/flake.lock` compared with the running nix-darwin and nixpkgs revisions. Comparing these inputs reads the lock only. Checking a CLI explicitly registered with `--flake` evaluates its package without writing the lock. |
 | Homebrew | Receipts under standard prefixes and `HOMEBREW_PREFIX`. NixMug checks the [signed Cask index](https://formulae.brew.sh/api/cask.jws.json) and [official Formula API](https://formulae.brew.sh/docs/api/). A custom tap remains separate from a same-named official package. |
 | Mac apps | Registered paths, `/Applications`, `~/Applications`, and up to two levels below them. Supported signed apps can supply Sparkle or Electron HTTPS feed URLs. Private updaters and login-required feeds may be unavailable. |
 | App Store | A bundle ID and, when available, the Mac's regional setting go to the [Apple lookup API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/LookupExamples.html). NixMug does not see account purchase history or phased rollout eligibility. |
@@ -57,7 +57,7 @@ To compare running code, the app on disk, and the version available for recovery
 
 - For registered CLI tools, use `mug upgrade NAME...`. An exact pin stays fixed. An alias follows its recorded version constraint. [CLI updates and rollback](cli.md#updates-and-rollback)
 - For software explicitly listed under [`providers`](cli.md#existing-providers), use `mug upgrade --external --dry-run` to preview commands. Remove `--dry-run` to review and confirm them. The original manager owns the installation and recovery.
-- For self-updating apps, use the app's own updater. On a supported recorded app, `mug app adopt NAME` can verify the new version and retain its restore DMG. [App workflows](apps.md)
+- For self-updating apps, use the app's own updater. Run `mug app adopt --all` to review changes to recorded apps and installers. Add `--apply` to refresh verified recovery sources. [App workflows](apps.md#after-an-in-app-update)
 
 ## Exit codes and JSON
 

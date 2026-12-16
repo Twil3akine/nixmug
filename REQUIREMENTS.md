@@ -10,10 +10,12 @@ This document describes the current scope and the behavior changes must preserve
 | --- | --- | --- |
 | CLI tools installed with NixMug | Resolve, build, link, update, roll back, run, and remove registered packages | Shell functions, aliases, session settings, shell completions and system-wide paths |
 | Global npm tools | Preview multiple installations and switch one eligible executable link after confirmation | The npm package, npm settings, unselected copies, and unsupported links |
-| Existing Nix profiles and Home Manager | Inspect sources and duplicate commands, compare installed versions | Profile changes, package declarations, configuration files, and activation |
+| Existing Nix profiles and Home Manager | Import matching executables and retire verified direct CLI entries in `home.packages` after confirmation | Profile changes, module settings, complex expressions and activation |
 | nix-darwin | Read selected locks and the active system version | System packages, services, defaults, system generations, and Homebrew activation |
 | Homebrew | Check releases, install eligible DMGs independently, transfer supported Casks with their CLI links, completions and fonts after a recovery check, or delegate selected Cask operations after confirmation | Formula management, Brewfiles, taps, hooks, privileged installation steps and unsupported receipts |
-| Mac apps | Manage selected DMGs and ZIPs, verify in-app changes, restore managed copies, and retain restore inputs for imported apps | Application settings, user files, App Store purchases, and updates by the original owner |
+| Mac apps | Manage selected DMGs and ZIPs, verify in-app changes, keep local or Nix-backed recovery copies and track signed installers | Application settings, user files, installer scripts and vendor updates |
+| Mac App Store | Track existing purchases by bundle ID and preview or request updates and reinstalls through `mas` | Purchases, account access, licensing and authentication |
+| User LaunchAgents | Detect changes to registered definitions and control verified jobs in the current session | Login settings, system services and the original plist files |
 | Other tools | Discover supported installations and delegate updates of explicitly listed npm, uv and Cargo tools | Provider state, recovery, mise, vendor updaters and private registries |
 
 The same app or command can have multiple records. A matching name, store path, or bundle ID is evidence for inspection. It never grants permission to overwrite another manager's files.
@@ -44,7 +46,7 @@ The same app or command can have multiple records. A matching name, store path, 
 - `mug doctor COMMAND` inspects ownership, links, versions, and selection order without executing the target.
 - `mug migrate COMMAND` previews the npm source, package, version, unselected copies, and predicted path. Switching requires an explicit absolute source path, `--apply`, and confirmation. A known downgrade needs another confirmation.
 - Reject an unsafe owner, a changed symlink, an occupied destination, or a Nix output that does not provide exactly the requested command. On failure, restore what can be safely restored and retain recovery information when needed.
-- Never remove an unselected installation or rewrite Home Manager, Homebrew, or shell configuration to resolve a conflict.
+- Never remove an unselected installation. A diagnostic does not alter registrations. A Home Manager or Cask migration needs a separate preview, verification and confirmation.
 
 ### Inventory and apps
 
@@ -53,7 +55,7 @@ The same app or command can have multiple records. A matching name, store path, 
 - Verify supported sources, bundles, hashes, and signatures before use. Keep Cask scripts out of the NixMug app installer. Refuse unsupported update metadata or mismatching app contents.
 - Keep imported apps in place. A missing managed copy can be recreated with `mug app sync`. A changed copy must survive sync. Preserve the previous restore input if adoption fails.
 - Stop conflicting app operations when a restore journal requires attention. App data is outside the rollback boundary.
-
+- Preserve existing apps during a snapshot. A Nix-backed copy must reproduce the installed contents from a pinned closure. Only restore a snapshot into a new directory.
 - Allow a matching local PKG to be kept as recovery media. Verify notarization, installer team, app identity and component receipts. For a self-updated app, allow an older receipt only on request after comparing signed code in the single-app payload and the installed app at the recorded location. Only open macOS Installer after explicit confirmation. Never run scripts on import or restore.
 
 ## Outside the current scope
