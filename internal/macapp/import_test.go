@@ -1,15 +1,79 @@
 package macapp
 
 import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"nixmug/internal/cask"
 	"nixmug/internal/macos"
 )
+
+func TestCatalogImportChecksAndPreservesPublishedSignatures(t *testing.T) {
+	oldFile, oldInspect := appCatalogFile, appDirectInspector
+	oldURL, oldClient := appSourceURLValidator, appSourceClientFactory
+	t.Cleanup(func() {
+		appCatalogFile, appDirectInspector = oldFile, oldInspect
+		appSourceURLValidator, appSourceClientFactory = oldURL, oldClient
+	})
+	rec := setupImportFixture(t).record
+	data := "signed DMG"
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := appDistributionFromRecord(rec)
+	d.DMGSHA256, d.DMGSHA512 = fmt.Sprintf("%x", sha256.Sum256([]byte(data))), fmt.Sprintf("%x", sha512.Sum512([]byte(data)))
+	d.DMGSize = int64(len(data))
+	d.SparklePublicKey = base64.StdEncoding.EncodeToString(pub)
+	d.SparkleEd25519 = base64.StdEncoding.EncodeToString(ed25519.Sign(key, []byte(data)))
+	appCatalogFile = filepath.Join(t.TempDir(), "catalog.json")
+	appSourceURLValidator = func(string) error { return nil }
+	appSourceClientFactory = func() *http.Client {
+		return &http.Client{Transport: adoptRoundTripper(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
+		})}
+	}
+	inspections := 0
+	appDirectInspector = func(_ string, _ cask.Candidate, sha string, size int64) (Record, error) {
+		inspections++
+		rec.DMGSHA256, rec.DMGSize = sha, size
+		return rec, nil
+	}
+	for _, valid := range []bool{true, false} {
+		if !valid {
+			d.SparkleEd25519 = base64.StdEncoding.EncodeToString(ed25519.Sign(key, []byte("other release")))
+		}
+		b, err := json.Marshal([]Distribution{d})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(appCatalogFile, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := prepareImportSource("catalog:" + rec.Name)
+		if err == nil {
+			got.cleanup()
+		}
+		if valid {
+			if err != nil || got.record.DMGSHA512 != d.DMGSHA512 || got.record.SparklePublicKey != d.SparklePublicKey || got.record.SparkleEd25519 != d.SparkleEd25519 {
+				t.Errorf("lost catalog verification data: %+v, %v", got.record, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "Ed25519") || inspections != 1 {
+			t.Errorf("bad signature reached bundle inspection: calls=%d err=%v", inspections, err)
+		}
+	}
+}
 
 func TestResolveImportSourceUsesUniqueExactBundleNameFromCatalog(t *testing.T) {
 	oldFile, oldIndex := appCatalogFile, appCaskIndexFetcher

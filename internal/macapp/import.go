@@ -106,18 +106,18 @@ func prepareImportSource(spec string) (preparedImportSource, error) {
 			cleanup()
 			return preparedImportSource{}, err
 		}
-		actual, _, err := hashFileSHA256SHA512(path)
-		info, statErr := os.Stat(path)
-		if err != nil || statErr != nil {
+		if err := verifyDMGIdentity(path, d); err != nil {
 			cleanup()
-			return preparedImportSource{}, errors.New("cannot verify the official DMG size or hash")
+			return preparedImportSource{}, err
 		}
-		candidate, err := appDirectInspector(path, cask.Candidate{URL: d.DMGURL, Version: d.Version, SHA256: d.DMGSHA256, BundleName: d.BundleName, BundleVersion: d.BundleBuild, BundleShortVersion: d.BundleVersion}, actual, info.Size())
+		candidate, err := appDirectInspector(path, cask.Candidate{URL: d.DMGURL, Version: d.Version, SHA256: d.DMGSHA256, BundleName: d.BundleName, BundleVersion: d.BundleBuild, BundleShortVersion: d.BundleVersion}, d.DMGSHA256, d.DMGSize)
 		if err != nil {
 			cleanup()
 			return preparedImportSource{}, err
 		}
 		candidate.Name, candidate.Version, candidate.SourceKind = d.Name, d.Version, "catalog"
+		candidate.DMGSHA512 = d.DMGSHA512
+		candidate.SparklePublicKey, candidate.SparkleEd25519 = d.SparklePublicKey, d.SparkleEd25519
 		if err := importCandidateMatches(candidate, d.BundleName, d.BundleID, d.BundleVersion, d.BundleBuild, d.SignatureTeamID); err != nil {
 			cleanup()
 			return preparedImportSource{}, err
