@@ -25,6 +25,7 @@ type candidateMetadata struct {
 }
 
 const (
+	ownerMugApp      = "NixMug app"
 	ownerUnknown     = "unknown"
 	ownerNixMug      = "NixMug"
 	ownerNixProfile  = "Nix profile"
@@ -53,6 +54,9 @@ func inspectPathCandidate(paths userPaths, state lockState, candidate pathCandid
 	}
 	command := filepath.Base(candidate.path)
 	if metadata, ok := nixMugMetadata(paths, state, command, candidate); ok {
+		return metadata
+	}
+	if metadata, ok := localCommandMetadata(paths, candidate); ok {
 		return metadata
 	}
 	if metadata, ok := homebrewMetadata(candidate.resolvedPath); ok {

@@ -71,3 +71,138 @@ func TestArchiveBrewCaskPreservesAppAndRollsBackOnChangedConfig(t *testing.T) {
 		t.Fatalf("wrong provider config: %v", err)
 	}
 }
+
+func TestFontTransferKeepsInstalledFileAndCanRecoverIt(t *testing.T) {
+	h := newMugHarness(t)
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureUserDirs(paths); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte("[providers]\ncask = [\"font-example\"]\n")
+	if err := writeConfig(paths, nil, raw); err != nil {
+		t.Fatal(err)
+	}
+	paths.config, err = readConfig(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := paths.config.withoutCask("font-example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := fixtureCask(t, prefix, "font-example", `[{"font":["Sample.ttf"]}]`)
+	rel := "Library/Fonts/Sample.ttf"
+	file := filepath.Join(h.home, rel)
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("font"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file, filepath.Join(dir, "1.0", "Sample.ttf")); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := readBrewCask(prefix, "font-example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := brewAssets(prefix, plan)
+	if err != nil || len(a) != 1 {
+		t.Fatal(err)
+	}
+	if err := archiveWithAssets(paths, prefix, plan, next, a, nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := readConfig(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := backupStore(paths)
+	g, err := s.Load("font-example", cfg.recovery["font-example"])
+	if err != nil || len(g.Items) != 1 || g.Items[0].Path != rel || g.Items[0].Match(file) != nil || s.Verify(g) != nil {
+		t.Fatal("no usable font recovery", err)
+	}
+}
+
+func TestRecoverBrewAfterRegistrationMove(t *testing.T) {
+	newMugHarness(t)
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureUserDirs(paths); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte("[providers]\ncask = [\"demo\"]\n")
+	if err := writeConfig(paths, nil, raw); err != nil {
+		t.Fatal(err)
+	}
+	paths.config, err = readConfig(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := paths.config.withoutCask("demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := fixtureCask(t, prefix, "demo", `[{"app":["Demo.app"]}]`)
+	if err := os.Symlink("/Applications/Demo.app", filepath.Join(root, "1.0", "Demo.app")); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := readBrewCask(prefix, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(prefix, "demo-interrupted")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := makeBrewJournal(paths, prefix, dir, plan, next, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeConfig(paths, raw, next.raw); err != nil {
+		t.Fatal(err)
+	}
+	paths.config = next
+	if err := os.Rename(root, filepath.Join(dir, "demo")); err != nil {
+		t.Fatal(err)
+	}
+	if err := resumeBrewRollback(paths, prefix, dir, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(root); !os.IsNotExist(err) {
+		t.Fatal("preview made a change")
+	}
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := resumeBrewRollback(paths, prefix, dir, true); err == nil {
+		t.Fatal("replaced a new registration")
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := resumeBrewRollback(paths, prefix, dir, true); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := readBrewCask(prefix, "demo"); err != nil || after != plan {
+		t.Fatal("registration not restored")
+	}
+	if cfg, err := readConfig(paths); err != nil || string(cfg.raw) != string(raw) {
+		t.Fatal("config not restored")
+	}
+}

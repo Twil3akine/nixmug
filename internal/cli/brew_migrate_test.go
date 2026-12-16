@@ -57,7 +57,7 @@ func TestBrewReceiptRequiresUnambiguousArtifacts(t *testing.T) {
 	if err != nil || plan.app != "/Applications/Demo.app" {
 		t.Fatalf("plan: %+v %v", plan, err)
 	}
-	for _, artifacts := range []string{`[{"app":["Demo.app"]},{"binary":["tool"]}]`, `[{"app":["Demo.app"]},{"app":["Other.app"]}]`, `[{"app":["../Demo.app"]}]`, `[{"app":["Demo.app"]},{"uninstall":[{"quit":"com.example.demo"}]}]`} {
+	for _, artifacts := range []string{`[{"app":["Demo.app"]},{"binary":["tool"]}]`, `[{"app":["Demo.app"]},{"app":["Other.app"]}]`, `[{"app":["../Demo.app"]}]`, `[{"app":["Demo.app"]},{"uninstall":[{"unexpected":"com.example.demo"}]}]`} {
 		fixtureCask(t, prefix, "demo", artifacts)
 		if _, err := readBrewCask(prefix, "demo"); err == nil {
 			t.Errorf("accepted: %s", artifacts)
@@ -86,5 +86,16 @@ func TestBrewApplyRequiresExplicitNames(t *testing.T) {
 		if code != 2 {
 			t.Fatalf("%v: exit %d", args, code)
 		}
+	}
+}
+
+func TestBrewRecoveryUsesInstalledBuildWithoutChangingHost(t *testing.T) {
+	meta := []byte(`{"token":"demo","version":"4.2,205","url":"https://demo4.2.example.com/apps/4.2-205/Example.zip"}`)
+	got, err := brewRecoveryURL(meta, "demo", inventoryPlist{Version: "4.1", Build: "200"})
+	if err != nil || got != "https://demo4.2.example.com/apps/4.1-200/Example.zip" {
+		t.Fatalf("got %q: %v", got, err)
+	}
+	if _, err := brewRecoveryURL(meta, "demo", inventoryPlist{Version: "../../", Build: "200"}); err == nil {
+		t.Fatal("unsafe substitution")
 	}
 }

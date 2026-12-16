@@ -127,7 +127,13 @@ func (it Item) Match(path string) error {
 			return err
 		}
 		if target != it.Target {
-			return fmt.Errorf("link differs: %s", path)
+			// Some launchers install a link containing Contents/MacOS/../.
+			// Keep it only if both paths resolve to the same bundle file.
+			resolved, e := filepath.EvalSymlinks(path)
+			want, w := filepath.EvalSymlinks(it.Target)
+			if e != nil || w != nil || !filepath.IsAbs(target) || filepath.Clean(target) != it.Target || resolved != want {
+				return fmt.Errorf("link differs: %s", path)
+			}
 		}
 		return nil
 	}
@@ -282,7 +288,7 @@ func (s Store) Load(name, id string) (Generation, error) {
 		return g, errors.New("invalid backup identifier")
 	}
 	path := s.manifest(name, id)
-	if dir, err := filepath.EvalSymlinks(filepath.Dir(path)); err != nil || dir != filepath.Dir(path) {
+	if !s.ownedPath(filepath.Dir(path)) {
 		return g, errors.New("missing or redirected backup directory")
 	}
 	f, err := regular(path)
@@ -311,7 +317,7 @@ func (s Store) Verify(g Generation) error {
 			continue
 		}
 		obj := s.object(it)
-		if real, err := filepath.EvalSymlinks(obj); err != nil || real != obj {
+		if !s.ownedPath(obj) {
 			return fmt.Errorf("missing or redirected backup object: %s", it.Path)
 		}
 		if err := it.Match(obj); err != nil {
@@ -347,4 +353,28 @@ func (s Store) Restore(g Generation, dest string) error {
 		}
 	}
 	return macos.PublishNoReplace(tmp, dest)
+}
+
+// Compare relative to the canonical home. On macOS /var is itself a
+// symbolic link, but no component below the user's home may redirect.
+func (s Store) ownedPath(path string) bool {
+	home, err := filepath.EvalSymlinks(s.Home)
+	if err != nil || !userdir.Within(s.Dir, path) {
+		return false
+	}
+	rel, err := filepath.Rel(s.Home, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(path)
+	return err == nil && real == filepath.Join(home, rel)
+}
+
+// BundlePath allows inventory to check the version in a configured backup.
+// This cheap check does not replace full verification before restore.
+func (s Store) BundlePath(it Item) (string, error) {
+	if it.Kind != "bundle" || it.validate() != nil || !s.ownedPath(s.object(it)) {
+		return "", errors.New("unavailable local bundle")
+	}
+	return s.object(it), nil
 }

@@ -23,12 +23,12 @@ const maxConfigSize = 1 << 20
 // Remove only the selected provider value. Keep comments, ordering, other
 // tables and multiline formatting, and verify the whole parsed document.
 func (cfg *userConfig) withoutCask(token string) (*userConfig, error) {
-	t, found := cfg.providers[token]
+	t, found := cfg.providers[filepath.Base(token)]
 	if !found {
 		return cfg, nil
 	}
 	if t != (providerTarget{"cask", token}) {
-		return nil, errors.New("the configured provider does not match the official Cask")
+		return nil, errors.New("the configured provider does not match the installed Cask")
 	}
 	var want map[string]map[string]any
 	if _, err := toml.Decode(string(cfg.raw), &want); err != nil {
@@ -51,6 +51,16 @@ func (cfg *userConfig) withoutCask(token string) (*userConfig, error) {
 		data := slices.Delete(slices.Clone(cfg.raw), at[0], at[1])
 		var got map[string]map[string]any
 		if _, err := toml.Decode(string(data), &got); err == nil && reflect.DeepEqual(want, got) {
+			if len(values) == 1 {
+				// Do not erase comments or unrelated TOML formatting.
+				empty := regexp.MustCompile("(?m)^[ \t]*cask[ \t]*=[ \t]*\\[[ \t\r\n]*\\][ \t]*\r?\n")
+				cleaned := empty.ReplaceAll(data, nil)
+				delete(want["providers"], "cask")
+				var check map[string]map[string]any
+				if _, err := toml.Decode(string(cleaned), &check); err == nil && reflect.DeepEqual(want, check) {
+					return parseConfig(cleaned)
+				}
+			}
 			return parseConfig(data)
 		}
 	}

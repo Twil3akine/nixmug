@@ -114,7 +114,7 @@ func (s Store) Prune(keep int, active map[string]string, apply bool) ([]Version,
 		if kept[obj] {
 			continue
 		}
-		if real, err := filepath.EvalSymlinks(obj); err != nil || real != obj {
+		if !s.ownedPath(obj) {
 			return remove, errors.New("unexpected object path during prune")
 		}
 		if err := it.Match(obj); err != nil {

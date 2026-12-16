@@ -4,37 +4,47 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/BurntSushi/toml"
 
+	"nixmug/internal/backup"
 	"nixmug/internal/cask"
 	"nixmug/internal/console"
 	"nixmug/internal/macapp"
 )
 
-const brewUsage = "usage: mug migrate --brew [NAME...] [--from DMG] [--apply]"
+const brewUsage = "usage: mug migrate --brew [NAME... | --all] [--from ARCHIVE | --snapshot] [--apply]"
 
 func migrateBrew(args []string) int {
+	if len(args) > 0 && args[0] == "--recover" {
+		return recoverBrew(args[1:])
+	}
 	var names []string
 	var source string
-	apply := false
+	apply, snapshot, batch := false, false, false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
+		case arg == "--snapshot" && !snapshot:
+			snapshot = true
+		case arg == "--all" && !batch:
+			batch = true
 		case arg == "--apply" && !apply:
 			apply = true
 		case arg == "--from" && source == "" && i+1 < len(args):
 			i++
 			source = args[i]
 			if !safeInventoryText(source) || !(strings.HasPrefix(source, "https://") || filepath.IsAbs(source) || strings.HasPrefix(source, "./")) {
-				return console.UsageError("use a local DMG path or HTTPS URL after --from")
+				return console.UsageError("use a local DMG or ZIP path or HTTPS URL after --from")
 			}
 		case cask.ValidToken(arg):
 			if !slices.Contains(names, arg) {
@@ -44,7 +54,7 @@ func migrateBrew(args []string) int {
 			return console.UsageError(brewUsage)
 		}
 	}
-	if apply && len(names) == 0 || source != "" && len(names) != 1 {
+	if apply && len(names) == 0 && !batch || source != "" && (len(names) != 1 || snapshot) || batch && len(names) > 0 {
 		return console.UsageError(brewUsage)
 	}
 	paths, err := pathsForUser()
@@ -73,23 +83,29 @@ func migrateBrew(args []string) int {
 		fmt.Println("Local preview only. Add --apply with selected names to verify recovery media and confirm each transfer.")
 	}
 	input := bufio.NewReader(os.Stdin)
+	index := sync.OnceValues(cask.FetchIndex)
 	failed := false
 	for _, name := range names {
-		if err := transferBrewCask(paths, name, source, apply, input); err != nil {
+		if err := transferBrewCask(paths, name, source, apply, snapshot, input, index); err != nil {
 			fmt.Fprintf(os.Stderr, "  Keep %q: %v\n", name, err)
-			failed = failed || !all
+			failed = failed || !all || apply
 		}
 	}
 	return exitCode(failed)
 }
 
-func transferBrewCask(paths userPaths, token, source string, apply bool, input *bufio.Reader) error {
+func transferBrewCask(paths userPaths, token, source string, apply, snapshot bool, input *bufio.Reader, index func() (map[string]json.RawMessage, error)) error {
+	if dir, err := pendingBrew(paths, token); err != nil {
+		return err
+	} else if dir != "" {
+		return fmt.Errorf("transfer interrupted. Run mug migrate --brew --recover %s", token)
+	}
 	plan, err := readBrewCask(brewPrefix, token)
 	if err != nil {
 		return err
 	}
 	if source != "" && plan.app == "" {
-		return errors.New("--from is only for an app distributed as a DMG")
+		return errors.New("--from is only for an app distributed as a DMG or ZIP")
 	}
 	if err := checkCaskDependents(brewPrefix, token); err != nil {
 		return err
@@ -100,22 +116,39 @@ func transferBrewCask(paths userPaths, token, source string, apply bool, input *
 			return errors.New("Caskroom and the backup must be on the same volume")
 		}
 	}
-	explicitSource := source != ""
+	assets, err := brewAssets(brewPrefix, plan)
+	if err != nil {
+		return err
+	}
+	if err := checkDestinations(paths, assets); err != nil {
+		return err
+	}
+	var app inventoryPlist
 	if plan.app != "" {
-		app, err := readInventoryPlist(context.Background(), plan.app)
-		v, b, _ := strings.Cut(plan.version, ",")
-		if err != nil || app.Version != v || b != "" && app.Build != b {
-			return errCaskChanged
+		app, err = readInventoryPlist(context.Background(), plan.app)
+		if err != nil || app.Version == "" || app.Build == "" {
+			return errors.New("unreadable app version or build")
 		}
-		if source == "" {
-			source = "cask:" + token
+		fmt.Printf("  Check %s  %s (build %s)  %s  [receipt %s]\n", token, app.Version, app.Build, plan.app, plan.version)
+		if snapshot || plan.tap != "homebrew/cask" {
+			fmt.Println("    Local recovery requires --snapshot. No publisher verification or automatic reinstall.")
 		}
-		fmt.Printf("  Check %s %s  %s  (%s)\n", token, plan.version, plan.app, source)
+	} else if plan.fonts {
+		fmt.Printf("  Check %s  %d installed fonts\n", token, len(assets))
 	} else {
 		fmt.Printf("  Check %s %s  %s\n", token, plan.version, plan.pkg)
 	}
+	if plan.hooks {
+		fmt.Println("    Preserve existing setup and login items. Custom scripts will not run or be replayed.")
+	}
+	for _, a := range assets {
+		fmt.Printf("    Keep  ~/%s\n", a.input.Path)
+	}
 	if !apply {
 		return nil
+	}
+	if plan.tap != "homebrew/cask" && !snapshot {
+		return errors.New("custom tap. Inspect the existing app and retry with --snapshot")
 	}
 	paths, unlock, _, code := beginMutation()
 	if code != 0 {
@@ -125,7 +158,11 @@ func transferBrewCask(paths userPaths, token, source string, apply bool, input *
 	if paths.config == nil {
 		return errors.New("run mug config init before migrating")
 	}
-	cfg, err := paths.config.withoutCask(token)
+	declared := token
+	if plan.tap != "homebrew/cask" {
+		declared = plan.tap + "/" + token
+	}
+	cfg, err := paths.config.withoutCask(declared)
 	if err != nil {
 		return err
 	}
@@ -136,6 +173,25 @@ func transferBrewCask(paths userPaths, token, source string, apply bool, input *
 	defer lock.Close()
 	if fresh, err := readBrewCask(brewPrefix, token); err != nil || fresh != plan {
 		return errors.New("Cask changed before verification")
+	}
+	if plan.fonts || snapshot && plan.app != "" {
+		var local *backup.Input
+		if plan.app != "" {
+			if records, warnings := macapp.InventoryRecords(); len(warnings) > 0 || records[plan.app].Name != "" {
+				return errors.New("existing app record or unreadable app state")
+			}
+			in, err := backup.Inspect(plan.app, strings.TrimPrefix(plan.app, "/"), "bundle")
+			if err != nil {
+				return err
+			}
+			local = &in
+			fmt.Printf("    Local bundle digest and CDHash %s\n", in.Hash)
+		}
+		fmt.Fprintf(os.Stderr, "Save and verify a private local copy of %s, then archive the Homebrew registration without running scripts? [yes/no] ", token)
+		if !confirmMigrationPrompt(input) {
+			return errors.New("transfer canceled")
+		}
+		return archiveWithAssets(paths, brewPrefix, plan, cfg, assets, local)
 	}
 	confirm := func(team, sha string) bool {
 		fmt.Printf("  Team %s  SHA-256 %s\n", team, sha)
@@ -171,25 +227,35 @@ func transferBrewCask(paths userPaths, token, source string, apply bool, input *
 	}
 	previous, registered := records[plan.app]
 	if registered {
-		if explicitSource {
+		if source != "" {
 			return errors.New("app already recorded. Omit --from to check the existing recovery DMG")
 		}
 		if previous.Placement != "external" || previous.AdHoc || !approve(previous) {
 			return errors.New("app not eligible or transfer canceled")
 		}
 	}
+	if !registered && source == "" {
+		catalog, e := index()
+		if e != nil {
+			return fmt.Errorf("use --from with a matching publisher archive: %w", e)
+		}
+		source, err = brewRecoveryURL(catalog[token], token, app)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("    Checking publisher archive %s\n", source)
+	}
 	if !registered && macapp.ImportCask(plan.app, source, approve) != 0 {
-		return errors.New("app transfer canceled or verification failed. For an older release use --from with the exact DMG")
+		return errors.New("app transfer canceled or verification failed. Use --from with the exact archive or --snapshot for an explicit local copy")
 	}
 	return macapp.WithCaskRecovery(plan.app, func(rec macapp.Record) error {
-		v, b, _ := strings.Cut(plan.version, ",")
-		if rec.InstalledPath != plan.app || rec.BundleVersion != v || b != "" && rec.BundleBuild != b {
+		if rec.InstalledPath != plan.app || rec.BundleID != app.ID || rec.BundleVersion != app.Version || rec.BundleBuild != app.Build {
 			return errCaskChanged
 		}
 		if next == nil || next.apps[rec.Name] != "import" || rec.DMGSHA256 != approved.DMGSHA256 || rec.BundleID != approved.BundleID || rec.TeamID != approved.TeamID || rec.InstalledDigest != approved.InstalledDigest || rec.BundleDigest != approved.BundleDigest {
 			return errors.New("check the app recovery record before retrying")
 		}
-		return archiveBrewCask(paths, brewPrefix, plan, next)
+		return archiveWithAssets(paths, brewPrefix, plan, next, assets, nil)
 	})
 }
 

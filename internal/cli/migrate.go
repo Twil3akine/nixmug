@@ -23,9 +23,15 @@ const migrationHelp = `Move software to NixMug
 Homebrew
   mug migrate --brew                      Preview installed Casks
   mug migrate --brew NAME... --apply      Verify each transfer before confirmation
-  mug migrate --brew NAME --from DMG --apply
+  mug migrate --brew --all --apply        Check each installed Cask in turn
+  mug migrate --brew NAME --from ARCHIVE --apply
+  mug migrate --brew NAME --snapshot --apply
+  mug migrate --brew --recover NAME [--apply]  Undo an interrupted transfer
 
-Use an exact DMG path or HTTPS URL for an older app. Eligible apps stay
+Use --snapshot only to retain a verified local copy of an existing app.
+This does not verify a publisher release or replay custom installation steps.
+
+Use an exact DMG, ZIP or HTTPS URL for an older app. Eligible apps stay
 in place. The old Cask record moves to a private backup after verification.
 No uninstaller runs. See the Mac apps guide for supported installations.
 

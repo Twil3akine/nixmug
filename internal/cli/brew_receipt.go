@@ -11,17 +11,19 @@ import (
 	"strings"
 	"syscall"
 
+	"nixmug/internal/backup"
 	"nixmug/internal/cask"
-	"nixmug/internal/macos"
 	"nixmug/internal/userdir"
 )
 
 const brewPrefix = "/opt/homebrew"
 
 type brewCask struct {
-	token, version, root string
-	app, pkg, receiptID  string
-	receiptHash          [sha256.Size]byte
+	token, version, root, tap string
+	artifacts                 string
+	fonts, wrappers, hooks    bool
+	app, pkg, receiptID       string
+	receiptHash               [sha256.Size]byte
 }
 
 // A Caskroom link can point to the only installed copy of an app. Never
@@ -48,8 +50,8 @@ func readBrewCask(prefix, token string) (brewCask, error) {
 		Flight    *bool                        `json:"uninstall_flight_blocks"`
 		Artifacts []map[string]json.RawMessage `json:"uninstall_artifacts"`
 	}
-	if err := json.Unmarshal(raw, &receipt); err != nil || receipt.Source.Tap != "homebrew/cask" || receipt.Flight == nil || *receipt.Flight {
-		return plan, errors.New("requires an official Cask with complete uninstall metadata and no flight blocks")
+	if err := json.Unmarshal(raw, &receipt); err != nil || !validProviderName("cask", receipt.Source.Tap+"/"+token) || receipt.Flight == nil || *receipt.Flight {
+		return plan, errors.New("requires complete uninstall metadata and no executable flight blocks")
 	}
 	v := receipt.Source.Version
 	if !filepath.IsLocal(v) || filepath.Base(v) != v || strings.HasPrefix(v, ".") || !safeInventoryText(v) {
@@ -62,7 +64,11 @@ func readBrewCask(prefix, token string) (brewCask, error) {
 	if _, err := os.Lstat(filepath.Join(prefix, "var/homebrew/pinned_casks", token)); !errors.Is(err, os.ErrNotExist) {
 		return plan, errors.New("pinned Cask")
 	}
-	plan = brewCask{root: root, token: token, version: v, receiptHash: sha256.Sum256(raw)}
+	artifacts, err := json.Marshal(receipt.Artifacts)
+	if err != nil {
+		return plan, err
+	}
+	plan = brewCask{root: root, token: token, version: v, tap: receipt.Source.Tap, artifacts: string(artifacts), receiptHash: sha256.Sum256(raw)}
 	for _, artifact := range receipt.Artifacts {
 		if len(artifact) != 1 {
 			return plan, errors.New("ambiguous Cask artifact")
@@ -77,6 +83,17 @@ func readBrewCask(prefix, token string) (brewCask, error) {
 					return plan, errors.New("expected one application without a custom target")
 				}
 				plan.app = filepath.Join("/Applications", names[0])
+			case "binary", "bash_completion", "zsh_completion", "fish_completion", "generate_completions_from_executable":
+				// Checked against the actual files before any ownership change.
+			case "command_wrapper":
+				plan.wrappers = true
+			case "font":
+				plan.fonts = true
+			case "postflight_steps":
+				if strings.Contains(string(value), prefix) {
+					return plan, errors.New("postflight references Homebrew paths")
+				}
+				plan.hooks = true
 			case "uninstall":
 				var actions []map[string]json.RawMessage
 				if json.Unmarshal(value, &actions) != nil || len(actions) != 1 || plan.receiptID != "" {
@@ -84,19 +101,30 @@ func readBrewCask(prefix, token string) (brewCask, error) {
 				}
 				for key := range actions[0] {
 					switch key {
+					case "login_item", "script":
+						plan.hooks = true
 					case "pkgutil", "launchctl", "quit", "delete":
 						// Preserve these instructions in the backup. Never run them.
 					default:
 						return plan, fmt.Errorf("unsupported uninstall action %q", key)
 					}
 				}
-				if json.Unmarshal(actions[0]["pkgutil"], &plan.receiptID) != nil || plan.receiptID == "" {
+				if _, ok := actions[0]["pkgutil"]; ok && (json.Unmarshal(actions[0]["pkgutil"], &plan.receiptID) != nil || plan.receiptID == "") {
 					return plan, errors.New("additional commands or unsupported uninstall actions")
 				}
 			default:
 				return plan, fmt.Errorf("unsupported Cask artifact %q", kind)
 			}
 		}
+	}
+	if plan.fonts {
+		if plan.app != "" || plan.receiptID != "" || plan.wrappers || plan.hooks {
+			return plan, errors.New("ambiguous font Cask")
+		}
+		return plan, nil
+	}
+	if plan.app == "" && (plan.wrappers || plan.hooks || plan.tap != "homebrew/cask") {
+		return plan, errors.New("unsupported installer actions or nonstandard PKG source")
 	}
 	dir := filepath.Join(root, v)
 	files, err := os.ReadDir(dir)
@@ -106,6 +134,9 @@ func readBrewCask(prefix, token string) (brewCask, error) {
 	found := false
 	for _, f := range files {
 		if (f.Name() == ".DS_Store" || f.Name() == ".background.tiff") && f.Type().IsRegular() {
+			continue
+		}
+		if plan.wrappers && f.Name() == ".homebrew-command-wrappers" && f.IsDir() {
 			continue
 		}
 		p := filepath.Join(dir, f.Name())
@@ -123,6 +154,9 @@ func readBrewCask(prefix, token string) (brewCask, error) {
 	}
 	if !found {
 		return plan, errors.New("no single app or matching PKG to transfer")
+	}
+	if _, err := brewAssets(prefix, plan); err != nil {
+		return plan, err
 	}
 	return plan, nil
 }
@@ -198,6 +232,10 @@ func verifyCaskPKG(path, hash string) error {
 // Preserve the whole entry, including its receipt, for manual recovery.
 // The public .app, installed package receipts and user data stay in place.
 func archiveBrewCask(paths userPaths, prefix string, plan brewCask, next *userConfig) error {
+	return archiveWithAssets(paths, prefix, plan, next, nil, nil)
+}
+
+func archiveWithAssets(paths userPaths, prefix string, plan brewCask, next *userConfig, assets []brewAsset, local *backup.Input) error {
 	current, err := readBrewCask(prefix, plan.token)
 	if err != nil || current != plan {
 		return errors.New("Cask changed during verification")
@@ -221,28 +259,9 @@ func archiveBrewCask(paths userPaths, prefix string, plan brewCask, next *userCo
 	if err != nil {
 		return err
 	}
-	backup := filepath.Join(dir, plan.token)
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), paths.config.raw, 0600); err != nil {
 		return err
 	}
 	fmt.Println("  Backup:", dir)
-	// Commit the verified recovery reference before retiring the original.
-	// An interruption leaves at least one usable registration.
-	if err := writeConfig(paths, paths.config.raw, next.raw); err != nil {
-		return err
-	}
-	revert := func(err error) error {
-		return errors.Join(err, writeConfig(paths, next.raw, paths.config.raw))
-	}
-	if err := macos.PublishNoReplace(plan.root, backup); err != nil {
-		return revert(err)
-	}
-	if err := checkCaskDependents(prefix, plan.token); err != nil {
-		if restoreErr := macos.PublishNoReplace(backup, plan.root); restoreErr != nil {
-			return errors.Join(err, fmt.Errorf("preserved recovery references, inspect %s: %w", dir, restoreErr))
-		}
-		return revert(err)
-	}
-	fmt.Println("  Transferred", plan.token, "and removed its Homebrew registration. Installed files were left in place.")
-	return nil
+	return commitBrewTransfer(paths, prefix, plan, next, dir, assets, local)
 }

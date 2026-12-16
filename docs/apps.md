@@ -77,23 +77,65 @@ For an existing Developer ID-signed Intel-only app, pass its exact DMG with `--f
 
 ## Move a Homebrew Cask
 
-Run `mug migrate --brew` to see which installed Casks are candidates and why others must stay with Homebrew. This local preview never opens an installer, downloads media or makes changes. `Check` means the layout is eligible for verification. It does not certify a match.
-
 ```sh
 mug migrate --brew
-mug migrate --brew example another --apply
-mug migrate --brew example --from ./Example-1.2.dmg --apply
+mug migrate --brew one another --apply
+mug migrate --brew --all --apply
+mug migrate --brew example --from ./Example-1.2.zip --apply
+mug migrate --brew example --snapshot --apply
 ```
 
-Create a [configuration](cli.md#configuration) first. Use the installed Cask token and quit a DMG app before applying. A current Cask can point to a newer version. Pass a matching local DMG or the publisher's HTTPS DMG URL with `--from` for a single app. A single saved PKG in the Caskroom can be checked directly against the installed app and macOS receipts.
+The first command previews the local receipts on Apple Silicon without
+running Homebrew or downloading anything. Start with `mug config init` if
+you have no configuration. Each transfer requires a separate confirmation.
+A failure keeps that registration and does not roll back earlier transfers.
 
-Review each source, version, team and checksum before typing `yes`. The app stays at its original path and keeps its settings. NixMug verifies the recovery media in Nix, saves the previous configuration, writes the new one and moves the **whole Cask registration** to a private directory under `~/.local/share/nixmug/homebrew-backups/`. This changes the shared Homebrew installation. If the move fails, NixMug tries to restore the previous configuration without overwriting concurrent edits. A verified app record can be reused on retry.
+For an app, the installed version and build take precedence over a stale
+receipt. NixMug can locate the matching archive using version fields in a
+publisher URL from the signed public index. It verifies the downloaded
+bundle against the installed app before recording any archive in Nix.
+If discovery fails, supply an exact DMG, ZIP or public HTTPS URL with
+`--from`. For a single PKG in the Caskroom it checks the installer signature,
+app and macOS receipts.
 
-The transfer removes the selected entry from `providers.cask` if present. It never runs Homebrew uninstall hooks, removes macOS receipts, restarts services or deletes app data. Homebrew will no longer update the transferred app. Use its own updater, then verify a supported new DMG with `mug app adopt`. PKG transfers provide recovery media only.
+Existing apps and fonts stay in place. Supported app binaries and simple
+wrappers become links in `~/.local/bin`. Fish completions go under
+`~/.config/fish/completions`. Zsh and Bash files go under
+`~/.local/share/zsh/site-functions` and
+`~/.local/share/bash-completion/completions`. Make sure these directories
+are in your shell's completion search path. Generated completions are copied
+without running generators. Review them as shell code.
 
-Only official, unpinned, single-version Casks under `/opt/homebrew` with supported receipts are eligible. Fonts, additional CLI wrappers, custom taps, dependent Casks, changed versions and ambiguous artifacts stay in place. For a signed Cask copy, the only supported permission difference is regular data files copied from `0600` to `0644`. Both full digests are retained. Later changes to either copy are still detected.
+Use `--snapshot` for a local recovery copy, including a custom tap app where
+the original archive cannot be reproduced. NixMug checks the local code
+signature, code hash and bundle tree, then rehearses a restore in a private
+directory. A local snapshot can include ad hoc signatures. It does not
+establish publisher authenticity, system compatibility or launchability.
+Fonts, supplementary files and snapshots use the private
+[recovery store](cli.md#private-backups). Use `mug backup verify` to check them.
+Only public distribution files go into the shared Nix store.
 
-To undo a registration transfer, check the backup directory printed by the command. Restore its token directory to `/opt/homebrew/Caskroom/TOKEN` only if the destination is absent, the installed app is unchanged, and Homebrew is idle. Review the saved `config.toml` and merge only the affected entries. Never overwrite newer records or enable two providers for the same app.
+The handoff preserves existing login items, application settings and
+services. No Ruby, uninstall script, postflight or zap action runs. If a
+custom setup is ever needed on a fresh Mac, consult its publisher. Pinned,
+ambiguous or dependent Casks, redirected links, destination conflicts and
+unsupported layouts stop that transfer.
+
+The CLI removes the selected provider declaration and moves the Cask
+registration and old prefix links into a private directory under
+`~/.local/share/nixmug/homebrew-backups/`. It attempts to reverse moves
+if the transfer fails. If the process stops unexpectedly, preview
+`mug migrate --brew --recover TOKEN` and add `--apply` to restore the
+original registration and prefix links. Already published local files
+are preserved. To undo a completed transfer while Homebrew is installed and
+idle, check the saved registration and files under `prefix/` against the
+current app, restore them only into absent paths, and merge just the affected
+settings from the saved configuration. Do not overwrite newer files.
+
+Before removing Homebrew itself, check the Cellar, running services, taps,
+shell startup and nix-darwin's Homebrew module. Retire any remaining
+dependencies and apply the configuration without the module first.
+NixMug never runs a system uninstaller as a side effect of transferring a Cask.
 
 ## Signed macOS installers
 

@@ -99,8 +99,9 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 	items, warnings = collectInstalledApps(ctx, paths, items)
 	report.Warnings = append(report.Warnings, warnings...)
 	if cfg, err := readConfig(paths); err != nil {
-		report.Warnings = append(report.Warnings, "Cannot read PKG recovery records from config.toml")
+		report.Warnings = append(report.Warnings, "Cannot read recovery records from config.toml")
 	} else if cfg != nil {
+		items = collectRecovery(ctx, paths, cfg, &report, items)
 		for name, rec := range cfg.installers {
 			it := inventoryItem{Name: name, Source: "nixmug-pkg", Kind: "installer", Version: rec.Receipts[name], Path: rec.Root(paths.StateDir), Status: "reference", Via: "pkgutil", Next: "Receipts match. Verify the PKG with mug pkg restore " + name}
 			if _, err := rec.StorePath(paths.StateDir); err != nil {
@@ -254,7 +255,7 @@ var inventoryStatus = map[string]string{
 }
 
 var inventorySources = map[string]string{
-	"nixmug": "NixMug", "nixmug-app": "NixMug apps", "nixmug-pkg": "Recovery installers", "mac-app": "Mac apps",
+	"nixmug": "NixMug", "nixmug-app": "NixMug apps", "nixmug-local": "Local recovery", "nixmug-pkg": "Recovery installers", "mac-app": "Mac apps",
 	"home-manager": "Home Manager", "nix-profile": "Nix profile", "app-store": "App Store",
 	"homebrew-cask": "Homebrew Cask", "homebrew-formula": "Homebrew Formula", "macos": "macOS",
 	"local": "Other CLI tools", "flake": "flake.lock", "cargo": "Cargo",

@@ -93,6 +93,8 @@ func doctorCommand(command string) int {
 		} else {
 			fmt.Printf("NixMug record: %s (revision %s / alias: none)\n", recordedPackage, record.Revision)
 		}
+	} else if name, _ := localCommandOwner(paths, command); name != "" {
+		fmt.Printf("NixMug record: %s (app command)\n", name)
 	} else {
 		fmt.Println("NixMug record: none (command is not registered)")
 	}
@@ -160,6 +162,8 @@ func doctorCommand(command string) int {
 
 func candidateCheckCommand(metadata candidateMetadata, candidate pathCandidate) string {
 	switch metadata.Owner {
+	case ownerMugApp:
+		return "mug list --all " + console.ShellQuote(metadata.Package)
 	case ownerNixMug:
 		return "mug list"
 	case ownerNixProfile:
