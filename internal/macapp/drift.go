@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"text/tabwriter"
 
 	"nixmug/internal/macos"
 )
@@ -94,10 +95,18 @@ func bundleCDHash(path string) (string, error) {
 
 // Audit checks recorded apps without replacing them or listing the catalog.
 func Audit() {
-	auditManagedApps(false)
+	auditManagedApps(false, nil)
 }
 
-func auditManagedApps(showCount bool) int {
+// AuditSummary performs the same checks as Audit and keeps the default list
+// to one row per app. Full diagnostics stay available through mug app list.
+func AuditSummary() {
+	table := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	auditManagedApps(false, table)
+	table.Flush()
+}
+
+func auditManagedApps(showCount bool, table *tabwriter.Writer) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		if showCount {
 			fmt.Println("Managed app checks require an Apple Silicon Mac.")
@@ -121,6 +130,10 @@ func auditManagedApps(showCount bool) int {
 	}
 	if showCount {
 		fmt.Printf("Managed apps (%d)\n", len(state.Apps))
+	}
+	if table != nil && len(state.Apps) != 0 {
+		fmt.Fprintln(table, "\nAPP\tRESTORE VERSION\tLOCATION\tSTATUS")
+		defer fmt.Fprintln(table, "\nDetails: mug app list")
 	}
 	for _, name := range sortedAppNames(state.Apps) {
 		rec := state.Apps[name]
@@ -152,6 +165,25 @@ func auditManagedApps(showCount bool) int {
 			live = fmt.Sprintf("unverified running version (PID %d, Nix record=%s build %s)", run.PID, rec.BundleVersion, rec.BundleBuild)
 		case run.Found:
 			live = fmt.Sprintf("matches Nix record (PID %d, %s build %s)", run.PID, rec.BundleVersion, rec.BundleBuild)
+		}
+		if table != nil {
+			location := "NixMug"
+			if rec.Placement == "external" {
+				location = "In place"
+			}
+			status := "Matches"
+			switch {
+			case disk == "absent":
+				status = "Missing"
+			case !strings.HasPrefix(disk, "matches Nix record"):
+				status = "Check on-disk app"
+			case runErr != nil || run.Found && !runningMatchesRecord(run, rec):
+				status = "Check running app"
+			case run.Found:
+				status = "Matches, running"
+			}
+			fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", strings.TrimSuffix(rec.BundleName, ".app"), rec.BundleVersion, location, status)
+			continue
 		}
 		placement := "NixMug install"
 		if rec.Placement == "external" {

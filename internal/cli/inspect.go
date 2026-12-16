@@ -40,7 +40,27 @@ func listPackages(args []string) int {
 		printPackageSummary(os.Stdout, paths, state, names)
 	}
 	if len(args) == 0 {
-		macapp.Audit()
+		if verbose {
+			macapp.Audit()
+		} else {
+			macapp.AuditSummary()
+		}
+		cfg, err := readConfig(paths)
+		if err != nil {
+			console.Error("Cannot list configured providers", err)
+			return 1
+		}
+		if cfg != nil && len(cfg.providers) > 0 {
+			counts := make(map[string]int)
+			for _, target := range cfg.providers {
+				counts[target.kind]++
+			}
+			var labels []string
+			for _, kind := range sortedKeys(counts) {
+				labels = append(labels, fmt.Sprintf("%s %d", kind, counts[kind]))
+			}
+			fmt.Printf("\nProviders: %s  ·  mug upgrade --external --dry-run\n", strings.Join(labels, ", "))
+		}
 	}
 	return exitCode(missing)
 }

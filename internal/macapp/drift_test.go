@@ -181,6 +181,7 @@ func TestAuditManagedAppsReportsRunningAndDiskVersionsWithoutChangingRecord(t *t
 	}
 	os.Stdout = wr
 	Audit()
+	AuditSummary()
 	_ = wr.Close()
 	os.Stdout = oldOut
 	var out bytes.Buffer
@@ -188,6 +189,10 @@ func TestAuditManagedAppsReportsRunningAndDiskVersionsWithoutChangingRecord(t *t
 	_ = rd.Close()
 	if !strings.Contains(out.String(), "running=matches Nix record") || !strings.Contains(out.String(), "on disk=unverified changes") || !strings.Contains(out.String(), "Nix record=1.0 build 10") {
 		t.Fatalf("audit output: %s", out.String())
+	}
+	_, summary, ok := strings.Cut(out.String(), "RESTORE VERSION")
+	if !ok || !strings.Contains(summary, "Check on-disk app") || strings.Contains(summary, "PID") || strings.Contains(summary, path) {
+		t.Fatalf("expected a compact warning about disk changes: %s", summary)
 	}
 	after, err := os.ReadFile(statePath)
 	if err != nil {

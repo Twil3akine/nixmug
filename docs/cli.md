@@ -50,6 +50,8 @@ mug list
 
 Use `mug list` for one row per managed CLI package. The version comes from the record or the Nix output name. A suffix like `+2` counts additional commands. If another executable takes priority or the managed link is missing, the row suggests a `mug doctor` command. Multiple paths to the same managed executable count as one selection.
 
+An unfiltered list also shows each app's restore version, whether it was imported in place, and whether the local copy matches. Use `mug app list` for running versions, sources and recovery details. Provider counts reflect the declarations in your configuration. Check their availability with `mug config check`.
+
 ```sh
 mug list codex rg
 mug list -v codex

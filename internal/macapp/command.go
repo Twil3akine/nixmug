@@ -113,7 +113,7 @@ func listApps() int {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	code := auditManagedApps(true)
+	code := auditManagedApps(true, nil)
 	fmt.Printf("\nBuilt-in catalog (%d)\n", len(names))
 	if len(names) == 0 {
 		fmt.Println("No app definitions are available. Verify the official source and artifact before adding an entry to apps/catalog.json.")
