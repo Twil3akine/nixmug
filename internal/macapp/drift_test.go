@@ -14,6 +14,50 @@ import (
 const oldTestCDHash = "1111111111111111111111111111111111111111"
 const diskTestCDHash = "2222222222222222222222222222222222222222"
 
+func TestAppListSeparatesManagedRecordsFromCatalog(t *testing.T) {
+	oldOS, oldArch, oldCatalog := appOS, appArch, appCatalogFile
+	t.Cleanup(func() { appOS, appArch, appCatalogFile = oldOS, oldArch, oldCatalog })
+	appOS, appArch, appCatalogFile = "darwin", "arm64", ""
+	t.Setenv("HOME", t.TempDir())
+	dir, _, _, err := appStatePaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() (int, string) {
+		t.Helper()
+		out, err := os.CreateTemp(t.TempDir(), "out")
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := os.Stdout
+		os.Stdout = out
+		defer func() { os.Stdout = old; out.Close() }()
+		code := Run([]string{"list"})
+		data, err := os.ReadFile(out.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code, string(data)
+	}
+	code, out := run()
+	records, catalog, ok := strings.Cut(out, "Built-in catalog (")
+	if code != 0 || !ok || strings.TrimSpace(records) != "Managed apps (0)" || !strings.Contains(catalog, "paco") {
+		t.Fatalf("catalog was mixed with installed apps: %d %q", code, out)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("list created app state: %v", err)
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "apps.json"), []byte("incomplete"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := run(); code != 1 || strings.Contains(out, "Managed apps (0)") || !strings.Contains(out, "Built-in catalog") {
+		t.Fatalf("unreadable records reported as empty: %d %q", code, out)
+	}
+}
+
 func TestInspectDiskAppDistinguishesVerifiedNixAndUpdatedDisk(t *testing.T) {
 	oldOS, oldArch, oldRunner := appOS, appArch, appToolRunner
 	defer func() { appOS, appArch, appToolRunner = oldOS, oldArch, oldRunner }()

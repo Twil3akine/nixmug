@@ -113,19 +113,20 @@ func listApps() int {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	fmt.Println("Managed app status:")
-	appManagedAppAuditor()
+	code := auditManagedApps(true)
+	fmt.Printf("\nBuilt-in catalog (%d)\n", len(names))
 	if len(names) == 0 {
 		fmt.Println("No app definitions are available. Verify the official source and artifact before adding an entry to apps/catalog.json.")
-		return 0
+		return code
 	}
 	for _, n := range names {
 		d := catalog[n]
 		if err := d.validate(); err != nil {
 			fmt.Printf("%s: unverified (%v)\n", n, err)
 		} else {
-			fmt.Printf("%s %s: DMG SHA-256 is defined. Bundle and signature are checked at install time\n", n, d.Version)
+			fmt.Printf("  %s  %s\n", n, d.Version)
 		}
 	}
-	return 0
+	fmt.Println("NixMug checks the DMG hash, bundle, and signature at install time.")
+	return code
 }

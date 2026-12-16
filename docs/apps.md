@@ -74,7 +74,7 @@ The source can also be an HTTPS DMG URL. NixMug compares the existing bundle wit
 
 ## After an in-app update
 
-`mug app list` distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
+`mug app list` shows the count of managed apps separately from the built-in catalog. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
 
 For a supported, already recorded app, quit the app and run the adoption command with its managed name.
 

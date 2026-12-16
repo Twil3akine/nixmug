@@ -91,28 +91,41 @@ func bundleCDHash(path string) (string, error) {
 	return value, nil
 }
 
-// Audit reads only paths and bundle IDs in NixMug's own records.
-// Audit checks managed app copies without replacing them.
+// Audit checks recorded apps without replacing them or listing the catalog.
 func Audit() {
+	auditManagedApps(false)
+}
+
+func auditManagedApps(showCount bool) int {
 	if appOS != "darwin" || appArch != "arm64" {
-		return
+		if showCount {
+			fmt.Println("Managed app checks require an Apple Silicon Mac.")
+		}
+		return 0
 	}
 	dir, roots, dest, err := appStatePaths()
 	if err != nil {
-		return
+		fmt.Fprintf(os.Stderr, "Managed app state: unknown (%v)\n", err)
+		return 1
 	}
+	code := 0
 	if err := refusePendingAppRestore(dir); err != nil {
 		fmt.Printf("App restore is incomplete. Manual recovery is required (%v)\n", err)
+		code = 1
 	}
 	state, err := readAppState(filepath.Join(dir, "apps.json"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Managed app state: unknown (%v)\n", err)
-		return
+		return 1
+	}
+	if showCount {
+		fmt.Printf("Managed apps (%d)\n", len(state.Apps))
 	}
 	for _, name := range sortedAppNames(state.Apps) {
 		rec := state.Apps[name]
 		if err := validateAppRecord(rec, roots, dest); err != nil {
 			fmt.Printf("%s: state unknown (cannot verify Nix record)\n", name)
+			code = 1
 			continue
 		}
 		disk := "absent"
@@ -157,6 +170,7 @@ func Audit() {
 			fmt.Println("\tAction: The existing app and Nix record are unchanged. Investigate the on-disk version before taking action.")
 		}
 	}
+	return code
 }
 
 func sortedAppNames(apps map[string]Record) []string {
