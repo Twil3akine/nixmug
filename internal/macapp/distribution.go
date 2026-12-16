@@ -52,36 +52,14 @@ func pinVerifiedAppDMG(dir, roots string, d Distribution, download string) (Reco
 		return Record{}, errors.New("nix-store returned an invalid store path")
 	}
 	rootPath := filepath.Join(roots, d.Name+"-"+d.DMGSHA256)
-	rootCommitted := false
-	defer func() {
-		if !rootCommitted {
-			if target, err := os.Readlink(rootPath); err == nil && target == storePath {
-				_ = os.Remove(rootPath)
-			}
-		}
-	}()
-	if err := userdir.EnsureChain(os.Getenv("HOME"), roots, 0700); err != nil {
+	if err := addExistingAppRoot(roots, rootPath, storePath); err != nil {
 		return Record{}, err
 	}
-	if err := userdir.VerifyDirectory(roots, true); err != nil {
-		return Record{}, err
-	}
-	if _, err := os.Lstat(rootPath); err == nil {
-		return Record{}, errors.New("refusing to overwrite an unverified GC root")
-	}
-	if _, err := runAppTool("nix-store", "--add-root", rootPath, "--indirect", "--realise", storePath); err != nil {
-		return Record{}, err
-	}
-	rootInfo, err := os.Lstat(rootPath)
-	if err != nil || rootInfo.Mode()&os.ModeSymlink == 0 {
-		return Record{}, errors.New("cannot verify Nix GC root")
-	}
-	target, err := os.Readlink(rootPath)
-	if err != nil || target != storePath {
-		return Record{}, errors.New("Nix GC root does not match pinned DMG")
-	}
-	rootCommitted = true
-	return Record{Name: d.Name, BundleName: d.BundleName, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: storePath, SourceKind: d.SourceKind}, nil
+	return pinnedAppRecord(d, storePath), nil
+}
+
+func pinnedAppRecord(d Distribution, storePath string) Record {
+	return Record{Name: d.Name, BundleName: d.BundleName, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: storePath, SourceKind: d.SourceKind}
 }
 func checkAppDMGRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) != 1 || via[0].URL == nil || via[0].URL.String() != kagaminaHostDMGURL {
@@ -146,8 +124,10 @@ func ensureAppPinned(dir, roots string, rec Record) (Record, error) {
 	root := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
 	link, err := os.Readlink(root)
 	if err == nil && link == rec.StorePath {
-		if _, statErr := os.Stat(rec.StorePath); statErr == nil {
+		if _, statErr := appStorePathStat(rec.StorePath); statErr == nil {
 			return rec, nil
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return Record{}, statErr
 		}
 		if rec.SourceKind == "direct-local" {
 			return Record{}, errors.New("local DMG input is missing from the Nix store. Preserved existing GC root")
@@ -163,7 +143,7 @@ func ensureAppPinned(dir, roots string, rec Record) (Record, error) {
 		return Record{}, fmt.Errorf("cannot inspect GC root: %w", err)
 	}
 	d := appDistributionFromRecord(rec)
-	if _, statErr := os.Stat(rec.StorePath); statErr == nil {
+	if _, statErr := appStorePathStat(rec.StorePath); statErr == nil {
 		if err := verifyDMGIdentity(rec.StorePath, d); err != nil {
 			return Record{}, fmt.Errorf("cannot verify existing pinned Nix input: %w", err)
 		}
@@ -171,6 +151,8 @@ func ensureAppPinned(dir, roots string, rec Record) (Record, error) {
 			return Record{}, err
 		}
 		return rec, nil
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return Record{}, statErr
 	}
 	if rec.SourceKind == "direct-local" {
 		return Record{}, errors.New("local DMG input is missing from the Nix store. Explicitly import the original DMG again")
@@ -179,12 +161,9 @@ func ensureAppPinned(dir, roots string, rec Record) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	pinned.InstalledPath = rec.InstalledPath
-	pinned.SourceKind, pinned.SourceCatalog, pinned.SourceToken, pinned.SourceMetadataSHA256 = rec.SourceKind, rec.SourceCatalog, rec.SourceToken, rec.SourceMetadataSHA256
-	pinned.SignatureSubject = rec.SignatureSubject
-	pinned.BundleCDHash, pinned.BundleDigest = rec.BundleCDHash, rec.BundleDigest
-	pinned.Previous, pinned.extraFields = rec.Previous, rec.extraFields
-	return pinned, nil
+	// Only the store path can change when pinning the same DMG again.
+	rec.StorePath = pinned.StorePath
+	return rec, nil
 }
 
 func appDistributionFromRecord(rec Record) Distribution {
@@ -204,6 +183,9 @@ func addExistingAppRoot(roots, root, storePath string) error {
 		return err
 	}
 	if _, err := runAppTool("nix-store", "--add-root", root, "--indirect", "--realise", storePath); err != nil {
+		if target, linkErr := os.Readlink(root); linkErr == nil && target == storePath {
+			_ = os.Remove(root)
+		}
 		return err
 	}
 	info, err := os.Lstat(root)

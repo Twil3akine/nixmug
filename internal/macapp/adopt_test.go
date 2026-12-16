@@ -192,6 +192,55 @@ func TestAdoptAppPinsVerifiedDiskVersionAndKeepsOnePreviousRoot(t *testing.T) {
 	}
 }
 
+func TestAdoptAppReusesVerifiedPreviousRootAfterRestore(t *testing.T) {
+	_, _, statePath, _, newRoots := setupAdoptFixture(t, false, false, false)
+	if code := adoptApp("nani"); code != 0 {
+		t.Fatalf("first adopt exit=%d", code)
+	}
+	state, err := readAppState(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A restore swaps the two records and keeps both roots. The next
+	// in-app update puts the same verified newer bundle back on disk.
+	newer := state.Apps["nani"]
+	older := *newer.Previous
+	newer.Previous, older.Previous = nil, &newer
+	state.Apps["nani"] = older
+	if err := writeAppState(statePath, state); err != nil {
+		t.Fatal(err)
+	}
+	oldVerify := appRestoreDMGVerifier
+	t.Cleanup(func() { appRestoreDMGVerifier = oldVerify })
+	verified := 0
+	appRestoreDMGVerifier = func(path string, d Distribution) error {
+		if path != newer.StorePath || d.DMGSHA256 != newer.DMGSHA256 {
+			t.Fatal("verified the wrong DMG")
+		}
+		verified++
+		return verifyDMGIdentity(filepath.Join(filepath.Dir(statePath), "downloads", d.DMGSHA256+".dmg"), d)
+	}
+	appStateWriter = func(string, appState) error { return errors.New("write failed") }
+	if code := adoptApp("nani"); code == 0 {
+		t.Fatal("adopt unexpectedly succeeded when saving failed")
+	}
+	appStateWriter = writeAppState
+	if code := adoptApp("nani"); code != 0 || verified != 2 || len(*newRoots) != 1 {
+		t.Fatalf("adopt exit=%d verified=%d roots=%v", code, verified, *newRoots)
+	}
+	state, err = readAppState(statePath)
+	active := state.Apps["nani"]
+	if err != nil || active.StorePath != newer.StorePath || active.Previous == nil || active.Previous.StorePath != older.StorePath {
+		t.Fatalf("unexpected history: %+v, %v", active, err)
+	}
+	for _, rec := range []Record{active, *active.Previous} {
+		target, err := os.Readlink(filepath.Join(filepath.Dir(statePath), "roots", rec.Name+"-"+rec.DMGSHA256))
+		if err != nil || target != rec.StorePath {
+			t.Fatalf("lost restore root: %s, %v", target, err)
+		}
+	}
+}
+
 func TestAdoptAppRejectsTamperedBundleAndKeepsRecordAndRoots(t *testing.T) {
 	_, installed, statePath, old, roots := setupAdoptFixture(t, false, false, true)
 	if code := Run([]string{"adopt", "nani"}); code == 0 {

@@ -235,6 +235,47 @@ func TestFetchAndPinAppUsesFixedHashAndIndirectRoot(t *testing.T) {
 	if rec.StorePath != store || calls != 2 {
 		t.Fatalf("record=%+v calls=%d", rec, calls)
 	}
+	root := filepath.Join(roots, d.Name+"-"+d.DMGSHA256)
+	if _, err := fetchAndPinApp(dir, roots, d); err == nil {
+		t.Fatal("unowned pre-existing root was accepted")
+	}
+	if got, err := os.Readlink(root); err != nil || got != store {
+		t.Fatalf("pre-existing root lost on failed pin: %q, %v", got, err)
+	}
+}
+
+func TestEnsureAppPinnedRefetchPreservesExternalRecord(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, "apps")
+	roots := filepath.Join(dir, "roots")
+	rec := setupImportFixture(t).record
+	rec.Placement, rec.InstalledPath = "external", "/Applications/Example.app"
+	requireSigned := false
+	rec.SparkleRequireSignedFeed = &requireSigned
+	data := []byte("cached dmg")
+	hash := sha256.Sum256(data)
+	rec.DMGSHA256, rec.DMGSize = hex.EncodeToString(hash[:]), int64(len(data))
+	rec.StorePath = "/nix/store/missing-previous-name"
+	if err := os.MkdirAll(filepath.Join(dir, "downloads"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "downloads", rec.DMGSHA256+".dmg"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := appToolRunner
+	t.Cleanup(func() { appToolRunner = old })
+	const newStore = "/nix/store/refetched"
+	appToolRunner = func(name string, args ...string) (string, error) {
+		if name == "nix-store" && args[0] == "--add-root" {
+			return "", os.Symlink(newStore, args[1])
+		}
+		return newStore, nil
+	}
+	got, err := ensureAppPinned(dir, roots, rec)
+	if err != nil || got.StorePath != newStore || got.Placement != "external" || got.SparkleRequireSignedFeed == nil || *got.SparkleRequireSignedFeed {
+		t.Fatalf("re-pinned record lost metadata: %+v, %v", got, err)
+	}
 }
 
 func TestRejectEscapingAndRootSymlinks(t *testing.T) {

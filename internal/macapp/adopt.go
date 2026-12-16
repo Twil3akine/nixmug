@@ -475,19 +475,41 @@ func adoptApp(name string) int {
 		console.Error("cannot prepare verified DMG for pinning in Nix", err)
 		return 1
 	}
-	pinned, err := appPinDistribution(dir, roots, dynamic)
+	var pinned Record
+	reusing := old.Previous != nil && old.Previous.DMGSHA256 == dynamic.DMGSHA256
+	if reusing {
+		previous := *old.Previous
+		if previous.Name != old.Name || previous.BundleID != old.BundleID || previous.BundleName != old.BundleName || previous.InstalledPath != old.InstalledPath || previous.Previous != nil || validateAppRecord(previous, roots, dest) != nil {
+			fmt.Fprintln(os.Stderr, "cannot verify the previous restore record. No changes were made.")
+			return 1
+		}
+		pinned, err = appRestorePin(dir, roots, previous)
+	} else {
+		pinned, err = appPinDistribution(dir, roots, dynamic)
+	}
 	if err != nil {
 		console.Error("cannot pin official DMG", err)
 		return 1
 	}
+	committed := false
+	defer func() {
+		if !committed && (!reusing || pinned.StorePath != old.Previous.StorePath) {
+			removeOwnedAppRoot(roots, pinned)
+		}
+	}()
+	if reusing {
+		if err := appRestoreDMGVerifier(pinned.StorePath, dynamic); err != nil {
+			console.Error("cannot reverify the previous restore DMG", err)
+			return 1
+		}
+		pinned = pinnedAppRecord(dynamic, pinned.StorePath)
+	}
 	if !pinnedMatchesDistribution(pinned, dynamic) {
-		removeOwnedAppRoot(roots, pinned)
 		fmt.Fprintln(os.Stderr, "pinned Nix result does not match verified distribution data. Previous Nix record is unchanged.")
 		return 1
 	}
 	postPinHash, postPinDigest, postPinErr := appBundleInspector(old.InstalledPath, newRec)
 	if postPinErr != nil || !strings.EqualFold(postPinHash, diskHash) || postPinDigest != diskDigest {
-		removeOwnedAppRoot(roots, pinned)
 		fmt.Fprintln(os.Stderr, "on-disk version changed while pinning in Nix. Previous record and restore root are unchanged.")
 		return 1
 	}
@@ -501,12 +523,12 @@ func adoptApp(name string) int {
 	pinned.Previous = &previous
 	state.Apps[name] = pinned
 	if err := appStateWriter(statePath, state); err != nil {
-		removeOwnedAppRoot(roots, pinned)
 		state.Apps[name] = old
 		console.Error("could not save adopted version. Previous Nix record and restore root are unchanged.", err)
 		return 1
 	}
-	if old.Previous != nil {
+	committed = true
+	if old.Previous != nil && !reusing && old.Previous.DMGSHA256 != old.DMGSHA256 {
 		removeOwnedAppRoot(roots, *old.Previous)
 	}
 	if running.Found {
