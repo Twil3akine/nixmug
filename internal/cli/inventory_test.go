@@ -17,6 +17,30 @@ import (
 	"nixmug/internal/testfixture"
 )
 
+func TestNoFeedSkipsOnlyIdenticalRecoveryContent(t *testing.T) {
+	path := t.TempDir()
+	file := filepath.Join(path, "example")
+	if err := os.WriteFile(file, []byte("original"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := macapp.BundleContentDigest(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := macapp.Record{Name: "example", BundleID: "org.example.app", BundleDigest: digest, InstalledPath: path}
+	it := inventoryItem{Kind: "app", Path: path, BundleID: rec.BundleID, app: &rec}
+	checkNonNixItem(context.Background(), &it, nil, "", "", false, nil, map[string]macapp.Record{rec.Name: rec})
+	if it.Status != "" || it.Latest != "" {
+		t.Fatalf("unexpected update claim for app without a feed: %+v", it)
+	}
+	if err := os.WriteFile(file, []byte("changed"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if rec.MatchesBundleContents(path) {
+		t.Fatal("accepted modified bundle")
+	}
+}
+
 func TestInventoryParsingAndSelection(t *testing.T) {
 	for _, argv := range [][]string{{"--apply"}, {"--all", "tool"}, {"--offline", "--registries"}, {"bad\x1bname"}, {"\n"}, {""}} {
 		if _, err := parseInventoryOptions(true, argv); err == nil {

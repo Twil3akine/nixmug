@@ -60,13 +60,20 @@ func inspectDiskApp(path string, rec Record) (diskAppIdentity, string) {
 	if !strings.EqualFold(hash, rec.BundleCDHash) {
 		return out, fmt.Sprintf("unverified changes (on disk=%s build %s, Nix record=%s build %s)", out.Version, out.Build, rec.BundleVersion, rec.BundleBuild)
 	}
-	if rec.BundleDigest != "" {
-		digest, err := appBundleDigest(path)
-		if err != nil || digest != rec.diskDigest() {
-			return out, fmt.Sprintf("unverified bundle content changes (on disk=%s build %s)", out.Version, out.Build)
-		}
+	if rec.BundleDigest != "" && !rec.MatchesBundleContents(path) {
+		return out, fmt.Sprintf("unverified bundle content changes (on disk=%s build %s)", out.Version, out.Build)
 	}
 	return out, fmt.Sprintf("matches Nix record (%s build %s)", out.Version, out.Build)
+}
+
+// MatchesBundleContents checks for drift only. It never authorizes a new
+// download or supplies trusted updater settings.
+func (rec Record) MatchesBundleContents(path string) bool {
+	if rec.BundleDigest == "" {
+		return false
+	}
+	digest, err := appBundleDigest(path)
+	return err == nil && digest == rec.diskDigest()
 }
 
 func bundleCDHash(path string) (string, error) {

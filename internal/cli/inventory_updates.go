@@ -181,7 +181,9 @@ func checkNonNixItem(ctx context.Context, it *inventoryItem, client *http.Client
 			it.feedHint = true
 		}
 	}
-	if !it.feedHint && it.app == nil {
+	// An unchanged copy with no supported updater metadata has no feed to
+	// look up on the recovery image. Leave its update status inconclusive.
+	if !it.feedHint && (it.app == nil || !it.Changed && it.app.MatchesBundleContents(it.Path)) {
 		return
 	}
 	version, build, via, err := macapp.CheckFeed(ctx, it.Path, it.BundleID, it.app)
