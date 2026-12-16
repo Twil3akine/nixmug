@@ -56,6 +56,8 @@ mug upgrade --all        # NixMug 管理下の全パッケージ
 mug sync
 mug app list
 mug app install NAME
+mug app install ./Example.dmg
+mug app install https://example.com/Example.dmg
 mug app adopt NAME
 mug app sync [NAME]
 mug run ripgrep --version
@@ -67,6 +69,8 @@ mug remove ripgrep fd
 `mug app list` はアプリ別DMG定義とNixMugが記録したアプリの状態を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。管理アプリの状態では、起動中コード・配置先のディスク版・Nixから復元できる記録版を分けて示します。起動中コードはPIDに対応する署名情報のCDHashを既知の記録と照合し、ディスク上のInfo.plistだけから起動版を推測しません。旧記録、複数プロセス、別パス、署名やCDHashの照合不能は「不明」または「未検証」と表示します。検出は管理記録にあるbundle IDとパスだけを使い、ネット照会やアプリ起動はしません。トップレベルの `mug list` と `mug sync` でも状態を表示します。`mug app sync [NAME]` は差分を表示し、記録版と完全一致する場合は何も変更せず成功します。既存bundleは自動で置き換えません。自己更新版と記録が異なる場合は、Nani/Pacoで公式feedの署名・ハッシュ・bundle署名・版/build/アーキテクチャとアプリ全体のファイルおよびsymlinkを照合し、`mug app adopt NAME` で明示的に採用できます。直前の復元可能版を1世代保持します。自己更新版と起動中コードの別パス・照合不能はadoptで取り込まず、終了後に再確認します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。
 
 組込み定義にない `mug app install NAME` は、Homebrewを導入・実行せず、Homebrew公式APIの署名済みCaskカタログから同じtokenの候補を読み取ります。現在のmacOSとApple Siliconに対応し、SHA-256がある単一DMG・単一.appだけを扱います。Cask Rubyは評価・実行せず、preflight/postflightなどの追加処理、複数のインストールartifact、特殊なURL条件などは拒否します。DMGを完全照合してから読み取り専用で展開し、Developer ID署名、Team、bundle識別情報を検証します。配置前に取得元・ハッシュ・版・署名主体・配置先を表示し、`yes` の確認後にだけNix固定入力とNixMug管理先を作成します。既存の項目や管理記録は上書きしません。Cask由来のtokenと署名済metadataのSHA-256は管理記録に保存し、`list`、`sync`、`restore` で確認できます。通常のオフライン復元は記録済みNix入力を使います。候補形式は[Homebrew Cask API](https://formulae.brew.sh/docs/api/)と[Cask Cookbook](https://docs.brew.sh/Cask-Cookbook)、署名APIの説明は[Homebrew Security and Supply Chain](https://github.com/Homebrew/brew/blob/main/docs/Homebrew-Security-and-Supply-Chain.md)、署名鍵は[Homebrew公式公開鍵](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/api/homebrew-1.pem)を参照してください。
+
+`mug app install ./Example.dmg` と `mug app install https://example.com/Example.dmg` は、通常の単一DMGからApple Silicon対応のDeveloper ID署名済み.appを検証します。ローカルDMGはsymlinkを拒否して一時コピーとSHA-256を作り、HTTPS URLはpublic HTTPS取得層で取得します。これらはHomebrewや公式配布元として表示せず、実際の入力元、Team ID、bundle ID、版/build、hash、保存・配置内容を表示します。利用者が `yes` と答えた後にだけNix storeと管理先へ登録します。ローカル入力はNix store内の固定DMGからネットワークなしで復元でき、元ファイルは必要ありません。直接指定URLの再取得は同じURLから取得したDMGのSHA-256と署名・bundle情報が記録と一致する場合に限ります。
 
 `mug app restore NAME` は、現在の記録版と配置済みbundleが完全一致すると確認できる場合の再確認コマンドです。以前の版へ戻す操作は `mug app restore NAME --previous` で明示します。現在版と復元先版を表示し、`yes` の入力後にだけ置き換えます。起動中・状態不明・自己更新版未採用・署名や内容の不一致・同一volume swap非対応では中止します。復元では`.app` bundleだけを切り替え、ユーザーデータや他のパスを変更しません。Nix固定入力とbundle内容を再照合し、直前版は次の復元可能版として保持します。記録保存後に逆交換ができない中断時は両bundleと復旧journalを残し、以後のapp変更を止めて手動復旧を案内します。既存bundleを暗黙に置き換えず、自己更新版を戻す場合はまず `adopt` で検証・採用してください。
 

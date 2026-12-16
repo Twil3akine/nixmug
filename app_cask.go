@@ -123,7 +123,7 @@ func inspectCaskDMG(path string, candidate caskCandidate, dmgSHA256 string, dmgS
 			appPath = filepath.Join(mount, entry.Name())
 		}
 	}
-	if appPath == "" || filepath.Base(appPath) != candidate.BundleName {
+	if appPath == "" || (candidate.BundleName != "" && filepath.Base(appPath) != candidate.BundleName) {
 		return result, errors.New("DMG内の単一.app名がsigned Cask metadataと一致しません")
 	}
 	if err := rejectEscapingSymlinks(appPath); err != nil {
@@ -171,7 +171,15 @@ func inspectCaskDMG(path string, candidate caskCandidate, dmgSHA256 string, dmgS
 	if hasDuplicates(archs) || !contains(archs, "arm64") {
 		return result, errors.New("bundleが一意なarm64 architectureを含みません")
 	}
-	result = appRecord{Name: candidate.Token, BundleName: candidate.BundleName, SourceURL: candidate.URL, Version: candidate.Version, BundleVersion: identity.Version, BundleID: identity.ID, BundleBuild: identity.Build, TeamID: fields["TeamIdentifier"], MinimumOS: identity.MinimumOS, Architectures: archs, DMGSHA256: dmgSHA256, DMGSize: dmgSize}
+	name := candidate.Token
+	if name == "" {
+		name = directAppManagedName(identity.ID)
+	}
+	version := candidate.Version
+	if version == "" {
+		version = identity.Version
+	}
+	result = appRecord{Name: name, BundleName: filepath.Base(appPath), SourceURL: candidate.URL, Version: version, BundleVersion: identity.Version, BundleID: identity.ID, BundleBuild: identity.Build, TeamID: fields["TeamIdentifier"], SignatureSubject: parseCodeSignatureSubject(identityOutput), MinimumOS: identity.MinimumOS, Architectures: archs, DMGSHA256: dmgSHA256, DMGSize: dmgSize}
 	if err := verifyAppBundle(appPath, result); err != nil {
 		return appRecord{}, fmt.Errorf("Developer ID bundle検証に失敗しました: %w", err)
 	}
@@ -361,6 +369,9 @@ func installCaskApp(token string) int {
 func appSourceSummary(rec appRecord) string {
 	if rec.SourceKind == "homebrew-cask" && rec.SourceCatalog == "homebrew/cask" && rec.SourceToken != "" {
 		return fmt.Sprintf("Homebrew Cask %s (metadata SHA-256 %s; DMG SHA-256 %s)", rec.SourceToken, rec.SourceMetadataSHA256, rec.DMGSHA256)
+	}
+	if rec.SourceKind == "direct-local" || rec.SourceKind == "direct-https" {
+		return fmt.Sprintf("直接指定DMG (%s; DMG SHA-256 %s)", rec.SourceKind, rec.DMGSHA256)
 	}
 	return ""
 }

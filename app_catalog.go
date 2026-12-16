@@ -34,6 +34,7 @@ type appDistribution struct {
 	AdHocSignature   bool     `json:"ad_hoc_signature,omitempty"`
 	SparklePublicKey string   `json:"sparkle_public_key,omitempty"`
 	SparkleEd25519   string   `json:"sparkle_ed25519,omitempty"`
+	SourceKind       string   `json:"-"`
 }
 
 var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -42,7 +43,13 @@ var reverseDNS = regexp.MustCompile(`^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
 
 func (d appDistribution) validate() error {
 	parsedURL, urlErr := url.Parse(d.DMGURL)
-	if !validAppName(d.Name) || d.BundleName == "" || filepath.Base(d.BundleName) != d.BundleName || !strings.HasSuffix(d.BundleName, ".app") || d.Version == "" || urlErr != nil || parsedURL == nil || parsedURL.Scheme != "https" || parsedURL.Hostname() == "" || parsedURL.User != nil || d.DMGSize <= 0 || !sha256Hex.MatchString(d.DMGSHA256) {
+	validOrigin := urlErr == nil && parsedURL != nil && parsedURL.Scheme == "https" && parsedURL.Hostname() != "" && parsedURL.User == nil
+	if d.SourceKind == "direct-local" {
+		validOrigin = validateLocalDMGOrigin(d.DMGURL) == nil
+	} else if d.SourceKind == "direct-https" {
+		validOrigin = validOrigin && appSourceURLValidator(d.DMGURL) == nil
+	}
+	if !validAppName(d.Name) || d.BundleName == "" || filepath.Base(d.BundleName) != d.BundleName || !strings.HasSuffix(d.BundleName, ".app") || d.Version == "" || !validOrigin || d.DMGSize <= 0 || !sha256Hex.MatchString(d.DMGSHA256) {
 		return errors.New("アプリ名、HTTPS配布URL、サイズ、SHA-256がそろっていません")
 	}
 	if d.DMGSHA512 != "" && !sha512Hex.MatchString(d.DMGSHA512) {

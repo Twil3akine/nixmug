@@ -49,6 +49,10 @@ Release本文・asset情報はGitHub APIで再確認しました。bundleと署�
 
 `mug app restore NAME` は記録版と現物が一致しているかを再確認するだけです。未採用の自己更新版など差分のあるbundleを戻すときは、Nani/Pacoなら先に `mug app adopt NAME` で公式配布情報と実体を検証し、その後 `mug app restore NAME --previous` を実行します。復元先の版、現在の版、アプリデータを変更しないことを表示し、利用者が `yes` と入力した場合だけ切り替えます。プロセス起動中、状態不明、リンク、署名・内容不一致、Nix固定入力の不一致、volume swap非対応では中止します。アプリbundle以外のユーザーデータやパスは読み書きせず、bundleのswapだけを行います。現在版と前回版のNix DMGを再検証し、前回版へ切り替えた後は切り替え前の版を`previous`として保持します。
 
+直接指定は `mug app install ./Example.dmg` または `mug app install https://example.com/Example.dmg` で行います。入力はprivate一時領域へコピー/取得してサイズ・SHA-256を確定し、読み取り専用mountで単一.app、Apple Silicon対応、Developer ID署名とTeam ID、bundle ID・version/build、完全なbundle digestとsymlinkを照合します。HTTPSは組込みpublic HTTPS clientを通し、queryを含むURL、userinfo、fragment、非public host、無効なredirectを拒否します。URLのhashはHomebrew等の署名済カタログが裏付けない限り、公式のhashとして表示しません。確認画面には署名済みDeveloper ID `Authority`とTeam IDを表示します。
+
+検証後、利用者の確認前に取得元、管理名、実際の.app名、署名主体、bundle identity、DMG hash/size、Nix固定DMGと配置先を表示します。`yes` がなければ記録・Nix root・配置先を作りません。記録の `source_kind` は `direct-local` または `direct-https` です。ローカル入力の `source_url` はURL escapeした `file://` originで、Nix storeに固定したDMGから再構築するため元ファイルは不要です。HTTPS直接入力は元URLとhashを記録し、再取得時も同じURLのDMG hash、署名、bundle内容が記録に一致しなければ固定しません。Homebrew Cask tokenや公式配布元としては扱いません。
+
 復元では、アプリ配置先と同じvolumeに新bundleをstageし、`RENAME_SWAP`で配置版とstage版を交換します。Nix管理記録の保存に失敗した場合は、両bundleのCDHashと内容digestを再照合してから逆交換します。逆交換や中断復旧の状態を確認できない場合は、bundleと`restore-NAME.json` journalを残してapp変更を止め、手動復旧を案内します。既存bundleを削除・強行置換せず、未完了journalの自動cleanupや自動復帰はしません。
 
 `mug app adopt NAME` は、管理記録があり、現在の組み込みカタログでNani TranslateまたはPacoとして登録されている場合だけ使えます。自動実行はしません。Hostは署名付きの検証可能な更新feedがないため対象外です。

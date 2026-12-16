@@ -65,6 +65,7 @@ type appRecord struct {
 	BundleID             string                     `json:"bundle_id"`
 	BundleBuild          string                     `json:"bundle_build"`
 	TeamID               string                     `json:"team_id,omitempty"`
+	SignatureSubject     string                     `json:"signature_subject,omitempty"`
 	AdHoc                bool                       `json:"ad_hoc,omitempty"`
 	MinimumOS            string                     `json:"minimum_os"`
 	Architectures        []string                   `json:"architectures"`
@@ -166,7 +167,7 @@ func (s appState) MarshalJSON() ([]byte, error) {
 
 func runAppCommand(args []string) int {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]\n\n組込み配布定義を優先します。未登録NAMEは署名済みHomebrew Cask catalogから安全な単一.app DMGを検索します。")
+		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app install ./Example.dmg\n  mug app install https://example.com/Example.dmg\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]\n\n組込み配布定義を優先します。未登録NAMEは署名済みHomebrew Cask catalogから安全な単一.app DMGを検索します。直接指定DMGは署名・bundle情報を検証し、確認後にNixへ固定します。")
 		return 0
 	}
 	switch args[0] {
@@ -176,8 +177,8 @@ func runAppCommand(args []string) int {
 		}
 		return listApps()
 	case "install":
-		if len(args) != 2 || !validAppName(args[1]) {
-			return usageError("app install にはアプリ名を1つ指定してください")
+		if len(args) != 2 || (!validAppName(args[1]) && !isDirectAppSource(args[1])) {
+			return usageError("app install にはアプリ名、DMG path、またはHTTPS URLを1つ指定してください")
 		}
 		return installApp(args[1])
 	case "adopt":
@@ -474,6 +475,9 @@ func syncApps(name string) int {
 	return 0
 }
 func mutateApp(name string) int {
+	if isDirectAppSource(name) {
+		return installDirectApp(name)
+	}
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "app管理はApple Silicon macOSでのみ利用できます")
 		return 1
@@ -660,7 +664,7 @@ func pinVerifiedAppDMG(dir, roots string, d appDistribution, download string) (a
 		return appRecord{}, errors.New("Nix GC rootが固定DMGと一致しません")
 	}
 	rootCommitted = true
-	return appRecord{Name: d.Name, BundleName: d.BundleName, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: storePath}, nil
+	return appRecord{Name: d.Name, BundleName: d.BundleName, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: append([]string(nil), d.Architectures...), DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: storePath, SourceKind: d.SourceKind}, nil
 }
 func checkAppDMGRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) != 1 || via[0].URL == nil || via[0].URL.String() != kagaminaHostDMGURL {
@@ -965,6 +969,16 @@ func parseCodeSignatureFields(output string) (map[string]string, error) {
 	return values, nil
 }
 
+func parseCodeSignatureSubject(output string) string {
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if subject, ok := strings.CutPrefix(line, "Authority="); ok && strings.TrimSpace(subject) != "" {
+			return strings.TrimSpace(subject)
+		}
+	}
+	return ""
+}
+
 func hasDuplicates(values []string) bool {
 	seen := make(map[string]bool, len(values))
 	for _, value := range values {
@@ -977,7 +991,13 @@ func hasDuplicates(values []string) bool {
 }
 
 func validateAppRecord(rec appRecord, roots, dest string) error {
-	if !validAppName(rec.Name) || rec.BundleName == "" || filepath.Base(rec.BundleName) != rec.BundleName || !strings.HasSuffix(rec.BundleName, ".app") || rec.Version == "" || rec.BundleVersion == "" || rec.BundleID == "" || !sha256Hex.MatchString(rec.DMGSHA256) || rec.DMGSize <= 0 || !strings.HasPrefix(rec.SourceURL, "https://") {
+	validSource := strings.HasPrefix(rec.SourceURL, "https://") && rec.SourceKind != "direct-local"
+	if rec.SourceKind == "direct-local" {
+		validSource = validateLocalDMGOrigin(rec.SourceURL) == nil
+	} else if rec.SourceKind == "direct-https" {
+		validSource = appSourceURLValidator(rec.SourceURL) == nil
+	}
+	if !validAppName(rec.Name) || rec.BundleName == "" || filepath.Base(rec.BundleName) != rec.BundleName || !strings.HasSuffix(rec.BundleName, ".app") || rec.Version == "" || rec.BundleVersion == "" || rec.BundleID == "" || !sha256Hex.MatchString(rec.DMGSHA256) || rec.DMGSize <= 0 || !validSource {
 		return errors.New("記録の必須値が不正です")
 	}
 	if !filepath.IsAbs(rec.StorePath) || !strings.HasPrefix(filepath.Clean(rec.StorePath), "/nix/store/") {
@@ -996,6 +1016,9 @@ func ensureAppPinned(dir, roots string, rec appRecord) (appRecord, error) {
 	if err == nil && link == rec.StorePath {
 		if _, statErr := os.Stat(rec.StorePath); statErr == nil {
 			return rec, nil
+		}
+		if rec.SourceKind == "direct-local" {
+			return appRecord{}, errors.New("ローカルDMGのNix store入力がありません。既存GC rootを維持しました")
 		}
 		if removeErr := os.Remove(root); removeErr != nil {
 			return appRecord{}, removeErr
@@ -1017,19 +1040,23 @@ func ensureAppPinned(dir, roots string, rec appRecord) (appRecord, error) {
 		}
 		return rec, nil
 	}
+	if rec.SourceKind == "direct-local" {
+		return appRecord{}, errors.New("ローカルDMGのNix store入力がありません。元のDMGから明示的に再登録してください")
+	}
 	pinned, err := fetchAndPinApp(dir, roots, d)
 	if err != nil {
 		return appRecord{}, err
 	}
 	pinned.InstalledPath = rec.InstalledPath
 	pinned.SourceKind, pinned.SourceCatalog, pinned.SourceToken, pinned.SourceMetadataSHA256 = rec.SourceKind, rec.SourceCatalog, rec.SourceToken, rec.SourceMetadataSHA256
+	pinned.SignatureSubject = rec.SignatureSubject
 	pinned.BundleCDHash, pinned.BundleDigest = rec.BundleCDHash, rec.BundleDigest
 	pinned.Previous, pinned.extraFields = rec.Previous, rec.extraFields
 	return pinned, nil
 }
 
 func appDistributionFromRecord(rec appRecord) appDistribution {
-	return appDistribution{Name: rec.Name, BundleName: rec.BundleName, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, SparklePublicKey: rec.SparklePublicKey, SparkleEd25519: rec.SparkleEd25519, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc}
+	return appDistribution{Name: rec.Name, BundleName: rec.BundleName, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, SparklePublicKey: rec.SparklePublicKey, SparkleEd25519: rec.SparkleEd25519, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc, SourceKind: rec.SourceKind}
 }
 
 func addExistingAppRoot(roots, root, storePath string) error {
