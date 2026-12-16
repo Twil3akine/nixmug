@@ -57,34 +57,35 @@ var appSourceClientFactory = newAppSourceHTTPClient
 var appSourceURLValidator = validateAppSourceURL
 
 type appRecord struct {
-	Name                 string                     `json:"name"`
-	BundleName           string                     `json:"bundle_name"`
-	SourceURL            string                     `json:"source_url"`
-	Version              string                     `json:"version"`
-	BundleVersion        string                     `json:"bundle_version"`
-	BundleID             string                     `json:"bundle_id"`
-	BundleBuild          string                     `json:"bundle_build"`
-	TeamID               string                     `json:"team_id,omitempty"`
-	SignatureSubject     string                     `json:"signature_subject,omitempty"`
-	AdHoc                bool                       `json:"ad_hoc,omitempty"`
-	MinimumOS            string                     `json:"minimum_os"`
-	Architectures        []string                   `json:"architectures"`
-	DMGSHA256            string                     `json:"dmg_sha256"`
-	DMGSHA512            string                     `json:"dmg_sha512,omitempty"`
-	SparklePublicKey     string                     `json:"sparkle_public_key,omitempty"`
-	SparkleEd25519       string                     `json:"sparkle_ed25519,omitempty"`
-	DMGSize              int64                      `json:"dmg_size"`
-	StorePath            string                     `json:"store_path"`
-	InstalledPath        string                     `json:"installed_path"`
-	Placement            string                     `json:"placement,omitempty"`
-	BundleCDHash         string                     `json:"bundle_cdhash,omitempty"`
-	BundleDigest         string                     `json:"bundle_digest,omitempty"`
-	SourceKind           string                     `json:"source_kind,omitempty"`
-	SourceCatalog        string                     `json:"source_catalog,omitempty"`
-	SourceToken          string                     `json:"source_token,omitempty"`
-	SourceMetadataSHA256 string                     `json:"source_metadata_sha256,omitempty"`
-	Previous             *appRecord                 `json:"previous,omitempty"`
-	extraFields          map[string]json.RawMessage `json:"-"`
+	Name                     string                     `json:"name"`
+	BundleName               string                     `json:"bundle_name"`
+	SourceURL                string                     `json:"source_url"`
+	Version                  string                     `json:"version"`
+	BundleVersion            string                     `json:"bundle_version"`
+	BundleID                 string                     `json:"bundle_id"`
+	BundleBuild              string                     `json:"bundle_build"`
+	TeamID                   string                     `json:"team_id,omitempty"`
+	SignatureSubject         string                     `json:"signature_subject,omitempty"`
+	AdHoc                    bool                       `json:"ad_hoc,omitempty"`
+	MinimumOS                string                     `json:"minimum_os"`
+	Architectures            []string                   `json:"architectures"`
+	DMGSHA256                string                     `json:"dmg_sha256"`
+	DMGSHA512                string                     `json:"dmg_sha512,omitempty"`
+	SparklePublicKey         string                     `json:"sparkle_public_key,omitempty"`
+	SparkleEd25519           string                     `json:"sparkle_ed25519,omitempty"`
+	SparkleRequireSignedFeed *bool                      `json:"sparkle_require_signed_feed,omitempty"`
+	DMGSize                  int64                      `json:"dmg_size"`
+	StorePath                string                     `json:"store_path"`
+	InstalledPath            string                     `json:"installed_path"`
+	Placement                string                     `json:"placement,omitempty"`
+	BundleCDHash             string                     `json:"bundle_cdhash,omitempty"`
+	BundleDigest             string                     `json:"bundle_digest,omitempty"`
+	SourceKind               string                     `json:"source_kind,omitempty"`
+	SourceCatalog            string                     `json:"source_catalog,omitempty"`
+	SourceToken              string                     `json:"source_token,omitempty"`
+	SourceMetadataSHA256     string                     `json:"source_metadata_sha256,omitempty"`
+	Previous                 *appRecord                 `json:"previous,omitempty"`
+	extraFields              map[string]json.RawMessage `json:"-"`
 }
 type appState struct {
 	Version     int                        `json:"version"`
@@ -168,7 +169,7 @@ func (s appState) MarshalJSON() ([]byte, error) {
 
 func runAppCommand(args []string) int {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app install ./Example.dmg\n  mug app install https://example.com/Example.dmg\n  mug app import /Applications/Example.app [--from cask:TOKEN|catalog:NAME|DMG]\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]\n\nimportは一意な公式配布元を探し、既存.appを動かさず配布DMGとの署名・版・内容の一致を確認して復元用DMGを管理します。")
+		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app install ./Example.dmg\n  mug app install https://example.com/Example.dmg\n  mug app import /Applications/Example.app [--from cask:TOKEN|catalog:NAME|DMG]\n  mug app adopt NAME\n  mug app sync [NAME]\n  mug app restore NAME [--previous]\n\nimportは一意な配布元を探し、既存.appを動かさず配布DMGとの署名・版・内容の一致を確認して復元用DMGを管理します。adoptは記録済みNix固定版の署名済みSparkle/Electron更新設定を信頼元にして自己更新版を検証します。")
 		return 0
 	}
 	switch args[0] {
@@ -962,7 +963,7 @@ func verifyAppBundle(appPath string, rec appRecord) error {
 	}
 	if rec.SparklePublicKey != "" {
 		requireSignedFeed, _ := info["SURequireSignedFeed"].(bool)
-		if str("SUPublicEDKey") != rec.SparklePublicKey || !requireSignedFeed {
+		if str("SUPublicEDKey") != rec.SparklePublicKey || (rec.SparkleRequireSignedFeed == nil && !requireSignedFeed) || (rec.SparkleRequireSignedFeed != nil && requireSignedFeed != *rec.SparkleRequireSignedFeed) {
 			return errors.New("アプリ内Sparkle公開鍵または署名済み更新フィードが定義と一致しません")
 		}
 	}
@@ -1023,7 +1024,7 @@ func validateAppRecord(rec appRecord, roots, dest string) error {
 	validSource := strings.HasPrefix(rec.SourceURL, "https://") && rec.SourceKind != "direct-local"
 	if rec.SourceKind == "direct-local" {
 		validSource = validateLocalDMGOrigin(rec.SourceURL) == nil
-	} else if rec.SourceKind == "direct-https" {
+	} else if rec.SourceKind == "direct-https" || rec.SourceKind == "sparkle-update" || rec.SourceKind == "electron-update" {
 		validSource = appSourceURLValidator(rec.SourceURL) == nil
 	}
 	if !validAppName(rec.Name) || rec.BundleName == "" || filepath.Base(rec.BundleName) != rec.BundleName || !strings.HasSuffix(rec.BundleName, ".app") || rec.Version == "" || rec.BundleVersion == "" || rec.BundleID == "" || !sha256Hex.MatchString(rec.DMGSHA256) || rec.DMGSize <= 0 || !validSource {

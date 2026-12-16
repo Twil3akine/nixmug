@@ -24,6 +24,7 @@ var appBundleInspector = inspectAppBundleForAdoption
 var appPinDistribution = fetchAndPinApp
 var appStateWriter = writeAppState
 var appStorePathStat = os.Stat
+var appTrustedUpdaterSettingsReader = trustedUpdaterSettingsFromPinnedApp
 
 const maxOfficialAppDMGBytes = int64(1 << 30)
 
@@ -39,14 +40,14 @@ func officialFeedURL(name string) (string, error) {
 }
 
 func fetchOfficialAppFeed(feedURL string) ([]byte, error) {
-	if feedURL != "https://nani-desktop.kiok.jp/artifacts/latest-mac.yml" && feedURL != "https://paco-assets.kiok.jp/appcast.xml" {
-		return nil, errors.New("組み込み済み公式feed以外は取得しません")
+	if err := appSourceURLValidator(feedURL); err != nil {
+		return nil, errors.New("公開HTTPS feed以外は取得しません")
 	}
 	req, err := http.NewRequest(http.MethodGet, feedURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	resp, err := appHTTPClient.Do(req)
+	resp, err := appSourceClientFactory().Do(req)
 	if err != nil {
 		return nil, errors.New("公式feedを取得できません")
 	}
@@ -62,14 +63,14 @@ func fetchOfficialAppFeed(feedURL string) ([]byte, error) {
 }
 
 func downloadOfficialAppDMG(candidate appFeedCandidate, path string) error {
-	if !candidateURLAllowed(candidate.URL) || candidate.Size <= 0 || candidate.Size > maxOfficialAppDMGBytes {
-		return errors.New("公式feedのDMG候補が不正です")
+	if appSourceURLValidator(candidate.URL) != nil || candidate.Size <= 0 || candidate.Size > maxOfficialAppDMGBytes || (candidate.SHA512 == "" && candidate.SparkleEd25519 == "") {
+		return errors.New("更新feedのDMG候補に公開HTTPS URLとサイズおよび完全性情報が必要です")
 	}
 	req, err := http.NewRequest(http.MethodGet, candidate.URL, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := appHTTPClient.Do(req)
+	resp, err := appSourceClientFactory().Do(req)
 	if err != nil {
 		return errors.New("公式DMG候補を取得できません")
 	}
@@ -99,6 +100,9 @@ func downloadOfficialAppDMG(candidate appFeedCandidate, path string) error {
 			return errors.New("公式DMG候補のSHA-512がfeedと一致しません")
 		}
 	}
+	if candidate.SHA512 == "" && candidate.SparkleEd25519 == "" {
+		return errors.New("更新DMGの署名またはSHA-512がありません")
+	}
 	if candidate.SparkleEd25519 != "" {
 		key, keyErr := base64.StdEncoding.DecodeString(candidate.SparklePublicKey)
 		signature, signatureErr := base64.StdEncoding.DecodeString(candidate.SparkleEd25519)
@@ -119,10 +123,14 @@ func decodeFeedSHA512(encoded string) (string, error) {
 }
 
 func candidateURLAllowed(raw string) bool {
-	return strings.HasPrefix(raw, "https://nani-desktop.kiok.jp/artifacts/") || strings.HasPrefix(raw, "https://paco-assets.kiok.jp/releases/")
+	return appSourceURLValidator(raw) == nil
 }
 
 func inspectCandidateAppDMG(dmgPath string, rec appRecord) (string, string, error) {
+	return inspectCandidateAppDMGWith(dmgPath, rec, nil)
+}
+
+func inspectCandidateAppDMGWith(dmgPath string, rec appRecord, visit func(string, string, string) error) (string, string, error) {
 	mount, err := os.MkdirTemp("", "nixmug-adopt-mount-")
 	if err != nil {
 		return "", "", err
@@ -159,6 +167,11 @@ func inspectCandidateAppDMG(dmgPath string, rec appRecord) (string, string, erro
 	cdhash, digest, err := inspectAppBundleForAdoption(appPath, rec)
 	if err != nil {
 		return "", "", err
+	}
+	if visit != nil {
+		if err := visit(appPath, cdhash, digest); err != nil {
+			return "", "", err
+		}
 	}
 	if _, err := runAppTool("hdiutil", "detach", mount); err != nil {
 		return "", "", err
@@ -258,13 +271,12 @@ func adoptApp(name string) int {
 		return 1
 	}
 	base, ok := catalog[name]
-	if !ok || (name != "nani" && name != "paco") {
-		fmt.Fprintf(os.Stderr, "%s: 組み込みカタログで許可されたself-update対象ではありません\n", name)
-		return 1
-	}
-	if err := base.validate(); err != nil {
-		printError("組み込み配布定義が不正です", err)
-		return 1
+	legacyFeed := ok && (name == "nani" || name == "paco")
+	if legacyFeed {
+		if err := base.validate(); err != nil {
+			printError("組み込み配布定義が不正です", err)
+			return 1
+		}
 	}
 	dir, roots, dest, err := appStatePaths()
 	if err != nil {
@@ -292,6 +304,9 @@ func adoptApp(name string) int {
 		fmt.Fprintf(os.Stderr, "%s: 既存の管理記録がありません\n", name)
 		return 1
 	}
+	if !legacyFeed {
+		base = appDistributionFromRecord(old)
+	}
 	if err := validateAppRecord(old, roots, dest); err != nil {
 		printError("既存記録を検証できません", err)
 		return 1
@@ -306,7 +321,7 @@ func adoptApp(name string) int {
 		fmt.Fprintln(os.Stderr, "現在の復元DMGがNix storeにありません。採用を中止します")
 		return 1
 	}
-	if old.BundleID != base.BundleID || old.BundleName != base.BundleName {
+	if legacyFeed && (old.BundleID != base.BundleID || old.BundleName != base.BundleName) {
 		fmt.Fprintln(os.Stderr, "既存記録と組み込み配布定義の識別子が一致しません")
 		return 1
 	}
@@ -328,13 +343,16 @@ func adoptApp(name string) int {
 		printError("ディスク版のidentityを確認できません", err)
 		return 1
 	}
-	if diskIdentity.ID != base.BundleID || diskIdentity.Version == "" || diskIdentity.Build == "" {
+	if diskIdentity.ID != old.BundleID || diskIdentity.Version == "" || diskIdentity.Build == "" {
 		fmt.Fprintln(os.Stderr, "ディスク版のidentityを確認できません")
 		return 1
 	}
 	dynamic := base
 	dynamic.Version, dynamic.BundleVersion, dynamic.BundleBuild, dynamic.MinimumOS = diskIdentity.Version, diskIdentity.Version, diskIdentity.Build, diskIdentity.MinimumOS
-	diskHash, diskDigest, err := appBundleInspector(old.InstalledPath, appRecord{BundleName: old.BundleName, BundleID: base.BundleID, Version: diskIdentity.Version, BundleVersion: diskIdentity.Version, BundleBuild: diskIdentity.Build, TeamID: base.SignatureTeamID, AdHoc: base.AdHocSignature, MinimumOS: diskIdentity.MinimumOS, Architectures: append([]string(nil), base.Architectures...), SparklePublicKey: base.SparklePublicKey})
+	diskRecord := old
+	diskRecord.Version, diskRecord.BundleVersion, diskRecord.BundleBuild, diskRecord.MinimumOS = diskIdentity.Version, diskIdentity.Version, diskIdentity.Build, diskIdentity.MinimumOS
+	diskRecord.BundleCDHash, diskRecord.BundleDigest = "", ""
+	diskHash, diskDigest, err := appBundleInspector(old.InstalledPath, diskRecord)
 	if err != nil {
 		printError("ディスク版bundleを検証できません", err)
 		return 1
@@ -348,9 +366,16 @@ func adoptApp(name string) int {
 		fmt.Fprintln(os.Stderr, "同じversion/buildで内容が異なるため採用しません")
 		return 1
 	}
-	feedURL, err := officialFeedURL(name)
-	if err != nil {
-		printError("公式feedを確認できません", err)
+	feedURL := ""
+	var settings trustedUpdaterSettings
+	if legacyFeed {
+		feedURL, err = officialFeedURL(name)
+	} else {
+		settings, err = appTrustedUpdaterSettingsReader(old)
+		feedURL = settings.FeedURL
+	}
+	if err != nil || feedURL == "" {
+		printError("信頼済みアプリの更新feedを確認できません", err)
 		return 1
 	}
 	feed, err := appOfficialFeedFetcher(feedURL)
@@ -358,9 +383,25 @@ func adoptApp(name string) int {
 		printError("公式feedを取得できません", err)
 		return 1
 	}
-	candidate, err := appFeedCandidateFromOfficialFeed(dynamic, diskIdentity.Version, diskIdentity.Build, "arm64", feed)
+	var candidate appFeedCandidate
+	if legacyFeed {
+		candidate, err = appFeedCandidateFromOfficialFeed(dynamic, diskIdentity.Version, diskIdentity.Build, "arm64", feed)
+	} else if settings.Kind == "sparkle" {
+		var parsed sparkleCandidate
+		parsed, err = sparkleCandidateFromAppcast(sparkleFeedConfig{FeedURL: settings.FeedURL, PublicKey: settings.SparklePublicKey, RequireSignedFeed: settings.RequireSignedFeed}, diskIdentity.Version, diskIdentity.Build, "arm64", feed)
+		candidate = parsed.Artifact
+		if err == nil && candidate.SparkleEd25519 == "" {
+			err = errors.New("Sparkle DMG Ed25519署名がありません")
+		}
+	} else if settings.Kind == "electron" {
+		var parsed electronCandidate
+		parsed, err = electronDMGCandidateFromLatestMacYML(settings.FeedURL, diskIdentity.Version, diskIdentity.Build, "arm64", feed)
+		candidate = parsed.Artifact
+	} else {
+		err = errors.New("未対応の更新方式です")
+	}
 	if err != nil {
-		printError("公式feedにディスク版の署名済みDMGがありません", err)
+		printError("信頼済みfeedにディスク版の検証可能なDMGがありません", err)
 		return 1
 	}
 	tmp, err := os.CreateTemp("", "nixmug-adopt-*.dmg")
@@ -386,16 +427,30 @@ func adoptApp(name string) int {
 		printError("取得DMGのhashを計算できません", err)
 		return 1
 	}
+	if !legacyFeed {
+		dynamic = appDistributionFromRecord(old)
+		dynamic.SourceKind = settings.Kind + "-update"
+		dynamic.Version, dynamic.BundleVersion, dynamic.BundleBuild, dynamic.MinimumOS = diskIdentity.Version, diskIdentity.Version, diskIdentity.Build, diskIdentity.MinimumOS
+	}
 	dynamic.DMGURL, dynamic.DMGSize, dynamic.DMGSHA256 = candidate.URL, candidate.Size, hash
 	dynamic.DMGSHA512 = sha512hex
-	if candidate.SparkleEd25519 != "" {
-		dynamic.SparkleEd25519 = candidate.SparkleEd25519
-	}
+	dynamic.SparklePublicKey, dynamic.SparkleEd25519 = candidate.SparklePublicKey, candidate.SparkleEd25519
 	if err := verifyDMGIdentity(tmpPath, dynamic); err != nil {
 		printError("候補DMGの署名・hashを確認できません", err)
 		return 1
 	}
-	newRec := appRecord{Name: name, BundleName: old.BundleName, SourceURL: candidate.URL, Version: diskIdentity.Version, BundleVersion: diskIdentity.Version, BundleBuild: diskIdentity.Build, BundleID: base.BundleID, TeamID: base.SignatureTeamID, AdHoc: base.AdHocSignature, MinimumOS: diskIdentity.MinimumOS, Architectures: append([]string(nil), base.Architectures...), DMGSHA256: hash, DMGSHA512: sha512hex, SparklePublicKey: base.SparklePublicKey, SparkleEd25519: candidate.SparkleEd25519, DMGSize: candidate.Size, InstalledPath: old.InstalledPath}
+	newRec := appRecord{Name: name, BundleName: old.BundleName, SourceURL: candidate.URL, Version: diskIdentity.Version, BundleVersion: diskIdentity.Version, BundleBuild: diskIdentity.Build, BundleID: old.BundleID, TeamID: old.TeamID, SignatureSubject: old.SignatureSubject, AdHoc: old.AdHoc, MinimumOS: diskIdentity.MinimumOS, Architectures: append([]string(nil), old.Architectures...), DMGSHA256: hash, DMGSHA512: sha512hex, SparklePublicKey: candidate.SparklePublicKey, SparkleEd25519: candidate.SparkleEd25519, DMGSize: candidate.Size, InstalledPath: old.InstalledPath, SourceKind: dynamic.SourceKind}
+	if !legacyFeed && settings.Kind == "sparkle" {
+		requireSigned := settings.RequireSignedFeed
+		newRec.SparkleRequireSignedFeed = &requireSigned
+	}
+	if legacyFeed {
+		newRec.SourceKind, newRec.SparklePublicKey = old.SourceKind, base.SparklePublicKey
+		if newRec.SourceKind == "direct-local" {
+			newRec.SourceKind = "direct-https"
+		}
+		newRec.SparkleRequireSignedFeed = old.SparkleRequireSignedFeed
+	}
 	newRec.extraFields = old.extraFields
 	newRec.BundleCDHash = diskHash
 	candidateCDHash, candidateDigest, err := appCandidateInspector(tmpPath, newRec)
@@ -435,6 +490,8 @@ func adoptApp(name string) int {
 	}
 	pinned.InstalledPath, pinned.Placement, pinned.BundleCDHash = old.InstalledPath, old.Placement, diskHash
 	pinned.BundleDigest = candidateDigest
+	pinned.SignatureSubject = old.SignatureSubject
+	pinned.SparkleRequireSignedFeed = newRec.SparkleRequireSignedFeed
 	pinned.extraFields = old.extraFields
 	previous := old
 	previous.Previous = nil

@@ -17,11 +17,12 @@ func TestVerifyAppBundleMatchesExactIdentity(t *testing.T) {
 	appArch = "arm64"
 	identity := "Identifier=org.example.demo\nTeamIdentifier=ABCDE12345\nSignature=Developer ID Application\n"
 	archOutput := "arm64"
+	plist := `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"1.2.3","CFBundleVersion":"17","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`
 	var requirementArgs []string
 	appToolRunner = func(name string, args ...string) (string, error) {
 		switch name {
 		case "plutil":
-			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"1.2.3","CFBundleVersion":"17","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo"}`, nil
+			return plist, nil
 		case "lipo":
 			return archOutput, nil
 		case "codesign":
@@ -76,6 +77,20 @@ func TestVerifyAppBundleMatchesExactIdentity(t *testing.T) {
 	rec.BundleBuild = "18"
 	if err := verifyAppBundle("/tmp/demo.app", rec); err == nil {
 		t.Fatal("expected bundle build mismatch")
+	}
+	key := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+	rec.BundleBuild = "17"
+	rec.SparklePublicKey = key
+	allowUnsignedFeed := false
+	rec.SparkleRequireSignedFeed = &allowUnsignedFeed
+	plist = `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"org.example.demo","CFBundleShortVersionString":"1.2.3","CFBundleVersion":"17","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"demo","SUPublicEDKey":"` + key + `","SURequireSignedFeed":false}`
+	if err := verifyAppBundle("/tmp/demo.app", rec); err != nil {
+		t.Fatalf("matching optional Sparkle feed policy rejected: %v", err)
+	}
+	requireSignedFeed := true
+	rec.SparkleRequireSignedFeed = &requireSignedFeed
+	if err := verifyAppBundle("/tmp/demo.app", rec); err == nil {
+		t.Fatal("mismatched Sparkle feed policy accepted")
 	}
 }
 

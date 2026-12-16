@@ -46,7 +46,7 @@ func (d appDistribution) validate() error {
 	validOrigin := urlErr == nil && parsedURL != nil && parsedURL.Scheme == "https" && parsedURL.Hostname() != "" && parsedURL.User == nil
 	if d.SourceKind == "direct-local" {
 		validOrigin = validateLocalDMGOrigin(d.DMGURL) == nil
-	} else if d.SourceKind == "direct-https" {
+	} else if d.SourceKind == "direct-https" || d.SourceKind == "sparkle-update" || d.SourceKind == "electron-update" {
 		validOrigin = validOrigin && appSourceURLValidator(d.DMGURL) == nil
 	}
 	if !validAppName(d.Name) || d.BundleName == "" || filepath.Base(d.BundleName) != d.BundleName || !strings.HasSuffix(d.BundleName, ".app") || d.Version == "" || !validOrigin || d.DMGSize <= 0 || !sha256Hex.MatchString(d.DMGSHA256) {

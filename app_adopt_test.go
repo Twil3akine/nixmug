@@ -291,9 +291,9 @@ func TestDownloadOfficialPacoDMGVerifiesEnclosureSignature(t *testing.T) {
 	client := &http.Client{Transport: adoptRoundTripper(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(string(data))), Header: make(http.Header), Request: r}, nil
 	})}
-	old := appHTTPClient
-	appHTTPClient = client
-	defer func() { appHTTPClient = old }()
+	old := appSourceClientFactory
+	appSourceClientFactory = func() *http.Client { return client }
+	defer func() { appSourceClientFactory = old }()
 	candidate := appFeedCandidate{URL: "https://paco-assets.kiok.jp/releases/Paco-update.dmg", Size: int64(len(data)), SparklePublicKey: base64.StdEncoding.EncodeToString(pub), SparkleEd25519: base64.StdEncoding.EncodeToString(sig)}
 	path := filepath.Join(t.TempDir(), "candidate.dmg")
 	if err := downloadOfficialAppDMG(candidate, path); err != nil {
@@ -386,5 +386,78 @@ func TestAppStateKeepsUnknownFieldsAndPreviousVersion(t *testing.T) {
 	rec := apps["a"].(map[string]any)
 	if rec["futureRecord"] == nil || rec["previous"].(map[string]any)["futurePrevious"] == nil {
 		t.Fatalf("unknown record fields discarded: %s", serialized)
+	}
+}
+
+func TestAdoptImportedElectronAppUsesTrustedUpdaterAndKeepsRestoreHistory(t *testing.T) {
+	home, _, statePath, old, _ := setupAdoptFixture(t, false, false, false)
+	// Turn the fixture into an imported app name that is absent from the built-in catalog.
+	old.Name = "demo"
+	old.SourceKind = "direct-https"
+	old.Previous = nil
+	_, roots, _, err := appStatePaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(roots, "nani-"+old.DMGSHA256))
+	if err := os.Symlink(old.StorePath, filepath.Join(roots, "demo-"+old.DMGSHA256)); err != nil {
+		t.Fatal(err)
+	}
+	state, err := readAppState(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state.Apps = map[string]appRecord{"demo": old}
+	if err := writeAppState(statePath, state); err != nil {
+		t.Fatal(err)
+	}
+
+	oldReader := appTrustedUpdaterSettingsReader
+	appTrustedUpdaterSettingsReader = func(rec appRecord) (trustedUpdaterSettings, error) {
+		if rec.Name != "demo" || rec.StorePath != old.StorePath {
+			t.Fatalf("settings read from unexpected record: %+v", rec)
+		}
+		return trustedUpdaterSettings{Kind: "electron", FeedURL: "https://updates.example.com/releases/latest-mac.yml"}, nil
+	}
+	t.Cleanup(func() { appTrustedUpdaterSettingsReader = oldReader })
+
+	dmg := []byte("fake electron update dmg")
+	sum := sha512.Sum512(dmg)
+	feed := []byte(fmt.Sprintf("version: 1.1.19\nfiles:\n  - url: update.dmg\n    sha512: %s\n    size: %d\n", base64.StdEncoding.EncodeToString(sum[:]), len(dmg)))
+	appOfficialFeedFetcher = func(url string) ([]byte, error) {
+		if url != "https://updates.example.com/releases/latest-mac.yml" {
+			t.Fatalf("unexpected feed URL %q", url)
+		}
+		return feed, nil
+	}
+	appOfficialDMGFetcher = func(candidate appFeedCandidate, path string) error {
+		if candidate.SHA512 == "" || candidate.Size != int64(len(dmg)) {
+			return errors.New("candidate lacks integrity data")
+		}
+		return os.WriteFile(path, dmg, 0600)
+	}
+	oldPin := appPinDistribution
+	appPinDistribution = func(_ string, rootDir string, d appDistribution) (appRecord, error) {
+		store := "/nix/store/new-verified"
+		if err := os.Symlink(store, filepath.Join(rootDir, d.Name+"-"+d.DMGSHA256)); err != nil {
+			return appRecord{}, err
+		}
+		return appRecord{Name: d.Name, BundleName: d.BundleName, SourceURL: d.DMGURL, Version: d.Version, BundleVersion: d.BundleVersion, BundleBuild: d.BundleBuild, BundleID: d.BundleID, TeamID: d.SignatureTeamID, AdHoc: d.AdHocSignature, MinimumOS: d.MinimumOS, Architectures: d.Architectures, DMGSHA256: d.DMGSHA256, DMGSHA512: d.DMGSHA512, SparklePublicKey: d.SparklePublicKey, SparkleEd25519: d.SparkleEd25519, DMGSize: d.DMGSize, StorePath: store, SourceKind: d.SourceKind}, nil
+	}
+	t.Cleanup(func() { appPinDistribution = oldPin })
+
+	if code := runAppCommand([]string{"adopt", "demo"}); code != 0 {
+		t.Fatalf("generic adopt exit=%d", code)
+	}
+	got, err := readAppState(statePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := got.Apps["demo"]
+	if rec.SourceKind != "electron-update" || rec.BundleVersion != "1.1.19" || rec.Previous == nil || rec.Previous.BundleVersion != old.BundleVersion {
+		t.Fatalf("adopted app did not retain verified history: %+v", rec)
+	}
+	if _, err := os.Stat(filepath.Join(home, "Applications", "NixMug", "Nani.app")); err != nil {
+		t.Fatalf("existing app changed: %v", err)
 	}
 }
