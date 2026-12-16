@@ -280,8 +280,7 @@ func validateCaskDependencies(raw json.RawMessage, osver [3]int) error {
 			}
 			if max := m["<="]; len(max) > 0 {
 				for _, s := range max {
-					limit, ok := ParseVersion(s)
-					if !ok || !versionAtMost(osver, limit) {
+					if !versionAtMost(osver, s) {
 						return errors.New("macOS version exceeds the maximum requirement")
 					}
 				}
@@ -325,7 +324,13 @@ func VersionAtLeast(have, need [3]int) bool {
 	return true
 }
 
-func versionAtMost(have, max [3]int) bool {
+func versionAtMost(have [3]int, bound string) bool {
+	max, ok := ParseVersion(bound)
+	if !ok {
+		return false
+	}
+	// An upper bound of "15" covers the whole macOS 15 release.
+	clear(have[1+strings.Count(bound, "."):])
 	return VersionAtLeast(max, have)
 }
 

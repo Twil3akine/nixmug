@@ -92,6 +92,21 @@ func TestRejectsTokenMismatchAndBadInput(t *testing.T) {
 	}
 }
 
+func TestCaskMaximumUsesSpecifiedReleasePrecision(t *testing.T) {
+	for _, tc := range []struct {
+		limit string
+		ok    bool
+	}{
+		{"15", true}, {"15.2", true}, {"15.2.1", true}, {"16", true},
+		{"14", false}, {"15.1", false}, {"15.2.0", false}, {"unknown", false},
+	} {
+		raw := json.RawMessage(`{"macos":{"<=":["` + tc.limit + `"]}}`)
+		if err := validateCaskDependencies(raw, [3]int{15, 2, 1}); (err == nil) != tc.ok {
+			t.Errorf("macOS 15.2.1 with maximum %q: %v", tc.limit, err)
+		}
+	}
+}
+
 func TestRejectsMacOSMinimumAboveRequestedVersion(t *testing.T) {
 	raw := testfixture.Cask(`,"depends_on":{"macos":{">=":["27"]}}`)
 	if _, err := Parse(raw, "demo", "26.2.0"); err == nil {
