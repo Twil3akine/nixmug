@@ -16,6 +16,7 @@ Inspect software
   mug list --verbose [NAME...]          Show revisions and every PATH candidate (-v)
   mug list --all [--json] [NAME...]     Include other sources on this Mac
   mug doctor COMMAND                    Find the executable selected by PATH
+  mug --version                         Show the NixMug version and build
   mug update [--all | NAME...]          Check for updates without applying them
              [--offline | --registries] [--json]
 
@@ -27,10 +28,8 @@ Manage CLI tools
   mug sync                              Rebuild recorded commands and check apps
   mug run NAME [ARGS...]                Run the recorded package through Nix
   mug remove NAME...                    Remove managed CLI tools
-
-Migrate a global npm command
-  mug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE] [--apply]
-  Preview by default. Switching requires --from, --apply, and confirmation.
+  mug migrate COMMAND                   Preview a switch from global npm to NixMug
+  mug migrate --help                    See how to switch one command safely
 
 Manage macOS apps
   mug app help                          Install, import, adopt, sync, or restore

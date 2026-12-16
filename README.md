@@ -41,6 +41,7 @@ NixMug is in early development. Build it from source on an **Apple Silicon Mac**
 git clone https://github.com/Twil3akine/nixmug.git
 cd nixmug
 ./install.sh
+"$HOME/.local/bin/nixmug" --version
 "$HOME/.local/bin/nixmug" help
 ```
 
@@ -117,7 +118,7 @@ NixMug records the nixpkgs revision and keeps the current and previous distinct 
 | --- | --- |
 | Return to a previous version, if available | `mug rollback ripgrep` |
 | Repair missing links from recorded revisions | `mug sync` |
-| Preview a global npm migration | `mug migrate COMMAND` |
+| Preview switching one global npm command to NixMug | [`mug migrate COMMAND`](docs/cli.md#conflicts-and-npm-migration) |
 | Remove selected tools | `mug remove ripgrep fd` |
 
 ## What can I manage?

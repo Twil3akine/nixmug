@@ -159,6 +159,22 @@ func TestMigratePreviewInfersNPMAttributeAndShowsPathShadow(t *testing.T) {
 	}
 }
 
+func TestMigrateHelpExplainsPreviewAndSwitchWithoutState(t *testing.T) {
+	h := newMugHarness(t)
+	h.setenv(t, "HOME", "")
+	for _, flag := range []string{"--help", "-h"} {
+		code, out, err := h.invoke(t, t.TempDir(), "migrate", flag)
+		if code != 0 || err != "" {
+			t.Fatalf("migrate %s: %d, %s", flag, code, err)
+		}
+		for _, want := range []string{"preview", "--from", "--to", "--apply", "confirmation", "exactly one command", "stay in place"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("migrate %s omitted %q", flag, want)
+			}
+		}
+	}
+}
+
 func TestMigratePreviewRejectsInvalidArguments(t *testing.T) {
 	h := newMugHarness(t)
 	for _, args := range [][]string{

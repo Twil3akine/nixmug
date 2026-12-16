@@ -17,12 +17,36 @@ import (
 	"nixmug/internal/userdir"
 )
 
+const migrationHelp = `Move one global npm command to NixMug
+
+  mug migrate COMMAND [--from PATH] [--to PACKAGE] [--apply]
+
+Start with a preview
+  mug migrate example
+  mug doctor example
+
+Use the name you type in the terminal. The preview reads local files
+without running npm or the command. It makes no changes.
+
+  --from PATH    Select the absolute npm link path shown in the preview.
+  --to PACKAGE   Use this Nix package if its name differs from the command.
+  --apply        Ask for confirmation before switching the selected link.
+                 Requires --from. A known downgrade needs another confirmation.
+
+The Nix package must provide exactly one command with the same name.
+The npm package, its settings, and other copies stay in place.
+`
+
 type npmMigrationCandidate struct {
 	path     string
 	metadata candidateMetadata
 }
 
 func migrateCommand(args []string) int {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Print(migrationHelp)
+		return 0
+	}
 	command, fromPath, nixAttribute, apply, err := parseMigrationArgs(args)
 	if err != nil {
 		return console.UsageError(err.Error())

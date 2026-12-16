@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime/debug"
 
 	"nixmug/internal/console"
 	"nixmug/internal/macapp"
@@ -24,6 +25,13 @@ func Run(args []string) int {
 	}
 
 	switch args[0] {
+	case "--version", "-V", "version":
+		if len(args) != 1 {
+			return console.UsageError("--version takes no arguments")
+		}
+		info, _ := debug.ReadBuildInfo()
+		fmt.Println(buildLabel(releaseVersion, info))
+		return 0
 	case "setup":
 		if len(args) != 1 {
 			return console.UsageError("setup takes no arguments")

@@ -4,6 +4,8 @@
 
 NixMug keeps one set of packages per user. The working directory does not affect which packages are installed. `mug` and `nixmug` read the same records.
 
+Check which NixMug build you are running with `mug --version` or `nixmug --version`. A development build shows `dev` and the short Git commit ID when available. A build from a modified checkout also shows `modified`.
+
 ## Setting up Nix
 
 The [source installer](../install.sh) builds NixMug itself and links the CLI into `~/.local/bin`. You can inspect your Mac before installing Nix. To prepare for package management, run the following command.
@@ -76,10 +78,11 @@ Each managed name can retain one previous distinct version. A failed upgrade, a 
 
 ## Conflicts and npm migration
 
-Start with a preview. Replace `example` with the command you use.
+Use this only for a command installed globally with npm, such as a tool installed with `npm install -g`. You can skip migration if NixMug already manages that command. Replace `example` with the name you type in your terminal.
 
 ```sh
 mug doctor example
+mug migrate --help
 mug migrate example
 ```
 
