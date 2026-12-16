@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 
 	"nixmug/internal/console"
 	"nixmug/internal/nix"
@@ -164,7 +163,7 @@ func upgrade(names []string) int {
 		newRecord.PackageName = old.PackageName
 		newRecord.Alias = old.Alias
 		if old.Alias != "" {
-			if !slices.Contains(newRecord.Commands, old.MainProgram) {
+			if !hasAliasTarget(newRecord) {
 				console.Error("Could not verify the main command for "+name, errors.New("Alias publication was canceled"))
 				failed = true
 				retryNames = append(retryNames, name)

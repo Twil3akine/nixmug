@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 
 	"nixmug/internal/console"
 	"nixmug/internal/nix"
@@ -108,7 +107,7 @@ func install(names []string) int {
 				if buildErr == nil {
 					newRecord, buildErr = buildResolvedPackage(paths, name, resolved)
 					if buildErr == nil && request.Alias != "" {
-						if resolved.MainProgram == "" || resolved.MainProgram == "mug" || resolved.MainProgram == "nixmug" || !slices.Contains(newRecord.Commands, resolved.MainProgram) {
+						if !hasAliasTarget(newRecord) {
 							buildErr = errors.New("Could not register the alias because the package's main command could not be verified")
 							_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
 						} else {

@@ -225,6 +225,11 @@ func packageCommands(root string) ([]string, error) {
 	return commands, nil
 }
 
+func hasAliasTarget(record packageRecord) bool {
+	main := record.MainProgram
+	return main != "" && main != "mug" && main != "nixmug" && slices.Contains(record.Commands, main)
+}
+
 func commandTarget(paths userPaths, name string, record packageRecord, command string) string {
 	packageCommand := command
 	if record.Alias != "" && command == record.Alias {
@@ -442,12 +447,14 @@ func replaceOwnedSymlink(path, target, expected string) error {
 }
 
 func ensurePackageLinks(paths userPaths, name string, record packageRecord) error {
-	rollback, err := applyPackageLinks(paths, name, &record, record, false)
-	if err != nil {
-		return err
+	for _, command := range record.Commands {
+		info, err := os.Stat(commandTarget(paths, name, record, command))
+		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+			return fmt.Errorf("recorded executable %s is unavailable. Run mug sync to rebuild it", command)
+		}
 	}
-	_ = rollback
-	return nil
+	_, err := applyPackageLinks(paths, name, &record, record, false)
+	return err
 }
 
 func forgetRoot(paths userPaths, rootName, expectedOutput string) error {
