@@ -20,10 +20,10 @@ import (
 )
 
 func TestCatalogImportChecksAndPreservesPublishedSignatures(t *testing.T) {
-	oldFile, oldInspect := appCatalogFile, appDirectInspector
+	oldFile, oldInspect, oldCandidate := appCatalogFile, appDirectInspector, appCandidateInspector
 	oldURL, oldClient := appSourceURLValidator, appSourceClientFactory
 	t.Cleanup(func() {
-		appCatalogFile, appDirectInspector = oldFile, oldInspect
+		appCatalogFile, appDirectInspector, appCandidateInspector = oldFile, oldInspect, oldCandidate
 		appSourceURLValidator, appSourceClientFactory = oldURL, oldClient
 	})
 	rec := setupImportFixture(t).record
@@ -72,6 +72,30 @@ func TestCatalogImportChecksAndPreservesPublishedSignatures(t *testing.T) {
 		} else if err == nil || !strings.Contains(err.Error(), "Ed25519") || inspections != 1 {
 			t.Errorf("bad signature reached bundle inspection: calls=%d err=%v", inspections, err)
 		}
+	}
+
+	d.SignatureTeamID, d.AdHocSignature = "", true
+	d.SparklePublicKey, d.SparkleEd25519 = "", ""
+	b, err := json.Marshal([]Distribution{d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(appCatalogFile, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	appCandidateInspector = func(_ string, expected Record) (string, string, error) {
+		if !expected.AdHoc || expected.TeamID != "" || expected.BundleID != d.BundleID || expected.DMGSHA256 != d.DMGSHA256 {
+			t.Fatal("lost the pinned ad hoc identity")
+		}
+		return rec.BundleCDHash, rec.BundleDigest, nil
+	}
+	got, err := prepareImportSource("catalog:" + d.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer got.cleanup()
+	if !got.record.AdHoc || got.record.BundleDigest != rec.BundleDigest || inspections != 1 {
+		t.Fatal("expected catalog-specific verification")
 	}
 }
 
