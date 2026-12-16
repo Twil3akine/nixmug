@@ -56,6 +56,7 @@ mug upgrade --all        # NixMug 管理下の全パッケージ
 mug sync
 mug app list
 mug app install NAME
+mug app adopt NAME
 mug app sync [NAME]
 mug run ripgrep --version
 mug remove ripgrep fd
@@ -63,7 +64,7 @@ mug remove ripgrep fd
 
 `install` と `remove` は複数のパッケージ名を指定できます。`upgrade` は指定した対象だけを更新し、名前を省略するか `--all` を付けると NixMug 管理下の全パッケージを更新します。既存の `rg` などと競合する場合は、既存コマンドを上書きしたり実行先を自動で切り替えたりしません。
 
-`mug app list` はアプリ別DMG定義とNixMugが記録したアプリの状態を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。管理アプリの状態では、起動中コード・配置先のディスク版・Nixから復元できる記録版を分けて示します。起動中コードはPIDに対応する署名情報のCDHashを既知の記録と照合し、ディスク上のInfo.plistだけから起動版を推測しません。旧記録、複数プロセス、別パス、署名やCDHashの照合不能は「不明」または「未検証」と表示します。検出は管理記録にあるbundle IDとパスだけを使い、ネット照会やアプリ起動はしません。トップレベルの `mug list` と `mug sync` でも状態を表示します。Sparkle配布物はさらにDMG署名を照合し、アプリ内公開鍵との一致を確認します。DMGはNixの固定SHA-256入力としてstoreに保持し、間接GC rootとユーザー別記録を残します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。既存アプリは上書きしません。標準アプリやHomebrew、Home Managerの対象は変更しません。通常のGatekeeper確認に必要なquarantine情報を設定・読み戻せない場合、アプリは公開配置しません。例: `mug app install nani` は `Nani.app`、`mug app install paco` は `Paco.app`、`mug app install kagamina-host` は `KagaminaHost.app` として配置します。配布情報の出典と検証範囲は[アプリ配布調査](docs/apps.md)を参照してください。
+`mug app list` はアプリ別DMG定義とNixMugが記録したアプリの状態を表示し、`mug app install NAME` はサイズ・SHA-256（任意の公表SHA-512）、bundle ID/version/build、アーキテクチャ、最低OS、署名情報を照合してから配置します。管理アプリの状態では、起動中コード・配置先のディスク版・Nixから復元できる記録版を分けて示します。起動中コードはPIDに対応する署名情報のCDHashを既知の記録と照合し、ディスク上のInfo.plistだけから起動版を推測しません。旧記録、複数プロセス、別パス、署名やCDHashの照合不能は「不明」または「未検証」と表示します。検出は管理記録にあるbundle IDとパスだけを使い、ネット照会やアプリ起動はしません。トップレベルの `mug list` と `mug sync` でも状態を表示します。自己更新後のディスク版は `mug app adopt nani` または `mug app adopt paco` を明示的に実行した場合だけ検証・採用します。起動中コードは置き換えず、既存アプリやデータも変更しません。公式feedからDMGを再取得し、公開署名・ハッシュ・bundle署名・版/build/アーキテクチャとアプリ全体のファイルおよびsymlinkを照合してNixに固定します。直前の復元可能版を1世代保持します。未対応アプリや照合不能な候補は採用しません。Sparkle配布物はDMG署名を照合し、アプリ内公開鍵との一致を確認します。配置先は `~/Applications/NixMug` で、欠損した管理対象だけを `mug app sync [NAME]` で復元します。既存アプリは上書きしません。配布情報の出典と検証範囲は[アプリ配布調査](docs/apps.md)を参照してください。
 
 Kagamina ClientはmacOS向けsource targetを確認しましたが、公式の独立配布物は確認できていません。調査根拠と未確認事項は[アプリ配布調査](docs/apps.md#kagamina-client)に記載しています。
 

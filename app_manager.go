@@ -48,34 +48,112 @@ const githubReleaseAssetsHost = "release-assets.githubusercontent.com"
 var appHTTPClient = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: checkAppDMGRedirect}
 
 type appRecord struct {
-	Name             string   `json:"name"`
-	BundleName       string   `json:"bundle_name"`
-	SourceURL        string   `json:"source_url"`
-	Version          string   `json:"version"`
-	BundleVersion    string   `json:"bundle_version"`
-	BundleID         string   `json:"bundle_id"`
-	BundleBuild      string   `json:"bundle_build"`
-	TeamID           string   `json:"team_id,omitempty"`
-	AdHoc            bool     `json:"ad_hoc,omitempty"`
-	MinimumOS        string   `json:"minimum_os"`
-	Architectures    []string `json:"architectures"`
-	DMGSHA256        string   `json:"dmg_sha256"`
-	DMGSHA512        string   `json:"dmg_sha512,omitempty"`
-	SparklePublicKey string   `json:"sparkle_public_key,omitempty"`
-	SparkleEd25519   string   `json:"sparkle_ed25519,omitempty"`
-	DMGSize          int64    `json:"dmg_size"`
-	StorePath        string   `json:"store_path"`
-	InstalledPath    string   `json:"installed_path"`
-	BundleCDHash     string   `json:"bundle_cdhash,omitempty"`
+	Name             string                     `json:"name"`
+	BundleName       string                     `json:"bundle_name"`
+	SourceURL        string                     `json:"source_url"`
+	Version          string                     `json:"version"`
+	BundleVersion    string                     `json:"bundle_version"`
+	BundleID         string                     `json:"bundle_id"`
+	BundleBuild      string                     `json:"bundle_build"`
+	TeamID           string                     `json:"team_id,omitempty"`
+	AdHoc            bool                       `json:"ad_hoc,omitempty"`
+	MinimumOS        string                     `json:"minimum_os"`
+	Architectures    []string                   `json:"architectures"`
+	DMGSHA256        string                     `json:"dmg_sha256"`
+	DMGSHA512        string                     `json:"dmg_sha512,omitempty"`
+	SparklePublicKey string                     `json:"sparkle_public_key,omitempty"`
+	SparkleEd25519   string                     `json:"sparkle_ed25519,omitempty"`
+	DMGSize          int64                      `json:"dmg_size"`
+	StorePath        string                     `json:"store_path"`
+	InstalledPath    string                     `json:"installed_path"`
+	BundleCDHash     string                     `json:"bundle_cdhash,omitempty"`
+	BundleDigest     string                     `json:"bundle_digest,omitempty"`
+	Previous         *appRecord                 `json:"previous,omitempty"`
+	extraFields      map[string]json.RawMessage `json:"-"`
 }
 type appState struct {
-	Version int                  `json:"version"`
-	Apps    map[string]appRecord `json:"apps"`
+	Version     int                        `json:"version"`
+	Apps        map[string]appRecord       `json:"apps"`
+	extraFields map[string]json.RawMessage `json:"-"`
+}
+
+func (r *appRecord) UnmarshalJSON(data []byte) error {
+	type plain appRecord
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*r = appRecord(decoded)
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(data, &all); err != nil {
+		return err
+	}
+	var known map[string]json.RawMessage
+	encoded, _ := json.Marshal(plain(*r))
+	_ = json.Unmarshal(encoded, &known)
+	for key := range known {
+		delete(all, key)
+	}
+	r.extraFields = all
+	return nil
+}
+
+func (r appRecord) MarshalJSON() ([]byte, error) {
+	type plain appRecord
+	data, err := json.Marshal(plain(r))
+	if err != nil {
+		return nil, err
+	}
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil, err
+	}
+	for key, value := range r.extraFields {
+		if _, exists := all[key]; !exists {
+			all[key] = value
+		}
+	}
+	return json.Marshal(all)
+}
+
+func (s *appState) UnmarshalJSON(data []byte) error {
+	type plain appState
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*s = appState(decoded)
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(data, &all); err != nil {
+		return err
+	}
+	delete(all, "version")
+	delete(all, "apps")
+	s.extraFields = all
+	return nil
+}
+
+func (s appState) MarshalJSON() ([]byte, error) {
+	type plain appState
+	data, err := json.Marshal(plain(s))
+	if err != nil {
+		return nil, err
+	}
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(data, &all); err != nil {
+		return nil, err
+	}
+	for key, value := range s.extraFields {
+		if _, exists := all[key]; !exists {
+			all[key] = value
+		}
+	}
+	return json.Marshal(all)
 }
 
 func runAppCommand(args []string) int {
 	if len(args) == 0 || args[0] == "help" {
-		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app sync [NAME]")
+		fmt.Println("使い方:\n  mug app list\n  mug app install NAME\n  mug app adopt NAME\n  mug app sync [NAME]")
 		return 0
 	}
 	switch args[0] {
@@ -89,6 +167,11 @@ func runAppCommand(args []string) int {
 			return usageError("app install にはアプリ名を1つ指定してください")
 		}
 		return installApp(args[1])
+	case "adopt":
+		if len(args) != 2 || !validName(args[1]) {
+			return usageError("app adopt にはアプリ名を1つ指定してください")
+		}
+		return adoptApp(args[1])
 	case "sync":
 		if len(args) > 2 || len(args) == 2 && !validName(args[1]) {
 			return usageError("app sync の対象は省略またはアプリ名1つです")

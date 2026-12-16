@@ -23,7 +23,7 @@ const usage = `使い方:
   nixmug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE] [--apply]
   nixmug remove NAME...
   nixmug sync
-  nixmug app list|install NAME|sync [NAME]
+  nixmug app list|install NAME|adopt NAME|sync [NAME]
   nixmug run NAME [ARGS...]
   nixmug help
 `

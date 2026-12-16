@@ -49,6 +49,12 @@ func inspectDiskApp(path string, rec appRecord) (diskAppIdentity, string) {
 	if !strings.EqualFold(hash, rec.BundleCDHash) {
 		return out, fmt.Sprintf("未検証の差分あり（disk=%s build %s; Nix復元=%s build %s）", out.Version, out.Build, rec.BundleVersion, rec.BundleBuild)
 	}
+	if rec.BundleDigest != "" {
+		digest, err := appBundleDigest(path)
+		if err != nil || digest != rec.BundleDigest {
+			return out, fmt.Sprintf("未検証のbundle内容差分（disk=%s build %s）", out.Version, out.Build)
+		}
+	}
 	return out, fmt.Sprintf("Nix記録と一致（%s build %s）", out.Version, out.Build)
 }
 
@@ -122,7 +128,11 @@ func auditManagedApps() {
 		}
 		fmt.Printf("%s: 起動中=%s; ディスク=%s; Nix復元=%s build %s\n", name, live, disk, rec.BundleVersion, rec.BundleBuild)
 		if strings.Contains(disk, "不明") || strings.Contains(disk, "未検証") || strings.Contains(live, "未検証") || strings.Contains(live, "不明") || strings.Contains(live, "別物") {
-			fmt.Println("\t対処: 現在のアプリとNix記録を維持します。更新版の検証済み取り込み手順は未実装です。")
+			if name == "nani" || name == "paco" {
+				fmt.Printf("\t対処: 現在のアプリとNix記録を維持します。ディスク上の更新版を取り込む場合は明示的に `mug app adopt %s` を実行してください。\n", name)
+			} else {
+				fmt.Println("\t対処: 現在のアプリとNix記録を維持します。このアプリの更新版採用は未対応です。")
+			}
 		}
 	}
 }

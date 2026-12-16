@@ -42,3 +42,15 @@ Release本文・asset情報はGitHub APIで再確認しました。bundleと署�
 - 公式リポジトリの[project.yml](https://github.com/Twil3akine/Kagamina/blob/main/project.yml)にはmacOS `KagaminaClient` targetがあり、`MacClient` sourceを使います。[MacClient/Info.plist](https://github.com/Twil3akine/Kagamina/blob/main/MacClient/Info.plist)と[Config.xcconfig](https://github.com/Twil3akine/Kagamina/blob/main/Config.xcconfig)から、bundle ID設定値 `org.kagamina.client`、version/build `1.3.0`/`4`、最低OS 14.0を確認できます。これはソース内に別アプリのtargetがある根拠です。
 - [公開Release一覧](https://api.github.com/repos/Twil3akine/Kagamina/releases)で確認できるv1.0.0〜v1.2.0の添付物はHost用DMGだけです。[公式README](https://github.com/Twil3akine/Kagamina/blob/main/README.md)の利用手順もmacOS HostのビルドとiOS ClientのXcode実行を案内し、MacClientの独立配布方法は記載していません。
 - そのため、ClientのmacOS targetの存在は確認できますが、利用者向けの公式独立配布物や取得手段、取得物のハッシュ・署名・bundle内容は未確認です。独立した`.app`として配布・取得できる根拠が確認できるまで、NixMugのアプリ定義には追加しません。NixMugによる再配布も前提にしません。
+
+## 明示的な自己更新の採用
+
+`mug app adopt NAME` は、管理記録があり、現在の組み込みカタログでNani TranslateまたはPacoとして登録されている場合だけ使えます。自動実行はしません。Hostは署名付きの検証可能な更新feedがないため対象外です。
+
+採用処理は、組み込みの公式feedだけを取得して、ディスク上の `.app` のbundle ID・version・build・最低OS・署名ID・arm64を確認します。起動中アプリの情報はディスク版の判定に使いません。起動中コードが別のパスにある、または起動状態を確認できない場合は中止します。起動中コードはそのまま動き続けます。
+
+feedからDMG候補を一意に選びます。Pacoではfeed全体の署名を組み込み公開鍵で検証し、候補DMGのSparkle署名も同じ鍵で検証します。Naniでは対象versionのDMG項目だけからサイズとSHA-512を取得し、versionを確認します。feedのbuild情報がないため、要求版はディスク上のversion/buildと照合します。いずれも実物からSHA-256を計算し、署名・bundle識別子・アーキテクチャを確認します。DMG内アプリとディスク版アプリについて、相対パス、ファイル種別・mode、通常ファイルの全byte、symlinkの相対リンク先から内容digestを計算して一致を必須にします。
+
+検証済みDMGのURL、サイズ、SHA-256/SHA-512、利用可能な署名値、bundle ID/version/build、署名Team IDまたはad hoc区分、対応アーキテクチャ、CDHash、bundle内容digestを管理記録に保存し、Nixの固定SHA-256入力としてGC rootを設定します。記録が更新された後も、その時点のDMGと署名情報から復元できます。直前に記録された復元版を1世代保持し、さらに古いrootは新記録の保存後に整理します。検証・固定・記録保存のどこかで失敗した場合は採用を中止し、旧記録と旧rootを保持します。アプリ本体の置換、起動、アプリデータの変更はしません。
+
+同じversion/buildでもbundle内容が一致しない候補は拒否します。すでにディスク版と記録済みDMGのbundle内容が一致する場合は成功扱いで、管理記録やrootは変更しません。
