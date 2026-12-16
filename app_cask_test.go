@@ -30,7 +30,7 @@ func setupCaskInstallFixture(t *testing.T) caskInstallFixture {
 	oldOS, oldArch := appOS, appArch
 	oldRun, oldIndex, oldVersion := appRunningCode, appCaskIndexFetcher, appCaskSystemVersion
 	oldParser, oldDownloader, oldInspector, oldConfirm := appCaskParser, appCaskDownloader, appCaskInspector, appCaskConfirmer
-	oldPinner, oldTool, oldQ := appCaskPinner, appToolRunner, appQuarantine
+	oldPinner, oldTool, oldQ, oldPostVerifier := appCaskPinner, appToolRunner, appQuarantine, appCaskPostInstallVerifier
 	oldManagedAudit, oldPublisher, oldURLValidator := appManagedAppAuditor, appAppPublisher, appSourceURLValidator
 	appOS, appArch = "darwin", "arm64"
 	appRunningCode = func(string) (runningCode, error) { return runningCode{}, nil }
@@ -130,7 +130,7 @@ func setupCaskInstallFixture(t *testing.T) caskInstallFixture {
 		appOS, appArch = oldOS, oldArch
 		appRunningCode, appCaskIndexFetcher, appCaskSystemVersion = oldRun, oldIndex, oldVersion
 		appCaskParser, appCaskDownloader, appCaskInspector, appCaskConfirmer = oldParser, oldDownloader, oldInspector, oldConfirm
-		appCaskPinner, appToolRunner, appQuarantine = oldPinner, oldTool, oldQ
+		appCaskPinner, appToolRunner, appQuarantine, appCaskPostInstallVerifier = oldPinner, oldTool, oldQ, oldPostVerifier
 		appManagedAppAuditor, appAppPublisher, appSourceURLValidator = oldManagedAudit, oldPublisher, oldURLValidator
 	})
 	dir, roots, dest, err := appStatePaths()
@@ -237,5 +237,64 @@ func TestInstallCaskAppPinFailureLeavesNoManagedState(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(f.dir, "downloads"))
 	if err == nil && len(entries) != 0 {
 		t.Fatalf("pin failure left persistent download: %v", entries)
+	}
+}
+
+func TestInstallCaskAppPostPublishVerificationFailurePreservesSwapAndOtherApp(t *testing.T) {
+	f := setupCaskInstallFixture(t)
+	if err := ensureDirectoryChain(f.home, f.dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(f.roots, 0700); err != nil {
+		t.Fatal(err)
+	}
+	other := appRecord{Name: "other", BundleName: "Other.app", SourceURL: "https://vendor.example/Other.dmg", Version: "2", BundleVersion: "2", BundleID: "org.example.other", BundleBuild: "2", TeamID: "ABCDE12345", MinimumOS: "13.0", Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("b", 64), DMGSize: 11, StorePath: "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-other", InstalledPath: filepath.Join(f.dest, "Other.app")}
+	if err := writeAppState(f.statePath, appState{Version: 1, Apps: map[string]appRecord{other.Name: other}}); err != nil {
+		t.Fatal(err)
+	}
+	otherRoot := filepath.Join(f.roots, other.Name+"-"+other.DMGSHA256)
+	if err := os.Symlink(other.StorePath, otherRoot); err != nil {
+		t.Fatal(err)
+	}
+	downloads := filepath.Join(f.dir, "downloads")
+	if err := os.MkdirAll(downloads, 0700); err != nil {
+		t.Fatal(err)
+	}
+	otherCache := filepath.Join(downloads, other.DMGSHA256+".dmg")
+	if err := os.WriteFile(otherCache, []byte("other cache marker"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	appCaskPostInstallVerifier = func(rec appRecord) (string, error) {
+		if err := os.RemoveAll(rec.InstalledPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(rec.InstalledPath, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(rec.InstalledPath, "user-marker"), []byte("keep substituted app"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return "", errors.New("injected post-publish verification failure")
+	}
+	if code := installCaskApp("demo"); code == 0 {
+		t.Fatal("post-publish verification failure unexpectedly succeeded")
+	}
+	state, err := readAppState(f.statePath)
+	if err != nil || len(state.Apps) != 1 || state.Apps[other.Name].Name != other.Name || state.Apps[other.Name].StorePath != other.StorePath || state.Apps[other.Name].DMGSHA256 != other.DMGSHA256 {
+		t.Fatalf("rollback changed unrelated app records: %+v %v", state.Apps, err)
+	}
+	demoRoot := filepath.Join(f.roots, "demo-"+f.candidate.SHA256)
+	if _, err := os.Lstat(demoRoot); !os.IsNotExist(err) {
+		t.Fatalf("unverified app root was not withdrawn: %v", err)
+	}
+	if target, err := os.Readlink(otherRoot); err != nil || target != other.StorePath {
+		t.Fatalf("unrelated app root changed: %q %v", target, err)
+	}
+	if data, err := os.ReadFile(otherCache); err != nil || string(data) != "other cache marker" {
+		t.Fatalf("unrelated cache changed: %q %v", data, err)
+	}
+	marker, err := os.ReadFile(filepath.Join(f.dest, "Demo.app", "user-marker"))
+	if err != nil || string(marker) != "keep substituted app" {
+		t.Fatalf("post-publish replacement was not preserved: %q %v", marker, err)
 	}
 }

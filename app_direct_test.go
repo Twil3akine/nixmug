@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -281,6 +282,216 @@ func TestEnsureAppPinnedPreservesMissingLocalInputRoot(t *testing.T) {
 	}
 	if got, err := os.Readlink(root); err != nil || got != storePath {
 		t.Fatalf("existing GC root was not preserved: %q, %v", got, err)
+	}
+}
+
+func TestRollbackUnverifiedAppInstallRemovesOnlyMatchingRecordAndRoot(t *testing.T) {
+	dir := t.TempDir()
+	statePath := filepath.Join(dir, "apps.json")
+	roots := filepath.Join(dir, "roots")
+	if err := os.MkdirAll(roots, 0700); err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(dir, "Applications", "Demo.app")
+	if err := os.MkdirAll(installed, 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(installed, "user-marker")
+	if err := os.WriteFile(marker, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("a", 64)
+	rec := appRecord{Name: "direct-demo", BundleName: "Demo.app", SourceURL: "file:///tmp/Demo.dmg", SourceKind: "direct-local", Version: "1", BundleVersion: "1", BundleID: "org.example.demo", BundleBuild: "1", TeamID: "ABCDE12345", SignatureSubject: "Developer ID Application: Demo", MinimumOS: "13", Architectures: []string{"arm64"}, DMGSHA256: sha, DMGSize: 10, StorePath: "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-demo", InstalledPath: installed}
+	other := appRecord{Name: "other", BundleName: "Other.app", SourceURL: "https://example.com/Other.dmg", Version: "2", BundleVersion: "2", BundleID: "org.example.other", BundleBuild: "2", TeamID: "ABCDE12345", MinimumOS: "13", Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("b", 64), DMGSize: 11, StorePath: "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-other", InstalledPath: filepath.Join(dir, "Applications", "Other.app")}
+	state := appState{Version: 1, Apps: map[string]appRecord{rec.Name: rec, other.Name: other}}
+	if err := writeAppState(statePath, state); err != nil {
+		t.Fatal(err)
+	}
+	ownedRoot := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
+	otherRoot := filepath.Join(roots, other.Name+"-"+other.DMGSHA256)
+	if err := os.Symlink(rec.StorePath, ownedRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other.StorePath, otherRoot); err != nil {
+		t.Fatal(err)
+	}
+	downloads := filepath.Join(dir, "downloads")
+	if err := os.MkdirAll(downloads, 0700); err != nil {
+		t.Fatal(err)
+	}
+	otherCache := filepath.Join(downloads, other.DMGSHA256+".dmg")
+	if err := os.WriteFile(otherCache, []byte("other cache marker"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollbackUnverifiedAppInstall(statePath, roots, rec, writeAppState); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readAppState(statePath)
+	if err != nil || len(got.Apps) != 1 || got.Apps[other.Name].Name != other.Name || got.Apps[other.Name].StorePath != other.StorePath || got.Apps[other.Name].DMGSHA256 != other.DMGSHA256 {
+		t.Fatalf("rollback changed unrelated records: %+v %v", got.Apps, err)
+	}
+	if _, err := os.Lstat(ownedRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("owned root was not withdrawn: %v", err)
+	}
+	if target, err := os.Readlink(otherRoot); err != nil || target != other.StorePath {
+		t.Fatalf("unrelated root changed: %q %v", target, err)
+	}
+	if data, err := os.ReadFile(otherCache); err != nil || string(data) != "other cache marker" {
+		t.Fatalf("unrelated download cache changed: %q %v", data, err)
+	}
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "keep" {
+		t.Fatalf("published bundle marker was not preserved: %q %v", got, err)
+	}
+}
+
+func TestRollbackUnverifiedAppInstallPreservesChangedRecordMarker(t *testing.T) {
+	dir := t.TempDir()
+	statePath, roots := filepath.Join(dir, "apps.json"), filepath.Join(dir, "roots")
+	if err := os.MkdirAll(roots, 0700); err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("c", 64)
+	rec := appRecord{Name: "direct-demo", BundleName: "Demo.app", SourceURL: "file:///tmp/Demo.dmg", SourceKind: "direct-local", Version: "1", BundleVersion: "1", BundleID: "org.example.demo", BundleBuild: "1", TeamID: "ABCDE12345", MinimumOS: "13", Architectures: []string{"arm64"}, DMGSHA256: sha, DMGSize: 10, StorePath: "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-demo", InstalledPath: filepath.Join(dir, "Demo.app")}
+	changed := rec
+	changed.extraFields = map[string]json.RawMessage{"user_marker": json.RawMessage(`"preserve"`)}
+	if err := writeAppState(statePath, appState{Version: 1, Apps: map[string]appRecord{rec.Name: changed}}); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
+	if err := os.Symlink(rec.StorePath, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollbackUnverifiedAppInstall(statePath, roots, rec, writeAppState); err == nil {
+		t.Fatal("changed record marker should stop automatic rollback")
+	}
+	state, err := readAppState(statePath)
+	if err != nil || state.Apps[rec.Name].extraFields["user_marker"] == nil {
+		t.Fatalf("changed record marker was not preserved: %+v %v", state.Apps, err)
+	}
+	if target, err := os.Readlink(root); err != nil || target != rec.StorePath {
+		t.Fatalf("root was not preserved with changed record: %q %v", target, err)
+	}
+}
+
+func TestRollbackUnverifiedAppInstallWriterFailureKeepsRootAndRecord(t *testing.T) {
+	dir := t.TempDir()
+	statePath, roots := filepath.Join(dir, "apps.json"), filepath.Join(dir, "roots")
+	if err := os.MkdirAll(roots, 0700); err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("d", 64)
+	rec := appRecord{Name: "direct-demo", BundleName: "Demo.app", SourceURL: "file:///tmp/Demo.dmg", SourceKind: "direct-local", Version: "1", BundleVersion: "1", BundleID: "org.example.demo", BundleBuild: "1", TeamID: "ABCDE12345", MinimumOS: "13", Architectures: []string{"arm64"}, DMGSHA256: sha, DMGSize: 10, StorePath: "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-demo", InstalledPath: filepath.Join(dir, "Demo.app")}
+	if err := writeAppState(statePath, appState{Version: 1, Apps: map[string]appRecord{rec.Name: rec}}); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
+	if err := os.Symlink(rec.StorePath, root); err != nil {
+		t.Fatal(err)
+	}
+	writer := func(string, appState) error { return errors.New("injected state write failure") }
+	if err := rollbackUnverifiedAppInstall(statePath, roots, rec, writer); err == nil {
+		t.Fatal("expected rollback write failure")
+	}
+	state, err := readAppState(statePath)
+	if err != nil || state.Apps[rec.Name].StorePath != rec.StorePath {
+		t.Fatalf("record was lost after rollback write failure: %+v %v", state.Apps, err)
+	}
+	if target, err := os.Readlink(root); err != nil || target != rec.StorePath {
+		t.Fatalf("root was removed after rollback write failure: %q %v", target, err)
+	}
+}
+
+func TestInstallDirectAppPostPublishFailureWithdrawsRecordAndPreservesReplacedBundle(t *testing.T) {
+	oldHome := os.Getenv("HOME")
+	home := t.TempDir()
+	if err := os.Setenv("HOME", home); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Setenv("HOME", oldHome) })
+	oldOS, oldArch, oldRunning := appOS, appArch, appRunningCode
+	oldValidator, oldInspector, oldConfirmer := appSourceURLValidator, appDirectInspector, appDirectConfirmer
+	oldPinner, oldWriter := appDirectPinner, appDirectStateWriter
+	oldMaterializer, oldVerifier := appDirectMaterializer, appDirectInstalledVerifier
+	t.Cleanup(func() {
+		appOS, appArch, appRunningCode = oldOS, oldArch, oldRunning
+		appSourceURLValidator, appDirectInspector, appDirectConfirmer = oldValidator, oldInspector, oldConfirmer
+		appDirectPinner, appDirectStateWriter = oldPinner, oldWriter
+		appDirectMaterializer, appDirectInstalledVerifier = oldMaterializer, oldVerifier
+	})
+	appOS, appArch = "darwin", "arm64"
+	appRunningCode = func(string) (runningCode, error) { return runningCode{}, nil }
+	appSourceURLValidator = validateAppSourceURL
+	dir, roots, dest, err := appStatePaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureDirectoryChain(home, dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(roots, 0700); err != nil {
+		t.Fatal(err)
+	}
+	other := appRecord{Name: "other", BundleName: "Other.app", SourceURL: "https://vendor.example/Other.dmg", Version: "2", BundleVersion: "2", BundleID: "org.example.other", BundleBuild: "2", TeamID: "ABCDE12345", MinimumOS: "13.0", Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("b", 64), DMGSize: 11, StorePath: "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-other", InstalledPath: filepath.Join(dest, "Other.app")}
+	statePath := filepath.Join(dir, "apps.json")
+	if err := writeAppState(statePath, appState{Version: 1, Apps: map[string]appRecord{other.Name: other}}); err != nil {
+		t.Fatal(err)
+	}
+	otherRoot := filepath.Join(roots, other.Name+"-"+other.DMGSHA256)
+	if err := os.Symlink(other.StorePath, otherRoot); err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(t.TempDir(), "Demo.dmg")
+	if err := os.WriteFile(input, []byte("fake DMG"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	appDirectInspector = func(_ string, _ caskCandidate, hash string, size int64) (appRecord, error) {
+		return appRecord{Name: "direct-org-example-demo", BundleName: "Demo.app", Version: "1", BundleVersion: "1", BundleID: "org.example.demo", BundleBuild: "1", TeamID: "ABCDE12345", SignatureSubject: "Developer ID Application: Demo", MinimumOS: "13", Architectures: []string{"arm64"}, BundleCDHash: strings.Repeat("a", 40), BundleDigest: strings.Repeat("c", 64), DMGSHA256: hash, DMGSize: size}, nil
+	}
+	appDirectConfirmer = func(appRecord) bool { return true }
+	appDirectPinner = func(_ string, roots string, d appDistribution, _ string) (appRecord, error) {
+		store := "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-direct"
+		root := filepath.Join(roots, d.Name+"-"+d.DMGSHA256)
+		if err := os.Symlink(store, root); err != nil {
+			return appRecord{}, err
+		}
+		return appRecord{Name: d.Name, BundleName: d.BundleName, SourceURL: d.DMGURL, SourceKind: d.SourceKind, Version: d.Version, BundleVersion: d.BundleVersion, BundleID: d.BundleID, BundleBuild: d.BundleBuild, TeamID: d.SignatureTeamID, SignatureSubject: "Developer ID Application: Demo", MinimumOS: d.MinimumOS, Architectures: d.Architectures, DMGSHA256: d.DMGSHA256, DMGSize: d.DMGSize, StorePath: store, BundleCDHash: strings.Repeat("a", 40), BundleDigest: strings.Repeat("c", 64)}, nil
+	}
+	appDirectMaterializer = func(rec appRecord, _, dest string) error {
+		path := filepath.Join(dest, rec.BundleName)
+		if err := os.MkdirAll(path, 0700); err != nil {
+			return err
+		}
+		return os.WriteFile(filepath.Join(path, "old-content"), []byte("initial published app"), 0600)
+	}
+	appDirectInstalledVerifier = func(rec appRecord) (string, error) {
+		if err := os.RemoveAll(rec.InstalledPath); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(rec.InstalledPath, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(rec.InstalledPath, "user-marker"), []byte("keep substituted app"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return "", errors.New("injected post-publish verification failure")
+	}
+	if code := installDirectApp(input); code == 0 {
+		t.Fatal("post-publish verification failure unexpectedly succeeded")
+	}
+	state, err := readAppState(statePath)
+	if err != nil || len(state.Apps) != 1 || state.Apps[other.Name].Name != other.Name || state.Apps[other.Name].StorePath != other.StorePath || state.Apps[other.Name].DMGSHA256 != other.DMGSHA256 {
+		t.Fatalf("rollback changed unrelated records: %+v %v", state.Apps, err)
+	}
+	failedRoot := filepath.Join(roots, "direct-org-example-demo-"+func() string { value, _, _ := hashFileSHA256SHA512(input); return value }())
+	if _, err := os.Lstat(failedRoot); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unverified input root was not withdrawn: %v", err)
+	}
+	if target, err := os.Readlink(otherRoot); err != nil || target != other.StorePath {
+		t.Fatalf("unrelated root changed: %q %v", target, err)
+	}
+	marker, err := os.ReadFile(filepath.Join(dest, "Demo.app", "user-marker"))
+	if err != nil || string(marker) != "keep substituted app" {
+		t.Fatalf("published replacement was not preserved: %q %v", marker, err)
 	}
 }
 

@@ -306,7 +306,14 @@ func installDirectApp(source string) int {
 		return 1
 	}
 	if _, err := appDirectInstalledVerifier(pinned); err != nil {
-		printError("配置後のbundle再検証に失敗しました。記録とNix rootを保持し、状態は未検証です", err)
+		rollbackErr := rollbackUnverifiedAppInstall(statePath, roots, pinned, appDirectStateWriter)
+		if rollbackErr == nil {
+			printError("配置後のbundle再検証に失敗しました。未確認の管理記録と専用Nix rootを巻き戻しました", err)
+		} else {
+			printError("配置後のbundle再検証に失敗し、管理記録またはNix rootの巻き戻しを確認できません", rollbackErr)
+		}
+		reportUnverifiedPublishedApp(pinned)
+		fmt.Fprintf(os.Stderr, "検証用DMG cacheは変更せず保全しました: %s\n", cachePath)
 		return 1
 	}
 	fmt.Printf("%s %s (build %s) を検証し、%s に配置しました\n", pinned.Name, pinned.BundleVersion, pinned.BundleBuild, pinned.InstalledPath)

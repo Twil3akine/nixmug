@@ -1129,3 +1129,60 @@ func removeOwnedAppRoot(roots string, rec appRecord) {
 		_ = os.Remove(path)
 	}
 }
+
+func rollbackUnverifiedAppInstall(statePath, roots string, rec appRecord, writeState func(string, appState) error) error {
+	state, err := readAppState(statePath)
+	if err != nil {
+		return fmt.Errorf("管理記録を再読込できません: %w", err)
+	}
+	current, exists := state.Apps[rec.Name]
+	currentJSON, currentErr := json.Marshal(current)
+	expectedJSON, expectedErr := json.Marshal(rec)
+	if !exists || currentErr != nil || expectedErr != nil || !bytes.Equal(currentJSON, expectedJSON) {
+		return errors.New("公開後に管理記録が変化したか一致しません。記録を上書きしません")
+	}
+	delete(state.Apps, rec.Name)
+	if err := writeState(statePath, state); err != nil {
+		return fmt.Errorf("未確認の新規記録を巻き戻せません: %w", err)
+	}
+	if err := removeOwnedAppRootChecked(roots, rec); err != nil {
+		return fmt.Errorf("管理記録は巻き戻しましたが専用Nix rootを確認できません: %w", err)
+	}
+	return nil
+}
+
+func removeOwnedAppRootChecked(roots string, rec appRecord) error {
+	path := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		return errors.New("Nix rootが通常のsymlinkではありません")
+	}
+	target, err := os.Readlink(path)
+	if err != nil {
+		return err
+	}
+	if target != rec.StorePath {
+		return errors.New("Nix rootが今回の固定入力と一致しないため保持しました")
+	}
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("専用Nix rootの削除を確認できません")
+	}
+	return nil
+}
+
+func reportUnverifiedPublishedApp(rec appRecord) {
+	status := "現在の配置bundleを記録版と照合できません"
+	if digest, err := appBundleDigest(rec.InstalledPath); err == nil && digest == rec.BundleDigest {
+		status = "配置bundleの内容はDMG内の検証済み内容と一致します"
+	}
+	fmt.Fprintf(os.Stderr, "配置後の再検証に失敗しました。公開先は削除・移動せず保全しました: %s（%s）。Finderで現物を確認し、必要なら codesign --verify --deep --strict %s を手動実行してください\n", rec.InstalledPath, status, shellQuote(rec.InstalledPath))
+}

@@ -24,6 +24,7 @@ var appCaskDownloader = downloadCaskDMG
 var appCaskInspector = inspectCaskDMG
 var appCaskConfirmer = confirmCaskInstall
 var appCaskPinner = pinVerifiedAppDMG
+var appCaskPostInstallVerifier = verifiedInstalledCDHash
 var developerIDTeamPattern = regexp.MustCompile(`^[A-Z0-9]{10}$`)
 
 func validAppName(name string) bool {
@@ -358,8 +359,15 @@ func installCaskApp(token string) int {
 		printError("アプリを公開できませんでした。記録・Nix rootを巻き戻しました", err)
 		return 1
 	}
-	if _, err := verifiedInstalledCDHash(pinned); err != nil {
-		printError("配置後のbundle再検証に失敗しました。記録とNix rootを保持し、状態は未検証です", err)
+	if _, err := appCaskPostInstallVerifier(pinned); err != nil {
+		rollbackErr := rollbackUnverifiedAppInstall(statePath, roots, pinned, writeAppState)
+		if rollbackErr == nil {
+			printError("配置後のbundle再検証に失敗しました。未確認の管理記録と専用Nix rootを巻き戻しました", err)
+		} else {
+			printError("配置後のbundle再検証に失敗し、管理記録またはNix rootの巻き戻しを確認できません", rollbackErr)
+		}
+		reportUnverifiedPublishedApp(pinned)
+		fmt.Fprintf(os.Stderr, "検証用DMG cacheは変更せず保全しました: %s\n", cachePath)
 		return 1
 	}
 	fmt.Printf("%s %s (%s build %s) を検証し、%s に配置しました\n", token, pinned.Version, pinned.BundleVersion, pinned.BundleBuild, pinned.InstalledPath)
