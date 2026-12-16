@@ -126,7 +126,8 @@ func appAdoptAll(args []string) int {
 	if !apply && changed > 0 {
 		fmt.Println("Preview only. Run mug app adopt --all --apply to verify matching releases.")
 	}
-	return exitCode(failed != 0)
+	pkgStatus := refreshInstallers(paths, nil, apply)
+	return exitCode(failed != 0 || pkgStatus != 0)
 }
 
 func snapshotCommand(args []string) int {

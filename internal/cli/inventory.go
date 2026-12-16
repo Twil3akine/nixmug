@@ -110,6 +110,9 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 				it.Status, it.Next = "missing", err.Error()
 			} else if err := rec.CheckInstalled(); err != nil {
 				it.Status, it.Changed, it.Next = "changed", true, err.Error()
+				if rec.Source != "" {
+					it.Next += ". Preview with mug pkg fetch " + name
+				}
 			} else if rec.App != "" {
 				it.Via, it.Next = "codesign", "Signed app matches. Verify the PKG with mug pkg restore "+name
 			}

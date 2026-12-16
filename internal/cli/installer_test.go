@@ -15,6 +15,7 @@ func TestInstallerRecordsKeepAllReceipts(t *testing.T) {
 	}
 	const name = "org.example.tool"
 	rec := macapp.Installer{Team: "ABCDEFGHIJ", SHA256: strings.Repeat("1", 64), Receipts: map[string]string{name: "1.0", "org.example.driver": "2.1"}}
+	rec.Source = "https://example.com/tool-{version}.pkg"
 	line := installerLine(name, rec)
 	next, err := cfg.edit("installers", name, line)
 	if err != nil || !reflect.DeepEqual(next.installers[name], rec) || !reflect.DeepEqual(cfg.packages, next.packages) {

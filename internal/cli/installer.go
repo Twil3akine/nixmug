@@ -40,6 +40,13 @@ func parseInstaller(name string, raw any, allowPrevious bool) (macapp.Installer,
 	fields := 3
 	rec.SHA256, _ = values["sha256"].(string)
 	rec.Team, _ = values["team"].(string)
+	if v, has := values["source"]; has {
+		fields++
+		rec.Source, _ = v.(string)
+		if rec.Source == "" {
+			return rec, errors.New("expected a publisher source template")
+		}
+	}
 	if _, has := values["app"]; has {
 		fields += 2
 		rec.App, _ = values["app"].(string)
@@ -80,6 +87,9 @@ func installerValue(rec macapp.Installer) string {
 	if rec.App != "" {
 		match = fmt.Sprintf(", app = %q, cdhash = %q", rec.App, rec.CDHash)
 	}
+	if rec.Source != "" {
+		match += fmt.Sprintf(", source = %q", rec.Source)
+	}
 	if rec.Previous != nil {
 		match += ", previous = " + installerValue(*rec.Previous)
 	}
@@ -101,6 +111,9 @@ func installerCommand(args []string) int {
                                      Save recovery media for an installed app
   mug pkg adopt FILE.pkg [--match-app] [--apply]
                                      Verify an update and retain one previous PKG
+  mug pkg track ID URL [--apply]     Verify a publisher URL containing {version}
+  mug pkg fetch (--all | ID...) [--apply]
+                                     Retrieve recovery PKGs for updated apps
   mug pkg restore ID [--previous]    Verify the saved package and print its path
   mug pkg install FILE.pkg           Review before opening macOS Installer
 
@@ -108,6 +121,9 @@ Use --match-app to compare signed code if an in-app update left an older receipt
 Import and restore never run installer scripts. Installing a package can modify
 system files and services. macOS handles authorization and installation.`)
 		return 0
+	}
+	if args[0] == "track" || args[0] == "fetch" {
+		return installerSourceCommand(args)
 	}
 	if args[0] == "install" && len(args) == 2 {
 		if err := prepareInstaller(args[0], args[1], false, false); err != nil {
@@ -153,6 +169,9 @@ system files and services. macOS handles authorization and installation.`)
 		failed := false
 		for _, name := range sortedKeys(records) {
 			rec := records[name]
+			if rec.Source != "" {
+				fmt.Printf("  Publisher  %s  %s\n", name, rec.Source)
+			}
 			if err := installerStatus(paths, rec); err != nil {
 				console.Error(name, err)
 				failed = true
@@ -189,6 +208,10 @@ system files and services. macOS handles authorization and installation.`)
 }
 
 func prepareInstaller(action, source string, apply, match bool) error {
+	return prepareSelectedInstaller(action, source, apply, match, nil)
+}
+
+func prepareSelectedInstaller(action, source string, apply, match bool, expected *installerRequest) error {
 	dir, err := os.MkdirTemp("", "nixmug-pkg-")
 	if err != nil {
 		return err
@@ -242,8 +265,12 @@ func prepareInstaller(action, source string, apply, match bool) error {
 		return errors.New("run mug config init before saving a PKG")
 	}
 	old, exists := cfg.installers[name]
+	if expected != nil && (name != expected.name || old.SHA256 != expected.rec.SHA256 || old.Source != expected.rec.Source || !old.SamePackage(expected.rec) || old.App != expected.rec.App || old.CDHash != expected.rec.CDHash) {
+		return errors.New("downloaded package ID or recovery declaration changed")
+	}
 	sameFile := old.SHA256 == rec.SHA256
 	if action == "adopt" {
+		rec.Source = old.Source
 		if !exists {
 			return errors.New("no saved installer. Use mug pkg import first")
 		}

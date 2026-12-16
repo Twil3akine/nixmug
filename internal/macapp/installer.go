@@ -18,6 +18,7 @@ import (
 
 type Installer struct {
 	Team, SHA256 string
+	Source       string
 	Receipts     map[string]string
 	App, CDHash  string
 	Previous     *Installer
@@ -42,6 +43,11 @@ var receiptVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]{0,127}$`)
 var installerCDHash = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 func (rec Installer) Valid(name string) bool {
+	if rec.Source != "" {
+		if _, err := InstallerURL(rec.Source, rec.Receipts[name]); err != nil {
+			return false
+		}
+	}
 	if old := rec.Previous; old != nil {
 		if old.Previous != nil || !old.Valid(name) || !rec.newerThan(name, *old) {
 			return false
@@ -93,16 +99,24 @@ func (rec Installer) matchesReceipt(id, version, location string) bool {
 	return rec.Valid(id) && ok && order <= 0 && location == "Applications/"+rec.App
 }
 
+func installedReceipt(id string) (map[string]string, error) {
+	out, err := installerTool("/usr/sbin/pkgutil", "--pkg-info", id)
+	fields := map[string]string{}
+	for _, line := range strings.Split(out, "\n") {
+		k, v, _ := strings.Cut(line, ": ")
+		fields[k] = v
+	}
+	if err != nil || fields["volume"] != "/" || fields["package-id"] != id {
+		return nil, fmt.Errorf("missing installed receipt %s on the system volume", id)
+	}
+	return fields, nil
+}
+
 func (rec Installer) CheckInstalled() error {
 	for id, version := range rec.Receipts {
-		out, err := installerTool("/usr/sbin/pkgutil", "--pkg-info", id)
-		fields := map[string]string{}
-		for _, line := range strings.Split(out, "\n") {
-			k, v, _ := strings.Cut(line, ": ")
-			fields[k] = v
-		}
-		if err != nil || fields["volume"] != "/" || fields["package-id"] != id {
-			return fmt.Errorf("missing installed receipt %s on the system volume", id)
+		fields, err := installedReceipt(id)
+		if err != nil {
+			return err
 		}
 		location := fields["location"]
 		if rec.App != "" && location == "Applications" {

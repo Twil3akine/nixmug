@@ -85,7 +85,7 @@ func prepareDirectAppSource(source, placement string) (Record, string, func(), e
 			return rec, "", nil, errors.New("direct HTTPS URL is not allowed")
 		}
 		origin, kind = source, "direct-https"
-		if err := fetchDirectDMG(stage, source); err != nil {
+		if err := fetchDirectMedia(stage, source); err != nil {
 			cleanup()
 			return rec, "", nil, err
 		}
@@ -170,18 +170,18 @@ func snapshotLocalMedia(destination, source string) error {
 	return nil
 }
 
-func fetchDirectDMG(destination, source string) error {
+func fetchDirectMedia(destination, source string) error {
 	req, err := http.NewRequest(http.MethodGet, source, nil)
 	if err != nil {
-		return errors.New("cannot create HTTPS DMG request")
+		return errors.New("cannot create HTTPS download request")
 	}
 	resp, err := appDirectHTTPClientFactory().Do(req)
 	if err != nil {
-		return errors.New("cannot download HTTPS DMG")
+		return errors.New("cannot fetch HTTPS media")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTPS DMG source returned HTTP %s", resp.Status)
+		return fmt.Errorf("HTTPS download source returned HTTP %s", resp.Status)
 	}
 	f, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -190,7 +190,7 @@ func fetchDirectDMG(destination, source string) error {
 	n, copyErr := io.Copy(f, io.LimitReader(resp.Body, maxDirectDMGBytes+1))
 	closeErr := f.Close()
 	if copyErr != nil || closeErr != nil || n <= 0 || n > maxDirectDMGBytes {
-		return errors.New("received HTTPS DMG size is out of range")
+		return errors.New("received HTTPS download size is out of range")
 	}
 	return nil
 }
