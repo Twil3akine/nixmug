@@ -1,6 +1,12 @@
 # ![NixMug](docs/assets/banner.png)
 
 <p align="center">
+  <a href="go.mod"><img alt="Go 1.22+" src="https://img.shields.io/badge/Go-1.22%2B-007D9C?style=flat&amp;labelColor=152747"></a>
+  <a href="#quick-start"><img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-arm64-2362D3?style=flat&amp;labelColor=152747"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-B94D09?style=flat&amp;labelColor=152747"></a>
+</p>
+
+<p align="center">
   <strong>Install and roll back CLI tools on your Mac without writing Nix.</strong><br>
   Check for updates across Nix, Homebrew, and Mac apps from one terminal.
 </p>
