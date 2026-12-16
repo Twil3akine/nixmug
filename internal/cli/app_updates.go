@@ -46,7 +46,7 @@ func appChanges(paths userPaths) (map[string]appChange, error) {
 				if err != nil {
 					return nil, err
 				}
-				meta, err := readInventoryPlist(context.Background(), path)
+				meta, err := snapshotMetadata(context.Background(), path)
 				if err != nil {
 					return nil, err
 				}
@@ -68,6 +68,18 @@ func snapshotLocation(paths userPaths, it backup.Item) string {
 		return "/" + it.Path
 	}
 	return ""
+}
+
+func snapshotMetadata(ctx context.Context, path string) (inventoryPlist, error) {
+	if strings.HasPrefix(path, "/nix/store/") {
+		// A wrapper can point Info.plist at the unwrapped Nix app.
+		info, err := filepath.EvalSymlinks(filepath.Join(path, "Contents/Info.plist"))
+		if err != nil || !strings.HasPrefix(info, "/nix/store/") || !strings.HasSuffix(info, "/"+filepath.Base(path)+"/Contents/Info.plist") {
+			return inventoryPlist{}, errors.New("unrecognized Nix app metadata")
+		}
+		path = filepath.Dir(filepath.Dir(info))
+	}
+	return readInventoryPlist(ctx, path)
 }
 
 func appAdoptAll(args []string) int {
@@ -92,7 +104,7 @@ func appAdoptAll(args []string) int {
 	for _, key := range sortedKeys(changes) {
 		ch := changes[key]
 		meta, err := readInventoryPlist(context.Background(), ch.path)
-		if err != nil || meta.Version == "" || meta.Build == "" || ch.bundleID != meta.ID {
+		if err != nil || meta.Version == "" || (meta.Build == "" && ch.oldBuild != "") || ch.bundleID != meta.ID {
 			fmt.Fprintf(os.Stderr, "  Check %s: missing or unrecognized app\n", ch.name)
 			failed++
 			continue
@@ -115,7 +127,7 @@ func appAdoptAll(args []string) int {
 				failed++
 				continue
 			}
-		} else if err := saveLocalApp(paths, ch.name, ch.path, true, true); err != nil {
+		} else if err := saveLocalApp(paths, ch.name, ch.path, "", true, true); err != nil {
 			console.Error("Kept "+ch.name, err)
 			failed++
 			continue
@@ -131,13 +143,20 @@ func appAdoptAll(args []string) int {
 }
 
 func snapshotCommand(args []string) int {
-	apply := len(args) == 3 && args[2] == "--apply"
-	if len(args) != 2 && !apply || !userdir.ValidName(args[0]) || args[0] == "config" || !filepath.IsAbs(args[1]) {
-		return console.UsageError("mug app snapshot NAME /absolute/Example.app [--apply]")
+	apply := len(args) > 0 && args[len(args)-1] == "--apply"
+	if apply {
+		args = args[:len(args)-1]
+	}
+	output := ""
+	if len(args) == 4 && args[2] == "--store" && storePathPattern.MatchString(args[3]) {
+		output, args = args[3], args[:2]
+	}
+	if len(args) != 2 || !userdir.ValidName(args[0]) || args[0] == "config" || !filepath.IsAbs(args[1]) {
+		return console.UsageError("mug app snapshot NAME /absolute/Example.app [--store OUTPUT] [--apply]")
 	}
 	paths, err := pathsForUser()
 	if err == nil {
-		err = saveLocalApp(paths, args[0], args[1], apply, false)
+		err = saveLocalApp(paths, args[0], args[1], output, apply, false)
 	}
 	if err != nil {
 		console.Error("Cannot save local app", err)
@@ -148,7 +167,7 @@ func snapshotCommand(args []string) int {
 
 // A local snapshot is deliberately separate from a publisher archive. It
 // can preserve ad-hoc apps but never gives them an automatic upgrade path.
-func saveLocalApp(paths userPaths, name, path string, apply, batch bool) error {
+func saveLocalApp(paths userPaths, name, path, output string, apply, batch bool) error {
 	if apply {
 		unlock, err := lockUser(paths)
 		if err != nil {
@@ -179,7 +198,7 @@ func saveLocalApp(paths userPaths, name, path string, apply, batch bool) error {
 		return errors.New("conflicting management record")
 	}
 	meta, err := readInventoryPlist(context.Background(), path)
-	if err != nil || meta.Build == "" || meta.Version == "" {
+	if err != nil || (meta.Build == "" && output == "") || meta.Version == "" {
 		return errors.New("no app identity, version or build")
 	}
 	store := backupStore(paths)
@@ -205,11 +224,11 @@ func saveLocalApp(paths userPaths, name, path string, apply, batch bool) error {
 				if e != nil {
 					return e
 				}
-				if err := it.Match(old); err != nil {
+				if err := store.Verify(g); err != nil {
 					return err
 				}
 				previous = old
-				saved, e := readInventoryPlist(context.Background(), old)
+				saved, e := snapshotMetadata(context.Background(), old)
 				if e != nil || saved.ID != meta.ID {
 					return errors.New("bundle identifier changed")
 				}
@@ -243,13 +262,31 @@ func saveLocalApp(paths userPaths, name, path string, apply, batch bool) error {
 	if (batch || cfg.recovery[name] != "") && previous == "" {
 		return errors.New("missing prior local app record")
 	}
-	in, err := backup.Inspect(path, rel, "bundle")
+	var in backup.Input
+	if output != "" {
+		in, err = backup.InspectNixBundle(path, rel, output)
+	} else {
+		in, err = backup.Inspect(path, rel, "bundle")
+	}
 	if err != nil {
 		return err
 	}
-	fmt.Printf("  Local copy only  %s  %s (%s)  %s\n", name, meta.Version, meta.Build, path)
+	kind := "Local copy"
+	if output != "" {
+		kind = "Nix output"
+		if !apply {
+			if err := in.VerifyNixCopy(); err != nil {
+				return err
+			}
+		}
+	}
+	version := meta.Version
+	if meta.Build != "" && meta.Build != meta.Version {
+		version += " (" + meta.Build + ")"
+	}
+	fmt.Printf("  %s  %s  %s  %s\n", kind, name, version, path)
 	if !apply {
-		fmt.Println("Preview only. Add --apply to save the existing local bundle without publisher verification.")
+		fmt.Println("Preview only. Add --apply to keep this recovery source without publisher verification.")
 		return nil
 	}
 	id, err := store.Save(name, append(inputs, in))
@@ -260,7 +297,7 @@ func saveLocalApp(paths userPaths, name, path string, apply, batch bool) error {
 	if err != nil {
 		return err
 	}
-	if copied, err := readInventoryPlist(context.Background(), copyPath); err != nil || copied != meta {
+	if copied, err := snapshotMetadata(context.Background(), copyPath); err != nil || copied != meta {
 		return errors.New("app metadata changed during backup")
 	}
 	if batch {

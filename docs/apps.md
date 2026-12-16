@@ -213,6 +213,20 @@ When a catalog entry specifies a feed, NixMug uses its trusted settings. For oth
 
 A successful adoption keeps one previous restore record. It does not replace the installed bundle or restart a running process. An update notification from `mug update` alone never changes the restore version.
 
+### Recover a Home Manager app from Nix
+
+If Home Manager copied an app from the Nix store, you can keep its original output as the recovery source. This is useful for unsigned or wrapped apps. Choose the output containing `Applications/Example.app`.
+
+```sh
+app="$HOME/Applications/Home Manager Apps/Example.app"
+mug app snapshot example "$app" --store /nix/store/HASH-example-1.2
+mug app snapshot example "$app" --store /nix/store/HASH-example-1.2 --apply
+mug backup verify example
+mug backup restore example --to ./recovered
+```
+
+Replace the example path with the exact store output. Preview reproduces a writable copy in a temporary directory and compares file contents, permissions and symlinks with the installed app. Applying repeats the check and pins the output against Nix garbage collection. It leaves your app in place. A matching output establishes local reproducibility only. If an in-app update has changed the bundle, keep the newer app and use a matching publisher archive or a verified local snapshot.
+
 ## Sync and restore
 
 `mug sync` checks app state and applies missing catalog and Cask declarations from [config.toml](cli.md#configuration), if present. `mug app sync [NAME]` checks recorded apps, leaves existing bundles in place, and can restore missing managed copies. A missing or mismatched external app is reported and left alone.

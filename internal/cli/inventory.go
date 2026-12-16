@@ -260,7 +260,7 @@ var inventoryStatus = map[string]string{
 }
 
 var inventorySources = map[string]string{
-	"nixmug": "NixMug", "nixmug-app": "NixMug apps", "nixmug-local": "Local recovery", "nixmug-pkg": "Recovery installers", "mac-app": "Mac apps",
+	"nixmug": "NixMug", "nixmug-app": "NixMug apps", "nixmug-local": "Local recovery", "nixmug-output": "Nix recovery", "nixmug-pkg": "Recovery installers", "mac-app": "Mac apps",
 	"home-manager": "Home Manager", "nix-profile": "Nix profile", "app-store": "App Store",
 	"homebrew-cask": "Homebrew Cask", "homebrew-formula": "Homebrew Formula", "macos": "macOS",
 	"local": "Other CLI tools", "flake": "flake.lock", "cargo": "Cargo",

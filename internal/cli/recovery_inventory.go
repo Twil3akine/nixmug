@@ -105,10 +105,15 @@ func collectRecovery(ctx context.Context, paths userPaths, cfg *userConfig, repo
 				continue
 			}
 			it.Source = "nixmug-local"
-			it.Notes = append(it.Notes, "Local snapshot only. Verify with mug backup verify "+name)
+			info := "Local snapshot only. "
+			if entry.Target != "" {
+				info = "Reproducible from a pinned Nix output. "
+				it.Source = "nixmug-output"
+			}
+			it.Notes = append(it.Notes, info+"Verify with mug backup verify "+name)
 			src, err := store.BundlePath(entry)
 			if err == nil {
-				saved, e := readInventoryPlist(ctx, src)
+				saved, e := snapshotMetadata(ctx, src)
 				if e == nil && (it.BundleID == "" || saved.ID == it.BundleID) {
 					it.Recorded, it.RecordedBuild = saved.Version, saved.Build
 					it.Changed = it.Version != saved.Version || it.Build != saved.Build

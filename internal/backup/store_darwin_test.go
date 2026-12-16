@@ -5,8 +5,43 @@ package backup
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestNixBundleRequiresExactOutputAndMatchingTree(t *testing.T) {
+	app := filepath.Join(t.TempDir(), "Example.app")
+	if err := os.Mkdir(app, 0755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(app, "example")
+	if err := os.WriteFile(file, []byte("original"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	const rel = "Home/Applications/Example.app"
+	output := "/nix/store/" + strings.Repeat("a", 32) + "-example"
+	for _, invalid := range []string{"/Applications", output + "/Applications", output + "/../other"} {
+		if _, err := InspectNixBundle(app, rel, invalid); err == nil {
+			t.Fatalf("accepted invalid store output %s", invalid)
+		}
+	}
+	in, err := InspectNixBundle(app, rel, output)
+	if err != nil || in.Match(app) != nil {
+		t.Fatalf("failed to match original tree: %v", err)
+	}
+	if err := os.WriteFile(file, []byte("changed"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if in.Match(app) == nil {
+		t.Fatal("matched changed contents")
+	}
+	if err := os.Symlink("../outside", filepath.Join(app, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InspectNixBundle(app, rel, output); err == nil {
+		t.Fatal("accepted external symlink")
+	}
+}
 
 func TestGenerationRestoreRetentionAndDedup(t *testing.T) {
 	home, err := filepath.EvalSymlinks(t.TempDir())

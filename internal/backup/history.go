@@ -104,7 +104,7 @@ func (s Store) Prune(keep int, active map[string]string, apply bool) ([]Version,
 		return remove, nil
 	}
 	// Only delete objects proven to belong exclusively to removed generations.
-	// Unknown files, old manual backups and Nix GC roots are never swept.
+	// Never sweep unknown files, manual backups or unrelated Nix GC roots.
 	for _, v := range remove {
 		if err := os.Remove(s.manifest(v.Name, v.ID)); err != nil {
 			return nil, err
@@ -112,6 +112,15 @@ func (s Store) Prune(keep int, active map[string]string, apply bool) ([]Version,
 	}
 	for obj, it := range obsolete {
 		if kept[obj] {
+			continue
+		}
+		if it.nixBundle() {
+			if err := s.verifyNixRoot(it); err != nil {
+				return remove, err
+			}
+			if err := os.Remove(obj); err != nil {
+				return remove, err
+			}
 			continue
 		}
 		if !s.ownedPath(obj) {

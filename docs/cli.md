@@ -265,5 +265,7 @@ merging them, especially machine-specific paths and Nix roots.
 
 Pruning is a preview until you add `--apply`. It preserves the requested
 number of recent generations per group and every generation referenced in
-`[recovery]`. It leaves manual backups, migration receipts and Nix roots alone.
+`[recovery]`. Pruning can release an [app recovery root](apps.md#recover-a-home-manager-app-from-nix)
+when its last generation is removed. Manual backups, migration receipts
+and other Nix roots stay in place.
 This local recovery store cannot protect against loss of the disk.

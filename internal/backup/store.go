@@ -61,6 +61,9 @@ func (it Item) validate() error {
 			return nil
 		}
 	case "bundle":
+		if it.nixBundle() && ValidID(it.Hash) && nixOutputPath.MatchString(it.Target) && strings.HasSuffix(it.Path, ".app") {
+			return nil
+		}
 		if bundlePattern.MatchString(it.Hash) && strings.HasSuffix(it.Path, ".app") && it.Target == "" {
 			return nil
 		}
@@ -137,6 +140,16 @@ func (it Item) Match(path string) error {
 		}
 		return nil
 	}
+	if it.nixBundle() {
+		digest, err := macapp.BundleContentDigest(path)
+		if err != nil {
+			return err
+		}
+		if digest != it.Hash {
+			return fmt.Errorf("Nix output does not reproduce %s", it.Path)
+		}
+		return nil
+	}
 	input, err := Inspect(path, it.Path, it.Kind)
 	if err != nil {
 		return err
@@ -151,6 +164,9 @@ func (s Store) object(it Item) string {
 	name := "data"
 	if it.Kind == "bundle" {
 		name = filepath.Base(it.Path)
+	}
+	if it.nixBundle() {
+		name = "nix-" + filepath.Base(it.Target)
 	}
 	return filepath.Join(s.Dir, "objects", it.Hash, name)
 }
@@ -176,7 +192,10 @@ func copyItem(it Item, src, dst string) error {
 	case "link":
 		return os.Symlink(it.Target, dst)
 	case "bundle":
-		if err := exec.Command("/usr/bin/ditto", src, dst).Run(); err != nil {
+		if it.nixBundle() {
+			return it.copyNixBundle(dst)
+		}
+		if err := exec.Command("/bin/cp", "-cpR", src, dst).Run(); err != nil {
 			return fmt.Errorf("copy application: %w", err)
 		}
 	case "file":
@@ -212,6 +231,9 @@ func (s Store) saveObject(in Input) error {
 	obj := s.object(in.Item)
 	if err := userdir.EnsureChain(s.Home, filepath.Dir(obj), 0700); err != nil {
 		return err
+	}
+	if in.nixBundle() {
+		return s.pinNixBundle(in.Item)
 	}
 	if _, err := os.Lstat(obj); err == nil {
 		return in.Match(obj)
@@ -316,6 +338,15 @@ func (s Store) Verify(g Generation) error {
 		if it.Kind == "link" {
 			continue
 		}
+		if it.nixBundle() {
+			if err := s.verifyNixRoot(it); err != nil {
+				return err
+			}
+			if err := it.VerifyNixCopy(); err != nil {
+				return err
+			}
+			continue
+		}
 		obj := s.object(it)
 		if !s.ownedPath(obj) {
 			return fmt.Errorf("missing or redirected backup object: %s", it.Path)
@@ -373,6 +404,12 @@ func (s Store) ownedPath(path string) bool {
 // BundlePath allows inventory to check the version in a configured backup.
 // This cheap check does not replace full verification before restore.
 func (s Store) BundlePath(it Item) (string, error) {
+	if it.nixBundle() && it.validate() == nil {
+		if err := s.checkNixLink(it); err != nil {
+			return "", err
+		}
+		return it.nixAppPath()
+	}
 	if it.Kind != "bundle" || it.validate() != nil || !s.ownedPath(s.object(it)) {
 		return "", errors.New("unavailable local bundle")
 	}

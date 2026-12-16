@@ -7,6 +7,10 @@ import (
 	"strings"
 )
 
+// BundleContentDigest compares local contents with a copy reproduced from
+// Nix. It makes no claim about the publisher signature.
+func BundleContentDigest(path string) (string, error) { return appBundleDigest(path) }
+
 // SnapshotDigest identifies a local recovery copy, never publisher provenance.
 // In particular, a valid ad-hoc signature is not a reason to install new code.
 func SnapshotDigest(path string) (string, error) {

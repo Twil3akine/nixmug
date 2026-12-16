@@ -23,7 +23,8 @@ func Run(args []string) int {
   mug app import /Applications/Example.app [--from SOURCE]
   mug app adopt NAME [--from SOURCE]  Record a verified in-app update
   mug app adopt --all [--apply]       Preview or record all supported newer versions
-  mug app snapshot NAME PATH [--apply] Keep an existing app as a private local copy
+  mug app snapshot NAME PATH [--store OUTPUT] [--apply]
+                                      Keep a local copy or a matching Nix output
   mug app sync [NAME]                 Check apps and restore missing managed copies
   mug app restore NAME [--previous]    Verify a record or restore the previous version
 
