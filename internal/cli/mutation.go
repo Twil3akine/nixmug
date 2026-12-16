@@ -6,10 +6,15 @@ import (
 	"strings"
 
 	"nixmug/internal/console"
+	"nixmug/internal/nix"
 	"nixmug/internal/userdir"
 )
 
 func beginMutation() (userPaths, func(), lockState, int) {
+	if err := nix.CheckInstallRecord(); err != nil {
+		console.Error("Package changes are paused", err)
+		return userPaths{}, nil, lockState{}, 1
+	}
 	paths, err := pathsForUser()
 	if err != nil {
 		console.Error("Cannot locate the NixMug state directory", err)

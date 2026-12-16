@@ -120,7 +120,7 @@ func setupNix() int {
 		console.Error("Could not finish preparing Nix", err)
 		return 1
 	}
-	fmt.Println("Using the existing Nix installation")
+	fmt.Println("Nix is ready.")
 	return 0
 }
 

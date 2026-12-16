@@ -14,7 +14,7 @@ func syncPackages() int {
 	macapp.Audit()
 	fmt.Println("Nix CLI package sync:")
 	if err := nix.Require(); err != nil {
-		console.Error("Nix is required. Install Nix and try again. No changes were made.", err)
+		console.Error("Nix is required. No changes were made.", err)
 		return 1
 	}
 	paths, unlock, state, code := beginMutation()

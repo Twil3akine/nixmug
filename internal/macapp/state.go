@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 
+	"nixmug/internal/nix"
 	"nixmug/internal/userdir"
 )
 
@@ -138,6 +139,9 @@ func appStatePaths() (string, string, string, error) {
 	return dir, root, destination, nil
 }
 func lockApps(dir string) (func(), error) {
+	if err := nix.CheckInstallRecord(); err != nil {
+		return nil, err
+	}
 	home := os.Getenv("HOME")
 	if err := userdir.EnsureChain(home, dir, 0700); err != nil {
 		return nil, err

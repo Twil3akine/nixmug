@@ -13,6 +13,64 @@ import (
 	"testing"
 )
 
+func TestSetupStopsOnIncompleteRecordEvenWithNixOnPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, ".cache"))
+	t.Setenv("PATH", dir)
+	if err := os.WriteFile(filepath.Join(dir, "nix"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, err := nixInstallCheckpointPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range []string{
+		`{"version":"1","sha256":"test","phase":"installer_started"}`,
+		`{"version":"1","sha256":"test","phase":"verification_failed"}`,
+		`{"version":`,
+	} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Ensure(); err == nil || !strings.Contains(err.Error(), nixRecoveryURL) {
+			t.Errorf("setup ignored checkpoint %q: %v", data, err)
+		}
+		if err := Require(); err == nil || !strings.Contains(err.Error(), nixRecoveryURL) {
+			t.Errorf("mutation ignored checkpoint %q: %v", data, err)
+		}
+		if current, err := os.ReadFile(path); err != nil || string(current) != data {
+			t.Fatalf("checkpoint changed: %q %v", current, err)
+		}
+	}
+	if err := clearNixInstallCheckpoint(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Require(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSetupCannotClaimAnActiveInstallerRecord(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, ".cache"))
+	c := nixInstallCheckpoint{Version: nixInstallerVersion, SHA256: nixInstallerSHA256, Phase: "installer_started"}
+	if err := writeNixInstallCheckpoint(c); err != nil {
+		t.Fatal(err)
+	}
+	c.Phase = "download_pending"
+	if err := writeNixInstallCheckpoint(c); !os.IsExist(err) {
+		t.Fatalf("second installer replaced the first checkpoint: %v", err)
+	}
+	if got, err := readNixInstallCheckpoint(); err != nil || got == nil || got.Phase != "installer_started" {
+		t.Fatalf("unexpected checkpoint: %+v %v", got, err)
+	}
+}
+
 func TestDownloadAndVerifyInstallerChecksSHA256(t *testing.T) {
 	contents := []byte("test installer payload")
 	hash := sha256.Sum256(contents)

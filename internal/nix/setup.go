@@ -13,6 +13,9 @@ import (
 
 // Require checks for an existing installation without attempting to install Nix.
 func Require() error {
+	if err := CheckInstallRecord(); err != nil {
+		return err
+	}
 	status := inspectNix()
 	switch status.kind {
 	case nixAvailable:
@@ -28,12 +31,15 @@ func Require() error {
 
 // Ensure finds Nix or starts an installation after explicit consent.
 func Ensure() (string, error) {
+	if err := CheckInstallRecord(); err != nil {
+		return "", err
+	}
 	status := inspectNix()
 	switch status.kind {
 	case nixAvailable:
 		return status.binary, nil
 	case nixPartial, nixUnknown:
-		return "", fmt.Errorf("Could not safely determine the Nix status. Do not reinstall.%s\nRecovery instructions: https://nix.dev/manual/nix/2.36/installation/uninstall.html", status.detail)
+		return "", fmt.Errorf("Could not safely determine the Nix status. Do not reinstall. %s\nRecovery instructions: %s", status.detail, nixRecoveryURL)
 	case nixMissing:
 		if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 			return "", errors.New("Nix was not found. This installation method is for Apple Silicon Macs only")

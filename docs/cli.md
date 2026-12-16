@@ -35,7 +35,7 @@ On an Apple Silicon Mac without Nix, NixMug explains the [official multi-user in
 
 The [installer settings](../internal/nix/install.go) pin the [Nix 2.36.0 Apple Silicon installer](https://releases.nixos.org/nix/nix-2.36.0/nix-installer-aarch64-darwin) to SHA-256 `ccb2ba98a044ec0725ae197206595ab25d2821a7680557203f763e2f19e3aac2`. A mismatch stops installation. NixMug enables `nix-command` and `flakes` only for the Nix processes it starts. It does not edit your Nix configuration.
 
-If setup stops after the installer starts, inspect its output and the recorded state before retrying. Review the [official recovery and uninstall instructions](https://nix.dev/manual/nix/2.36/installation/uninstall.html) for your installation method. Removing Nix affects other tools that use it.
+If setup stops after the installer starts, inspect its output and `~/Library/Caches/nixmug/nix-install.json`. An unfinished or unreadable record pauses setup and package changes, even when `nix` is already on your path. Review the [official recovery and uninstall instructions](https://nix.dev/manual/nix/2.36/installation/uninstall.html) for your installation method. Removing Nix affects other tools that use it. Once you have verified that installation or recovery is complete, move the record to a backup location and run `mug setup` again.
 
 ## Packages and commands
 

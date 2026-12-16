@@ -32,14 +32,24 @@ type nixInstallCheckpoint struct {
 var officialInstallerDownload = downloadOfficialNixInstaller
 var nixInstallerRunner = runOfficialNixInstaller
 
+// CheckInstallRecord stops mutations after an interrupted installation,
+// even if the installer has already placed a nix executable on PATH.
+func CheckInstallRecord() error {
+	if checkpoint, err := readNixInstallCheckpoint(); err != nil {
+		return fmt.Errorf("cannot inspect the installation record. Retry stopped: %w. Recovery instructions: %s", err, nixRecoveryURL)
+	} else if checkpoint != nil {
+		path, _ := nixInstallCheckpointPath()
+		return fmt.Errorf("cannot confirm whether the previous installation attempt (%s) completed. Review %s and the recovery instructions before retrying: %s", checkpoint.Phase, path, nixRecoveryURL)
+	}
+	return nil
+}
+
 func installNixAfterConsent(input io.Reader, output io.Writer) error {
 	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
 		return errors.New("automatic installation is only available on Apple Silicon macOS")
 	}
-	if checkpoint, err := readNixInstallCheckpoint(); err != nil {
-		return fmt.Errorf("cannot inspect the installation record. Retry stopped: %w. Recovery instructions: %s", err, nixRecoveryURL)
-	} else if checkpoint != nil {
-		return fmt.Errorf("cannot confirm whether the previous installation attempt (%s) completed. Inspect the current state and follow the recovery instructions before retrying: %s", checkpoint.Phase, nixRecoveryURL)
+	if err := CheckInstallRecord(); err != nil {
+		return err
 	}
 	if err := confirmNixInstall(input, output); err != nil {
 		return err
@@ -196,10 +206,11 @@ func writeNixInstallCheckpoint(checkpoint nixInstallCheckpoint) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(temp, path); err != nil {
-		return err
+	if checkpoint.Phase == "download_pending" {
+		// Concurrent confirmations must not overwrite the first installer's record.
+		return os.Link(temp, path)
 	}
-	return nil
+	return os.Rename(temp, path)
 }
 
 func clearNixInstallCheckpoint() error {

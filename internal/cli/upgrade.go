@@ -69,7 +69,7 @@ func upgrade(names []string) int {
 		return exitCode(failed)
 	}
 	if err := nix.Require(); err != nil {
-		console.Error("Nix is required. Install Nix and try again. No changes were made.", err)
+		console.Error("Nix is required. No changes were made.", err)
 		return 1
 	}
 	latestByRef := make(map[string]string)
