@@ -1,0 +1,271 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+)
+
+// Inventory never runs the software it discovers, even for --version.
+func inventoryJSON(path string, value any) error {
+	return inventoryJSONLimit(path, value, 2<<20)
+}
+
+func inventoryJSONLimit(path string, value any, limit int64) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return errors.New("管理情報の形式が不正です")
+	}
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(b)) > limit {
+		return errors.New("管理情報を読み込めません")
+	}
+	return json.Unmarshal(b, value)
+}
+
+func collectLocalTools(paths userPaths, items []inventoryItem) ([]inventoryItem, []string) {
+	prefixes := []string{"/opt/homebrew", "/usr/local"}
+	if p := os.Getenv("HOMEBREW_PREFIX"); filepath.IsAbs(p) && p != "/" && !contains(prefixes, filepath.Clean(p)) {
+		prefixes = append(prefixes, filepath.Clean(p))
+	}
+	var warnings []string
+	for _, prefix := range prefixes {
+		if _, err := os.Stat(filepath.Join(prefix, "bin", "brew")); err != nil {
+			continue
+		}
+		found, w := brewInstallations(prefix)
+		warnings = append(warnings, w...)
+		items = append(items, found...)
+	}
+	return appendUserTools(paths, items), warnings
+}
+
+// Use receipts and the installed Caskroom links, not the current catalog,
+// for the locally recorded version. brew need not be on PATH.
+func brewInstallations(prefix string) ([]inventoryItem, []string) {
+	var items []inventoryItem
+	var warnings []string
+	for _, kind := range []string{"Cellar", "Caskroom"} {
+		root := filepath.Join(prefix, kind)
+		entries, err := os.ReadDir(root)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			warnings = append(warnings, "Homebrew の "+kind+" を読めません")
+		}
+		for _, e := range entries {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			name := e.Name()
+			base := filepath.Join(root, name)
+			if kind == "Cellar" {
+				versions, _ := os.ReadDir(base)
+				for _, v := range versions {
+					if !v.IsDir() || strings.HasPrefix(v.Name(), ".") {
+						continue
+					}
+					dir := filepath.Join(base, v.Name())
+					var r struct{ Source struct{ Tap string } }
+					if inventoryJSON(filepath.Join(dir, "INSTALL_RECEIPT.json"), &r) != nil {
+						warnings = append(warnings, "Homebrew formula の導入記録を読めません: "+name)
+						continue
+					}
+					commands, _ := packageCommands(dir)
+					items = append(items, inventoryItem{Name: name, Source: "homebrew-formula", Kind: "package", Path: dir, Commands: commands, Version: v.Name(), tap: r.Source.Tap, Next: "Homebrew の formula を確認"})
+				}
+				continue
+			}
+			var r struct{ Source struct{ Tap, Version string } }
+			it := inventoryItem{Name: name, Kind: "package", Source: "homebrew-cask", Path: base, cask: name, Next: "Homebrew の Cask を確認"}
+			if inventoryJSON(filepath.Join(base, ".metadata", "INSTALL_RECEIPT.json"), &r) != nil ||
+				!filepath.IsLocal(r.Source.Version) || filepath.Base(r.Source.Version) != r.Source.Version || r.Source.Version == "." {
+				warnings = append(warnings, "Cask の導入記録を読めません: "+name)
+				it.Status = "unknown"
+				items = append(items, it)
+				continue
+			}
+			it.tap = r.Source.Tap
+			it.Version, it.Build, _ = strings.Cut(r.Source.Version, ",")
+			it.Recorded, it.RecordedBuild = it.Version, it.Build
+			dir := filepath.Join(base, r.Source.Version)
+			artifacts, err := os.ReadDir(dir)
+			if err != nil {
+				it.Notes = append(it.Notes, "Cask の保管先を読めません")
+			}
+			var targets []string
+			for _, a := range artifacts {
+				if a.Type()&os.ModeSymlink == 0 || !strings.HasSuffix(a.Name(), ".app") {
+					continue
+				}
+				p, err := os.Readlink(filepath.Join(dir, a.Name()))
+				if err == nil && filepath.IsAbs(p) && strings.HasSuffix(p, ".app") {
+					targets = append(targets, filepath.Clean(p))
+				}
+			}
+			if len(targets) == 1 {
+				it.Kind = "app"
+				it.Path = targets[0]
+			}
+			items = append(items, it)
+		}
+	}
+	return items, warnings
+}
+
+func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
+	home := paths.Home
+	seen := map[string]bool{}
+	for _, it := range items {
+		if it.Source == "nixmug" {
+			for _, cmd := range it.Commands {
+				seen[filepath.Join(paths.BinDir, cmd)] = true
+			}
+		}
+	}
+	cargo := filepath.Join(home, ".cargo")
+	var crates struct {
+		Installs map[string]struct{ Bins []string }
+	}
+	if inventoryJSON(filepath.Join(cargo, ".crates2.json"), &crates) == nil {
+		for spec, meta := range crates.Installs {
+			parts := strings.Fields(spec)
+			if len(parts) < 3 || !validName(parts[0]) {
+				continue
+			}
+			it := inventoryItem{Source: "cargo", Kind: "cli", Name: parts[0], Version: parts[1], publicRegistry: parts[2] == "(registry+https://github.com/rust-lang/crates.io-index)"}
+			for _, cmd := range meta.Bins {
+				if !validCommand(cmd) {
+					continue
+				}
+				p := filepath.Join(cargo, "bin", cmd)
+				if fi, err := os.Stat(p); err != nil || !fi.Mode().IsRegular() {
+					continue
+				}
+				if it.Path == "" {
+					it.Path = p
+				}
+				it.Commands = append(it.Commands, cmd)
+				seen[p] = true
+			}
+			if it.Path != "" {
+				items = append(items, it)
+			}
+		}
+	}
+	uvRoot := filepath.Join(home, ".local/share/uv/tools")
+	tools, _ := os.ReadDir(uvRoot)
+	uv := map[string]int{}
+	for _, tool := range tools {
+		if !tool.IsDir() || strings.HasPrefix(tool.Name(), ".") {
+			continue
+		}
+		root := filepath.Join(uvRoot, tool.Name())
+		if fi, err := os.Lstat(filepath.Join(root, "uv-receipt.toml")); err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		uv[root] = len(items)
+		items = append(items, inventoryItem{Source: "uv", Kind: "cli", Path: root, Name: tool.Name(), Version: uvToolVersion(root, tool.Name()), Next: "uv tool list --outdated で確認"})
+	}
+	mise := filepath.Join(home, ".local/share/mise/installs")
+	plugins, _ := os.ReadDir(mise)
+	for _, plugin := range plugins {
+		if !plugin.IsDir() || strings.HasPrefix(plugin.Name(), ".") {
+			continue
+		}
+		versions, _ := os.ReadDir(filepath.Join(mise, plugin.Name()))
+		for _, v := range versions {
+			if v.IsDir() && !strings.HasPrefix(v.Name(), ".") {
+				items = append(items, inventoryItem{Name: plugin.Name(), Version: v.Name(), Source: "mise", Kind: "package", Path: filepath.Join(mise, plugin.Name(), v.Name()), Next: "mise で固定条件を確認"})
+			}
+		}
+	}
+	dirs := []string{filepath.Join(home, ".npm-global/bin"), paths.BinDir, filepath.Join(cargo, "bin"), filepath.Join(home, "go/bin"), filepath.Join(home, ".bun/bin"), filepath.Join(home, ".local/share/pnpm"), "/usr/local/bin"}
+	for _, prefix := range []string{os.Getenv("NPM_CONFIG_PREFIX"), os.Getenv("npm_config_prefix")} {
+		if filepath.IsAbs(prefix) && prefix != "/" {
+			dirs = append(dirs, filepath.Join(prefix, "bin"))
+		}
+	}
+	npm := map[string]int{}
+	for _, dir := range dirs {
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			name := e.Name()
+			if !validCommand(name) || strings.HasPrefix(name, ".") || e.IsDir() {
+				continue
+			}
+			p := filepath.Join(dir, name)
+			if seen[p] {
+				continue
+			}
+			resolved, err := filepath.EvalSymlinks(p)
+			if err != nil {
+				continue
+			}
+			info, err := os.Stat(resolved)
+			if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+				continue
+			}
+			if ix, ok := uv[filepath.Dir(filepath.Dir(resolved))]; ok {
+				items[ix].Commands = append(items[ix].Commands, name)
+				continue
+			}
+			if resolved == filepath.Join(home, ".local/share/nixmug/cli/nixmug") {
+				continue
+			}
+			if m, ok := npmMetadata(name, pathCandidate{path: p, resolvedPath: resolved}); ok {
+				seen[p], seen[resolved] = true, true
+				key := filepath.Join(dir, m.Package)
+				if ix, ok := npm[key]; ok {
+					items[ix].Commands = append(items[ix].Commands, name)
+					continue
+				}
+				npm[key] = len(items)
+				items = append(items, inventoryItem{Name: m.Package, Version: m.Version, Commands: []string{name}, Path: p, Kind: "cli", Source: "npm", Next: "mug migrate " + name + " で移行内容を確認"})
+				continue
+			}
+			if seen[resolved] || strings.Contains(resolved, ".app/Contents/") || strings.HasPrefix(resolved, "/usr/local/Cellar/") {
+				continue
+			}
+			seen[p], seen[resolved] = true, true
+			it := inventoryItem{Name: name, Source: "local", Kind: "cli", Path: p, Commands: []string{name}}
+			if filepath.Dir(resolved) == filepath.Join(home, ".local/share/claude/versions") && name == "claude" {
+				it.Version = knownVersion(filepath.Base(resolved))
+			}
+			items = append(items, it)
+		}
+	}
+	return items
+}
+
+func uvToolVersion(root, name string) string {
+	// A version belongs to the requested tool only, not its dependencies.
+	libs, _ := os.ReadDir(filepath.Join(root, "lib"))
+	var versions []string
+	for _, lib := range libs {
+		if !lib.IsDir() || !strings.HasPrefix(lib.Name(), "python") {
+			continue
+		}
+		entries, _ := os.ReadDir(filepath.Join(root, "lib", lib.Name(), "site-packages"))
+		prefix := strings.ReplaceAll(strings.ToLower(name), "-", "_") + "-"
+		for _, e := range entries {
+			n := strings.ToLower(e.Name())
+			if e.IsDir() && strings.HasPrefix(n, prefix) && strings.HasSuffix(n, ".dist-info") {
+				versions = append(versions, strings.TrimSuffix(strings.TrimPrefix(n, prefix), ".dist-info"))
+			}
+		}
+	}
+	sort.Strings(versions)
+	if len(versions) == 1 {
+		return versions[0]
+	}
+	return ""
+}

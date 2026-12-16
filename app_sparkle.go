@@ -61,45 +61,9 @@ func sparkleCandidateFromAppcast(cfg sparkleFeedConfig, version, build, arch str
 	if bytes.Contains(bytes.ToUpper(content), []byte("<!DOCTYPE")) {
 		return sparkleCandidate{}, errors.New("XML document type declarations are unsupported")
 	}
-	var rss struct {
-		XMLName xml.Name `xml:"rss"`
-		Channel struct {
-			Items []struct {
-				Version      string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle version"`
-				ShortVersion string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle shortVersionString"`
-				Hardware     string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle hardwareRequirements"`
-				Enclosures   []struct {
-					URL       string `xml:"url,attr"`
-					Size      int64  `xml:"length,attr"`
-					Signature string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle edSignature,attr"`
-					DeltaFrom string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle deltaFrom,attr"`
-				} `xml:"enclosure"`
-			} `xml:"item"`
-		} `xml:"channel"`
-	}
-	dec := xml.NewDecoder(bytes.NewReader(content))
-	dec.Strict = true
-	if err := dec.Decode(&rss); err != nil || rss.XMLName.Local != "rss" {
-		return sparkleCandidate{}, errors.New("Sparkle RSS XML is malformed or unsupported")
-	}
-	for {
-		tok, err := dec.Token()
-		if err == nil {
-			switch t := tok.(type) {
-			case xml.CharData:
-				if strings.TrimSpace(string(t)) != "" {
-					return sparkleCandidate{}, errors.New("unexpected data after RSS root")
-				}
-			case xml.Comment:
-			default:
-				return sparkleCandidate{}, errors.New("unexpected XML after RSS root")
-			}
-			continue
-		}
-		if err.Error() == "EOF" {
-			break
-		}
-		return sparkleCandidate{}, errors.New("Sparkle RSS trailing data is malformed")
+	rss, err := parseSparkleRSS(content)
+	if err != nil {
+		return sparkleCandidate{}, err
 	}
 	var matches []appFeedCandidate
 	archKnown := false
@@ -135,6 +99,53 @@ func sparkleCandidateFromAppcast(cfg sparkleFeedConfig, version, build, arch str
 		return sparkleCandidate{}, fmt.Errorf("exactly one matching full DMG is required; found %d", len(matches))
 	}
 	return sparkleCandidate{Artifact: matches[0], FeedSigned: feedSigned, FeedSignatureVerified: feedSigned, FeedSignatureRequired: cfg.RequireSignedFeed, ArchitectureFromFeed: archKnown}, nil
+}
+
+type sparkleRSS struct {
+	XMLName xml.Name `xml:"rss"`
+	Channel struct {
+		Items []struct {
+			Version      string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle version"`
+			ShortVersion string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle shortVersionString"`
+			Channel      string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle channel"`
+			Hardware     string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle hardwareRequirements"`
+			Enclosures   []struct {
+				URL       string `xml:"url,attr"`
+				Size      int64  `xml:"length,attr"`
+				Signature string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle edSignature,attr"`
+				DeltaFrom string `xml:"http://www.andymatuschak.org/xml-namespaces/sparkle deltaFrom,attr"`
+			} `xml:"enclosure"`
+		} `xml:"item"`
+	} `xml:"channel"`
+}
+
+func parseSparkleRSS(content []byte) (sparkleRSS, error) {
+	var rss sparkleRSS
+	dec := xml.NewDecoder(bytes.NewReader(content))
+	dec.Strict = true
+	if err := dec.Decode(&rss); err != nil || rss.XMLName.Local != "rss" {
+		return rss, errors.New("Sparkle RSS XML is malformed or unsupported")
+	}
+	for {
+		tok, err := dec.Token()
+		if err == nil {
+			switch t := tok.(type) {
+			case xml.CharData:
+				if strings.TrimSpace(string(t)) != "" {
+					return rss, errors.New("unexpected data after RSS root")
+				}
+			case xml.Comment:
+			default:
+				return rss, errors.New("unexpected XML after RSS root")
+			}
+			continue
+		}
+		if err.Error() == "EOF" {
+			break
+		}
+		return rss, errors.New("Sparkle RSS trailing data is malformed")
+	}
+	return rss, nil
 }
 
 func containsSparkleArch(requirements, arch string) bool {

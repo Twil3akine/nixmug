@@ -19,11 +19,13 @@ const usage = `使い方:
   nixmug upgrade [NAME... | --all]
   nixmug rollback NAME
   nixmug list
+  nixmug list --all [--json] [NAME...]
+  nixmug update [--all | NAME...] [--offline | --registries] [--json]
   nixmug doctor COMMAND
   nixmug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE] [--apply]
   nixmug remove NAME...
   nixmug sync
-  nixmug app list|install NAME|adopt NAME|sync [NAME]|restore NAME [--previous]
+  nixmug app list|install SOURCE|import PATH [--from SOURCE]|adopt NAME|sync [NAME]|restore NAME [--previous]
   nixmug run NAME [ARGS...]
   nixmug help
 `
@@ -57,10 +59,15 @@ func runCLI(args []string) int {
 		}
 		return rollbackPackage(args[1])
 	case "list":
+		if len(args) > 1 && args[1] == "--all" {
+			return inventoryCLI(false, args[2:])
+		}
 		if len(args) != 1 {
 			return usageError("list に引数は指定できません")
 		}
 		return listPackages()
+	case "update":
+		return inventoryCLI(true, args[1:])
 	case "doctor":
 		if len(args) != 2 || !validCommand(args[1]) {
 			return usageError("doctor には有効なコマンド名を1つ指定してください")
