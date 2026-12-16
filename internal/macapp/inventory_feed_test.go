@@ -73,6 +73,16 @@ func TestInventorySparkleRejectsPreviewUnsignedAndAmbiguous(t *testing.T) {
 	}
 	settings := trustedUpdaterSettings{Kind: "sparkle", FeedURL: "https://updates.example.com/appcast.xml", SparklePublicKey: key, RequireSignedFeed: true}
 	preview := strings.Replace(item, "</item>", `<sparkle:channel>beta</sparkle:channel></item>`, 1)
+	older := strings.Replace(item, "113", "112", 1)
+	for _, items := range []string{older + older + item, item + older + older, preview + item} {
+		got, err := inventorySparkleCandidate(settings, testSparkleFeed(t, wrap(items), priv))
+		if err != nil || got.build != "113" {
+			t.Errorf("older or preview release hid latest stable build: %+v %v", got, err)
+		}
+	}
+	if _, err := inventorySparkleCandidate(settings, testSparkleFeed(t, wrap(item+item), priv)); !errors.Is(err, ErrNoUpdateFeed) {
+		t.Errorf("ambiguous latest update accepted: %v", err)
+	}
 	for _, ext := range []string{"dmg", "zip"} {
 		noArch := strings.Replace(item, "<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>", "", 1)
 		body := wrap(strings.Replace(noArch, "app.dmg", "app."+ext, 1))

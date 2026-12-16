@@ -80,7 +80,16 @@ func TestSparkleRejectsAmbiguousOrUntrustedCandidates(t *testing.T) {
 	wrap := func(items string) []byte {
 		return []byte(`<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>` + items + `</channel></rss>`)
 	}
+	relative := strings.Replace(good, "https://cdn.example.com/app.dmg", "app.dmg", 1)
+	if got, err := sparkleCandidateFromAppcast(cfg, "2.0.5", "112", "arm64", wrap(relative)); err != nil || got.Artifact.URL != "https://example.com/app.dmg" {
+		t.Errorf("root appcast: %+v %v", got, err)
+	}
+	beta := strings.Replace(good, "</item>", "<sparkle:channel>beta</sparkle:channel></item>", 1)
+	if _, err := sparkleCandidateFromAppcast(cfg, "2.0.5", "112", "arm64", wrap(beta+good)); err != nil {
+		t.Errorf("beta release hid stable candidate: %v", err)
+	}
 	for _, tc := range []struct{ name, items string }{
+		{"beta only", beta},
 		{"two full dmgs", good + strings.Replace(good, "app.dmg", "other.dmg", 1)},
 		{"hardware mismatch", strings.Replace(good, "<enclosure", `<sparkle:hardwareRequirements>x86_64</sparkle:hardwareRequirements><enclosure`, 1)},
 		{"zip only", strings.Replace(good, "app.dmg", "app.zip", 1)},

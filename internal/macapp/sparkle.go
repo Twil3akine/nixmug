@@ -68,7 +68,7 @@ func sparkleCandidateFromAppcast(cfg sparkleFeedConfig, version, build, arch str
 	var matches []appFeedCandidate
 	archKnown := false
 	for _, item := range rss.Channel.Items {
-		if item.Version != build || item.ShortVersion != version {
+		if item.Version != build || item.ShortVersion != version || (item.Channel != "" && item.Channel != "stable") {
 			continue
 		}
 		if item.Hardware != "" {
@@ -177,7 +177,8 @@ func resolveSparkleEnclosure(feedURL, href string, size int64) (string, error) {
 	if u.Scheme != "https" || u.RawPath != "" || u.User != nil || path.Ext(u.Path) != ".dmg" || validateAppSourceURL(u.String()) != nil {
 		return "", errors.New("enclosure is not a validated public HTTPS DMG URL")
 	}
-	if ref.Scheme == "" && (u.Host != feed.Host || !strings.HasPrefix(u.Path, path.Dir(feed.Path)+"/")) {
+	dir, _ := path.Split(feed.Path)
+	if ref.Scheme == "" && (u.Host != feed.Host || !strings.HasPrefix(u.Path, dir)) {
 		return "", errors.New("relative enclosure must stay under the appcast directory")
 	}
 	return u.String(), nil

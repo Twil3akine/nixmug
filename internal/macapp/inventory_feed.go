@@ -210,6 +210,7 @@ func inventorySparkleCandidate(settings trustedUpdaterSettings, raw []byte) (inv
 	}
 	// Not all vendors sort an appcast, and a beta channel may precede
 	// the stable one. Never infer availability from a delta or a preview.
+	ambiguous := false
 	for _, item := range rss.Channel.Items {
 		if (item.Channel != "" && item.Channel != "stable") ||
 			(item.Hardware != "" && !containsSparkleArch(item.Hardware, "arm64")) ||
@@ -239,14 +240,16 @@ func inventorySparkleCandidate(settings trustedUpdaterSettings, raw []byte) (inv
 					continue
 				}
 				if buildCmp == 0 {
-					return inventoryCandidate{}, ErrNoUpdateFeed
+					ambiguous = true
+					continue
 				}
 			}
 		}
+		ambiguous = false
 		out = inventoryCandidate{version: item.ShortVersion, build: item.Version}
 	}
-	if out.version == "" {
-		return out, ErrNoUpdateFeed
+	if out.version == "" || ambiguous {
+		return inventoryCandidate{}, ErrNoUpdateFeed
 	}
 	for _, item := range rss.Channel.Items {
 		if item.ShortVersion != out.version || item.Version != out.build || item.Channel != "" && item.Channel != "stable" ||

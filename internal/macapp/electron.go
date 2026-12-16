@@ -75,7 +75,10 @@ func electronFeedTargetFromAppUpdateConfig(raw []byte) (electronFeedTarget, erro
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" {
 		return electronFeedTarget{}, errors.New("invalid generic provider HTTPS base URL")
 	}
-	if !strings.HasSuffix(u.Path, "/") || path.Clean(u.Path) != strings.TrimSuffix(u.Path, "/") || strings.Contains(u.Path, "\\") {
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	if u.Path != "/" && (!strings.HasSuffix(u.Path, "/") || path.Clean(u.Path) != strings.TrimSuffix(u.Path, "/") || strings.Contains(u.Path, "\\")) {
 		return electronFeedTarget{}, errors.New("generic provider URL must be a normalized directory URL")
 	}
 	u.Path = path.Join(u.Path, "latest-mac.yml")
@@ -97,7 +100,7 @@ func electronDMGCandidateFromLatestMacYML(feedURL, expectedVersion, expectedBuil
 	if err != nil || base.Scheme != "https" || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" || base.Opaque != "" || base.RawPath != "" || path.Base(base.Path) != "latest-mac.yml" {
 		return electronCandidate{}, errors.New("invalid known latest-mac.yml URL")
 	}
-	baseDir := path.Dir(base.Path) + "/"
+	baseDir, _ := path.Split(base.Path)
 	lines := strings.Split(string(raw), "\n")
 	var version string
 	versionCount, filesCount := 0, 0
@@ -213,6 +216,11 @@ func resolveElectronArtifact(feed *url.URL, feedDir, reference string) (string, 
 	}
 	if ref.User != nil || ref.RawQuery != "" || ref.Fragment != "" || ref.Opaque != "" {
 		return "", errors.New("artifact URL with credentials/query/fragment is unsupported")
+	}
+	for _, segment := range strings.Split(ref.Path, "/") {
+		if segment == ".." || segment == "." {
+			return "", errors.New("artifact URL must use a normalized path")
+		}
 	}
 	u := feed.ResolveReference(ref)
 	if u.Scheme != "https" || u.Host != feed.Host || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" || path.Ext(u.Path) != ".dmg" || !strings.HasPrefix(u.Path, feedDir) || path.Clean(u.Path) != u.Path {

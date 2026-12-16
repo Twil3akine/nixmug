@@ -48,6 +48,26 @@ func TestElectronNaniConfigAndDMGMetadata(t *testing.T) {
 	}
 }
 
+func TestElectronRootFeed(t *testing.T) {
+	const host = "https://updates.example.org"
+	for _, base := range []string{host, host + "/"} {
+		target, err := electronFeedTargetFromAppUpdateConfig([]byte("provider: generic\nurl: " + base + "\n"))
+		if err != nil || target.FeedURL != host+"/latest-mac.yml" {
+			t.Errorf("root feed %q: %+v %v", base, target, err)
+		}
+	}
+	candidate, err := electronDMGCandidateFromLatestMacYML(host+"/latest-mac.yml", "1.1.18", "1", "arm64", []byte(naniLatestMacYML))
+	if err != nil || candidate.Artifact.URL != host+"/nani-1.1.18.dmg" {
+		t.Errorf("root DMG: %+v %v", candidate, err)
+	}
+	for _, invalid := range []string{"../other.dmg", "https://other.example.org/a.dmg", "dir/../a.dmg"} {
+		raw := strings.Replace(naniLatestMacYML, "nani-1.1.18.dmg", invalid, 1)
+		if _, err := electronDMGCandidateFromLatestMacYML(host+"/latest-mac.yml", "1.1.18", "1", "arm64", []byte(raw)); err == nil {
+			t.Errorf("accepted %s", invalid)
+		}
+	}
+}
+
 func TestElectronRejectsUnsafeUpdateConfig(t *testing.T) {
 	bad := []string{
 		"provider: github\nowner: example\nrepo: app\n",
