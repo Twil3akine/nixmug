@@ -121,8 +121,9 @@ mug update --offline codex
 | `mug update codex rg` | Limit the check to selected names. |
 | `mug upgrade codex` | Update Codex if NixMug manages it. |
 | `mug upgrade` | Update all managed CLI tools except exact pins. |
+| `mug upgrade --external --dry-run` | Preview updates delegated to the providers you listed in your config. |
 
-**`update` checks. `upgrade` changes managed CLI tools.** Homebrew, app updaters, and your system configuration stay under their current owners. [See coverage and network requests](docs/updates.md#coverage-and-network-requests).
+**`update` checks. `upgrade` changes managed CLI tools.** Use [`--external`](docs/cli.md#existing-providers) to ask Homebrew, npm, uv, or Cargo to update selected installations after confirmation. Those changes use each provider's own recovery options. [See coverage and network requests](docs/updates.md#coverage-and-network-requests).
 
 ## Install a tool and keep a way back
 

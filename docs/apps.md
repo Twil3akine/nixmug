@@ -44,7 +44,7 @@ For other names, NixMug looks up the token in [Homebrew's signed public Cask cat
 mug app install rectangle
 ```
 
-NixMug can use this catalog without installing or running Homebrew. It accepts a compatible, checksummed HTTPS DMG that installs a single `.app`. It rejects unsupported conditions, multiple install artifacts, language variants, extra binaries, wrappers, and scripts such as preflight or postflight steps. It never executes Cask Ruby. See the [Cask format](https://docs.brew.sh/Cask-Cookbook) and [Homebrew's signing model](https://docs.brew.sh/Homebrew-Security-and-Supply-Chain).
+`mug app` can use this catalog without installing or running Homebrew. It accepts a compatible, checksummed HTTPS DMG that installs a single `.app`. It rejects unsupported conditions, multiple install artifacts, language variants, extra binaries, wrappers, and scripts such as preflight or postflight steps. It never executes Cask Ruby. The separate [`--external` commands](cli.md#existing-providers) can invoke Homebrew after confirmation. See the [Cask format](https://docs.brew.sh/Cask-Cookbook) and [Homebrew's signing model](https://docs.brew.sh/Homebrew-Security-and-Supply-Chain).
 
 An entry can pass the metadata checks and still fail verification of the downloaded app. Cask definitions also change over time. Before installing, review the displayed source, hash, version, signing team, and destination. Type `yes` only if they match what you intended to install.
 

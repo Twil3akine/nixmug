@@ -12,9 +12,9 @@ This document describes the current scope and the behavior changes must preserve
 | Global npm tools | Preview multiple installations and switch one eligible executable link after confirmation | The npm package, npm settings, unselected copies, and unsupported links |
 | Existing Nix profiles and Home Manager | Inspect sources and duplicate commands, compare installed versions | Profile changes, package declarations, configuration files, and activation |
 | nix-darwin | Read selected locks and the active system version | System packages, services, defaults, system generations, and Homebrew activation |
-| Homebrew | Read receipts, check supported releases, and use eligible Cask metadata for an independent app install | Formula management, Brewfiles, taps, hooks, privileged installation steps, and existing receipts |
+| Homebrew | Check releases, install eligible DMGs independently, or delegate selected Cask operations to Homebrew after confirmation | Formula management, Brewfiles, taps, hooks, privileged installation steps, and existing receipts |
 | Mac apps | Manage selected DMGs, verify in-app changes, restore managed copies, and retain restore inputs for imported apps | Application settings, user files, App Store purchases, and updates by the original owner |
-| Other tools | Discover supported installations and query selected providers | General management of npm, uv, Cargo, mise, vendor updaters, and private registries |
+| Other tools | Discover supported installations and delegate updates of explicitly listed npm, uv and Cargo tools | Provider state, recovery, mise, vendor updaters and private registries |
 
 The same app or command can have multiple records. A matching name, store path, or bundle ID is evidence for inspection. It never grants permission to overwrite another manager's files.
 
@@ -26,6 +26,8 @@ The same app or command can have multiple records. A matching name, store path, 
 - For a missing Nix installation, explain the system changes and administrator authentication before downloading the installer. Require explicit consent and verify the pinned installer hash.
 - Preserve the system on refusal. Stop on an interrupted or ambiguous installation and provide recovery instructions.
 - Leave shell configuration and the user's Nix settings alone. Enable the required experimental features only for subprocesses.
+- Store user requests in `~/.config/nixmug/config.toml` when configured. Keep resolved versions and local recovery data separate. Preview sync without writing or pruning. Preserve a lock-only setup until the user opts in.
+- Require explicit provider declarations, `--external`, and confirmation before invoking a native manager. Keep ordinary updates and sync independent of native changes.
 
 ### CLI packages
 
@@ -48,12 +50,14 @@ The same app or command can have multiple records. A matching name, store path, 
 
 - Keep `mug update` and `mug list --all` read-only with respect to software and management records. Provide local checks, provider-specific results, multiple-name filters, and structured JSON. Inconclusive checks must remain distinct from current versions.
 - Distinguish an app's running code, on-disk contents, and verified restore input. Do not infer the running version from mutable metadata alone.
-- Verify supported sources, bundles, hashes, and signatures before use. Never execute Cask scripts. Refuse unsupported update metadata or mismatching app contents.
+- Verify supported sources, bundles, hashes, and signatures before use. Keep Cask scripts out of the NixMug app installer. Refuse unsupported update metadata or mismatching app contents.
 - Keep imported apps in place. A missing managed copy can be recreated with `mug app sync`. A changed copy must survive sync. Preserve the previous restore input if adoption fails.
 - Stop conflicting app operations when a restore journal requires attention. App data is outside the rollback boundary.
 
 ## Outside the current scope
 
 NixMug cannot automatically move an entire flake, Home Manager configuration, Homebrew installation, or Mac into its own records. It does not deploy system configurations, replace launchd, run unattended upgrades, resolve arbitrary historical versions, or act as a general PKG or App Store installer. Linux test coverage does not imply full platform support.
+
+Apple Silicon macOS remains the v1.0 target. After v1.0, evaluate Linux CLI tools on [WSL2](https://nix.dev/install-nix.html). Native Windows applications would need separate installation and recovery support.
 
 See [CLI workflows](docs/cli.md), [provider coverage](docs/updates.md), and [app recovery](docs/apps.md) for the relevant checks and limitations.

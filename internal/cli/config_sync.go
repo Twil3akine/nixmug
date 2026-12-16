@@ -81,6 +81,9 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		return 1
 	}
 	var addApps []string
+	// On a new Mac, local restore records and native tools may still be
+	// missing. Report them without blocking unrelated Nix installations.
+	incomplete := false
 	for _, name := range sortedKeys(cfg.apps) {
 		want := cfg.apps[name]
 		if source, ok := apps[name]; ok {
@@ -92,7 +95,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		}
 		if want == "import" || want == "dmg" {
 			fmt.Fprintf(os.Stderr, "Missing restore record for %s. Use mug app import or mug app install with the original source.\n", name)
-			failed = true
+			incomplete = true
 			continue
 		}
 		catalog, err := macapp.LoadCatalog()
@@ -111,8 +114,24 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		addApps = append(addApps, name)
 	}
 	fmt.Printf("Configured: %d CLI packages, %d apps. Pending: %d installs, %d repairs.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair))
+	if len(cfg.providers) > 0 {
+		items, warnings := collectLocalTools(paths, nil)
+		for _, w := range warnings {
+			fmt.Fprintln(os.Stderr, w)
+			incomplete = true
+		}
+		fmt.Printf("Via existing providers: %d. Preview with mug upgrade --external --dry-run.\n", len(cfg.providers))
+		for _, key := range sortedKeys(cfg.providers) {
+			if _, err := cfg.providers[key].command(paths, items, false); skipCask(err) {
+				fmt.Printf("  Keep %s: %s.\n", key, err)
+			} else if err != nil {
+				console.Error("  Check "+key, err)
+				incomplete = true
+			}
+		}
+	}
 	if preview || failed {
-		return exitCode(failed)
+		return exitCode(failed || incomplete)
 	}
 	if len(repair) > 0 && rebuildPackages(paths, &state, repair) != 0 {
 		failed = true
@@ -125,7 +144,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			failed = true
 		}
 	}
-	return exitCode(failed)
+	return exitCode(failed || incomplete)
 }
 
 func needsRepair(paths userPaths, name string, rec packageRecord) (bool, error) {

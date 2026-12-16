@@ -24,10 +24,11 @@ type packageSpec struct {
 }
 
 type userConfig struct {
-	raw      []byte
-	channel  string
-	packages map[string]packageSpec
-	apps     map[string]string
+	raw       []byte
+	channel   string
+	packages  map[string]packageSpec
+	apps      map[string]string
+	providers map[string]providerTarget
 }
 
 func configPath(paths userPaths) string {
@@ -137,7 +138,7 @@ func parseConfig(data []byte) (*userConfig, error) {
 	cfg := &userConfig{raw: data, channel: defaultChannel, packages: make(map[string]packageSpec), apps: make(map[string]string)}
 	for section := range tables {
 		switch section {
-		case "settings", "packages", "aliases", "apps":
+		case "settings", "packages", "aliases", "apps", "providers":
 		default:
 			return nil, fmt.Errorf("unknown config section %q", section)
 		}
@@ -170,6 +171,9 @@ func parseConfig(data []byte) (*userConfig, error) {
 			return nil, fmt.Errorf("invalid app or source in apps.%s", name)
 		}
 		cfg.apps[name] = source
+	}
+	if err := parseProviders(tables["providers"], cfg); err != nil {
+		return nil, err
 	}
 	return cfg, nil
 }

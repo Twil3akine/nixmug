@@ -55,7 +55,7 @@ To compare running code, the app on disk, and the version available for recovery
 ## Apply a change
 
 - For registered CLI tools, use `mug upgrade NAME...`. An exact pin stays fixed. An alias follows its recorded version constraint. [CLI updates and rollback](cli.md#updates-and-rollback)
-- For externally managed tools, update through the existing manager. A matching name does not transfer ownership.
+- For software explicitly listed under [`providers`](cli.md#existing-providers), use `mug upgrade --external --dry-run` to preview commands. Remove `--dry-run` to review and confirm them. The original manager owns the installation and recovery.
 - For self-updating apps, use the app's own updater. On a supported recorded app, `mug app adopt NAME` can verify the new version and retain its restore DMG. [App workflows](apps.md)
 
 ## Exit codes and JSON

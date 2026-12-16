@@ -42,6 +42,14 @@ func Run(args []string) int {
 	case "install":
 		return install(args[1:])
 	case "upgrade":
+		if len(args) > 1 && args[1] == "--external" {
+			return externalChanges(args[2:], false)
+		}
+		for _, arg := range args[1:] {
+			if arg == "--external" || arg == "--dry-run" {
+				return console.UsageError("use mug upgrade --external --dry-run [NAME...]")
+			}
+		}
 		return upgrade(args[1:])
 	case "rollback":
 		if len(args) != 2 || !userdir.ValidName(args[1]) {
@@ -65,6 +73,9 @@ func Run(args []string) int {
 	case "remove":
 		return removePackages(args[1:])
 	case "sync":
+		if len(args) > 1 && args[1] == "--external" {
+			return externalChanges(args[2:], true)
+		}
 		if len(args) == 2 && args[1] == "--dry-run" {
 			return previewSync(false)
 		}

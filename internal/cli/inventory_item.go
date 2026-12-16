@@ -31,12 +31,12 @@ type inventoryItem struct {
 	Aliases       []string `json:"aliases,omitempty"`
 	// Only the signed bulk catalog or a local Homebrew receipt can give
 	// a cask its token. A name match alone does not establish ownership.
-	cask, tap       string
-	feedHint        bool
-	publicRegistry  bool
-	nixAttr, nixRef string
-	major           string
-	app             *macapp.Record
+	cask, tap, brewPrefix string
+	feedHint              bool
+	publicRegistry        bool
+	nixAttr, nixRef       string
+	major                 string
+	app                   *macapp.Record
 }
 
 func (it *inventoryItem) offer(version, build, via string) {

@@ -20,20 +20,28 @@ func inventoryJSON(path string, value any) error {
 }
 
 func inventoryJSONLimit(path string, value any, limit int64) error {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	b, err := readInventoryData(path, limit)
 	if err != nil {
 		return err
+	}
+	return json.Unmarshal(b, value)
+}
+
+func readInventoryData(path string, limit int64) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-		return errors.New("management data has an invalid format")
+		return nil, errors.New("management data has an invalid format")
 	}
 	b, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || int64(len(b)) > limit {
-		return errors.New("cannot read management data")
+		return nil, errors.New("cannot read management data")
 	}
-	return json.Unmarshal(b, value)
+	return b, nil
 }
 
 func homebrewPrefixes() []string {
@@ -92,7 +100,7 @@ func brewInstallations(prefix string) ([]inventoryItem, []string) {
 				continue
 			}
 			var r struct{ Source struct{ Tap, Version string } }
-			it := inventoryItem{Name: name, Kind: "package", Source: "homebrew-cask", Path: base, cask: name, Next: "Check the Homebrew Cask"}
+			it := inventoryItem{Name: name, Kind: "package", Source: "homebrew-cask", Path: base, cask: name, brewPrefix: prefix, Next: "Check the Homebrew Cask"}
 			if inventoryJSON(filepath.Join(base, ".metadata", "INSTALL_RECEIPT.json"), &r) != nil ||
 				!filepath.IsLocal(r.Source.Version) || filepath.Base(r.Source.Version) != r.Source.Version || r.Source.Version == "." {
 				warnings = append(warnings, "Cannot read Cask install record: "+name)
@@ -107,15 +115,18 @@ func brewInstallations(prefix string) ([]inventoryItem, []string) {
 			artifacts, err := os.ReadDir(dir)
 			if err != nil {
 				it.Notes = append(it.Notes, "Cannot read the Cask install location")
+				it.Status = "unknown"
 			}
 			var targets []string
 			for _, a := range artifacts {
-				if a.Type()&os.ModeSymlink == 0 || !strings.HasSuffix(a.Name(), ".app") {
+				if !strings.HasSuffix(a.Name(), ".app") {
 					continue
 				}
 				p, err := os.Readlink(filepath.Join(dir, a.Name()))
 				if err == nil && filepath.IsAbs(p) && strings.HasSuffix(p, ".app") {
 					targets = append(targets, filepath.Clean(p))
+				} else {
+					it.Status = "unknown"
 				}
 			}
 			if len(targets) == 1 {

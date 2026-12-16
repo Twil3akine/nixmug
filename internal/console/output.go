@@ -32,6 +32,11 @@ Manage CLI tools
   mug migrate COMMAND                   Preview a switch from global npm to NixMug
   mug migrate --help                    See how to switch one command safely
 
+Use configured providers
+  mug upgrade --external [NAME...]      Confirm updates through the current provider
+  mug sync --external [NAME...]         Confirm missing Homebrew Cask installs
+  Add --dry-run to either command to preview without running providers.
+
 Manage macOS apps
   mug app help                          Install, import, adopt, sync, or restore
 

@@ -94,6 +94,31 @@ With a config file, successful CLI installs, npm migrations, removals and new ap
 
 In `[apps]`, `"catalog"` and `"cask"` request a supported [NixMug app install](apps.md). An existing import uses `"import"` and a managed direct download uses `"dmg"`. These last two refer to local recovery records. They omit private paths and URLs. On a new Mac, use the original source with `mug app import` or `mug app install`. An import always stays in place.
 
+## Existing providers
+
+Add an optional `[providers]` section for software you want to keep with its current manager. Discovery alone never opts a package in. For example, use `providers.cask` for an existing Homebrew installation and `[apps]` for a NixMug-managed DMG. Choose one per app.
+
+```toml
+[providers]
+cask = ["zed", "orbstack"]
+npm = ["@google/gemini-cli"]
+uv = ["ruff"]
+cargo = ["cargo-edit"]
+```
+
+```sh
+mug upgrade --external --dry-run
+mug upgrade --external zed ruff
+mug sync --external --dry-run
+```
+
+- `mug upgrade --external` prints the native commands and asks for `yes`. With no names, it considers every declared provider package. A preview shows proposed commands even if a provider may find no updates. Cask upgrades require a single verifiable app in `/Applications` matching its Homebrew receipt. A version difference after an in-app update leaves the app untouched.
+- Supported locations are `/opt/homebrew` for Casks, `~/.npm-global` for npm, the default uv tools directory with entry points in `~/.local/bin`, and crates.io installations in `~/.cargo`. Specify a custom Cask as `owner/tap/token` in the file and select it by `token` at the command line.
+- `mug sync --external` can ask Homebrew to install missing official Casks. After confirmation it checks the signed catalog and refuses an existing app or an unverifiable destination. Restore custom taps, fonts, PKG-only Casks, npm, uv, and Cargo tools with their original managers first. Check individual names to limit the scope.
+- Normal `mug sync` and `mug upgrade` never invoke these providers. Missing imports or provider installations make the sync result incomplete and return a nonzero status. Independent Nix packages can still sync.
+
+Native package managers can run scripts, request administrator access, and restart apps. Review the proposed commands before confirming. Provider updates have no NixMug version pin or rollback.
+
 ## Versions and aliases
 
 ```sh
