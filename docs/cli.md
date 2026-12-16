@@ -76,6 +76,7 @@ channel = "nixpkgs-unstable"
 ripgrep = "*"
 codex = { channel = "master" }
 nodejs = "24"
+"python3Packages.huggingface-hub" = "*"
 
 [aliases]
 node22 = "nodejs@22"
@@ -86,7 +87,7 @@ paco = "catalog"
 rectangle = "cask"
 ```
 
-A star follows the selected channel. Quote version numbers. An alias can specify its own channel with `node22 = { package = "nodejs@22", channel = "master" }`. Supported channels are `nixpkgs-unstable` and `master`.
+A star follows the selected channel. Quote version numbers and dotted package names. A nested nixpkgs attribute such as `python3Packages.huggingface-hub` supports channel tracking only. Use `mug install python3Packages.huggingface-hub` to install it directly. An alias can specify its own channel with `node22 = { package = "nodejs@22", channel = "master" }`. Supported channels are `nixpkgs-unstable` and `master`.
 
 1. Edit the file and run `mug sync --dry-run` or `mug config check`. This compares the declarations and local records without contacting providers.
 2. Run `mug setup` if Nix is missing. Run `mug sync` to install missing entries and repair broken CLI links. Existing CLI tools keep their locked revisions. On a new Mac, an unpinned request resolves from the current channel.

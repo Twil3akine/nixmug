@@ -7,7 +7,6 @@ import (
 
 	"nixmug/internal/console"
 	"nixmug/internal/nix"
-	"nixmug/internal/userdir"
 )
 
 func beginMutation() (userPaths, func(), lockState, int) {
@@ -52,7 +51,7 @@ func uniqueValidNames(names []string) ([]string, bool) {
 	valid := make([]string, 0, len(names))
 	failed := false
 	for _, name := range names {
-		if !userdir.ValidName(name) {
+		if !validPackageName(name) {
 			fmt.Fprintf(os.Stderr, "Invalid package name: %s\n", name)
 			failed = true
 			continue

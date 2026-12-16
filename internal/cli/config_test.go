@@ -7,6 +7,26 @@ import (
 	"testing"
 )
 
+func TestNestedNixpkgsPackage(t *testing.T) {
+	const name = "python3Packages.huggingface-hub"
+	const assignment = `"python3Packages.huggingface-hub" = "*"`
+	cfg, err := parseConfig([]byte("[packages]\n" + assignment + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if line := cfg.packages[name].line(defaultChannel); line != assignment {
+		t.Fatalf("package did not round trip: %s", line)
+	}
+	if _, err := cfg.edit("packages", name, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{".foo", "a..b", "a.", "a./b", "a.b#x", "a.b or null", "a.b\""} {
+		if validPackageName(invalid) || validNixAttribute(invalid) {
+			t.Errorf("unexpected attribute path %q", invalid)
+		}
+	}
+}
+
 func TestConfigTracksSelectedPackagesAndPreservesManualEdits(t *testing.T) {
 	h := newMugHarness(t)
 	dir := t.TempDir()

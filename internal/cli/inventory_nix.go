@@ -481,8 +481,10 @@ func evalPublicNixpkgsVersions(ctx context.Context, ref string, attrs []string) 
 		if !validNixAttribute(attr) {
 			continue
 		}
+		// The result key is flat, but each segment selects its own Nix attribute.
 		quoted, _ := json.Marshal(attr)
-		fields = append(fields, fmt.Sprintf("%[1]s = (builtins.tryEval (pkgs.%[1]s.version or null)).value;", quoted))
+		path := strings.ReplaceAll(string(quoted), ".", `"."`)
+		fields = append(fields, fmt.Sprintf("%s = (builtins.tryEval (pkgs.%s.version or null)).value;", quoted, path))
 	}
 	if len(fields) == 0 {
 		return map[string]string{}, nil

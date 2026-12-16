@@ -278,7 +278,7 @@ func validateState(state lockState) error {
 	owned := map[string]string{}
 	roots := map[string]string{}
 	for name, record := range state.Packages {
-		if !userdir.ValidName(name) {
+		if !validPackageName(name) {
 			return fmt.Errorf("invalid package name: %q", name)
 		}
 		if !nix.ValidRevision(record.Revision) {

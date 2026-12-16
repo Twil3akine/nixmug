@@ -180,7 +180,7 @@ func parseConfig(data []byte) (*userConfig, error) {
 
 func parseConfigPackage(name string, value any, alias bool, channel string) (packageSpec, error) {
 	var spec packageSpec
-	if !userdir.ValidName(name) || name == "mug" || name == "nixmug" {
+	if !validPackageName(name) || (alias && !userdir.ValidName(name)) || name == "mug" || name == "nixmug" {
 		return spec, errors.New("invalid or reserved name")
 	}
 	field := "version"

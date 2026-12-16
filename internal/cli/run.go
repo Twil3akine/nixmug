@@ -11,7 +11,6 @@ import (
 	"nixmug/internal/console"
 	"nixmug/internal/macapp"
 	"nixmug/internal/nix"
-	"nixmug/internal/userdir"
 )
 
 // Run dispatches arguments after the executable name and returns the process exit code.
@@ -52,7 +51,7 @@ func Run(args []string) int {
 		}
 		return upgrade(args[1:])
 	case "rollback":
-		if len(args) != 2 || !userdir.ValidName(args[1]) {
+		if len(args) != 2 || !validPackageName(args[1]) {
 			return console.UsageError("rollback requires one valid package name")
 		}
 		return rollbackPackage(args[1])
@@ -100,7 +99,7 @@ func runPackageCLI(args []string) int {
 		return console.UsageError("run requires a package name")
 	}
 	name := args[0]
-	if !userdir.ValidName(name) {
+	if !validPackageName(name) {
 		fmt.Fprintf(os.Stderr, "Invalid package name: %s\n", name)
 		return 1
 	}

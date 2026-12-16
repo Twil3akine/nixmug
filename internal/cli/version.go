@@ -127,7 +127,7 @@ var fixedVersionCatalog = []fixedVersionCandidate{
 
 func parsePackageVersionCondition(input string) (packageVersionCondition, error) {
 	if strings.Count(input, "@") == 0 {
-		if !userdir.ValidName(input) {
+		if !validPackageName(input) {
 			return packageVersionCondition{}, fmt.Errorf("invalid package name: %q", input)
 		}
 		return packageVersionCondition{Name: input}, nil
@@ -355,8 +355,22 @@ func (condition packageVersionCondition) matches(version string) bool {
 	}
 }
 
+// A package can be a path through nixpkgs sets. Keep filesystem names and
+// aliases separate from Nix expressions and reject empty path components.
+func validPackageName(name string) bool {
+	if !strings.Contains(name, ".") {
+		return userdir.ValidName(name)
+	}
+	return !strings.Contains(name, "'") && validNixAttribute(name)
+}
+
 func validNixAttribute(attribute string) bool {
-	return nixAttributePattern.MatchString(attribute)
+	for _, part := range strings.Split(attribute, ".") {
+		if !nixAttributePattern.MatchString(part) {
+			return false
+		}
+	}
+	return true
 }
 
 func evalPackageVersion(ctx context.Context, nixBinary, revision, attribute string) (string, bool, error) {

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"nixmug/internal/nix"
-	"nixmug/internal/userdir"
 )
 
 func packageNixpkgsRef(record packageRecord) string {
@@ -51,7 +50,7 @@ func buildPackageAt(paths userPaths, name, rev, rootName, expectedOutput string)
 }
 
 func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, expectedOutput string) (packageRecord, error) {
-	if !userdir.ValidName(name) || !nix.ValidRevision(rev) {
+	if !validPackageName(name) || !nix.ValidRevision(rev) {
 		return packageRecord{}, errors.New("invalid package name or revision")
 	}
 	if err := ensureUserDirs(paths); err != nil {
