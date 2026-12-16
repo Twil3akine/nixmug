@@ -262,3 +262,29 @@ func TestCheckNixInventoryCommandTimeoutIsPartialAndNonfatal(t *testing.T) {
 		t.Fatalf("timeout status=%q warnings=%v", items[0].Status, warnings)
 	}
 }
+
+func TestProfileCommandRecognizesExactWrappedTarget(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	target := filepath.Join(dir, "other-output")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("cli"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(bin, "example")); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := lockState{Packages: map[string]packageRecord{"wrapper": {Output: dir, Commands: []string{"example"}}}}
+	if got := profileCommandOutput(state, "example", resolved, "other"); got != dir {
+		t.Fatalf("unexpected owner for the same file: %s", got)
+	}
+	if got := profileCommandOutput(state, "example", resolved+"-old", "other"); got != "other" {
+		t.Fatal("merged a different executable")
+	}
+}

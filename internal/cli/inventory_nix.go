@@ -126,7 +126,7 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 		if profile.path == filepath.Join(paths.Home, ".nix-profile") {
 			readNixProfileManifest(manifestPath, profile.source, add, &warnings)
 		}
-		commandsByStore := profileCommands(filepath.Join(profile.path, "bin"))
+		commandsByStore := profileCommands(filepath.Join(profile.path, "bin"), managed)
 		for store, commands := range commandsByStore {
 			add(store, profile.source, "", "nixpkgs-unstable", commands)
 		}
@@ -315,7 +315,7 @@ func (it *inventoryItem) addNixCommands(path string, commands []string) {
 	it.Kind = "cli"
 }
 
-func profileCommands(dir string) map[string][]string {
+func profileCommands(dir string, managed lockState) map[string][]string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -332,6 +332,7 @@ func profileCommands(dir string) map[string][]string {
 		}
 		root := storePathFromExecutable(resolved)
 		if root != "" {
+			root = profileCommandOutput(managed, entry.Name(), resolved, root)
 			result[root] = append(result[root], entry.Name())
 		}
 	}
@@ -339,6 +340,21 @@ func profileCommands(dir string) map[string][]string {
 		result[root] = uniqueSorted(result[root])
 	}
 	return result
+}
+
+// A package can link into a different output, e.g. nodejs-slim.
+// Keep the wrapper's identity only for the exact same executable.
+func profileCommandOutput(managed lockState, command, resolved, root string) string {
+	owner, ok := findCommandOwner(managed, command)
+	record := managed.Packages[owner]
+	if !ok || record.Alias != "" || record.Output == root {
+		return root
+	}
+	target, err := filepath.EvalSymlinks(filepath.Join(record.Output, "bin", command))
+	if err == nil && target == resolved {
+		return record.Output
+	}
+	return root
 }
 
 func storePathFromExecutable(path string) string {
