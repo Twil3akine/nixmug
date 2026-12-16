@@ -8,6 +8,21 @@ import (
 	"nixmug/internal/testfixture"
 )
 
+func TestMacOSVariationDoesNotInheritAnotherVersionsBundleMetadata(t *testing.T) {
+	for _, tc := range []struct{ override, build, short string }{
+		{`"bundle_version":null,"bundle_short_version":null`, "", ""},
+		{`"version":"2.0"`, "", ""},
+		{`"version":"2.0","bundle_short_version":"2.0.1"`, "", "2.0.1"},
+		{`"url":"https://vendor.example/tahoe.dmg"`, "15", "1.2.3"},
+	} {
+		raw := testfixture.Cask(`,"bundle_version":"15","bundle_short_version":"1.2.3","variations":{"arm64_tahoe":{` + tc.override + `}}`)
+		got, err := Parse(raw, "demo", "26.2")
+		if err != nil || got.BundleVersion != tc.build || got.BundleShortVersion != tc.short {
+			t.Errorf("%s: got %q %q %v", tc.override, got.BundleVersion, got.BundleShortVersion, err)
+		}
+	}
+}
+
 func TestParseCandidateAcceptsPlainDMG(t *testing.T) {
 	raw := testfixture.Cask(`,"depends_on":{"macos":{">=":["13"]}}`)
 	got, err := Parse(raw, "demo", "26.2.0")

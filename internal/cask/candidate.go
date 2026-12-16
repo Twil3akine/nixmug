@@ -154,7 +154,7 @@ func Parse(raw json.RawMessage, token, macOS string) (Candidate, error) {
 	for _, key := range []string{"url", "version", "sha256", "artifacts", "depends_on", "bundle_version", "bundle_short_version"} {
 		if targetVariation != nil {
 			if override, present := targetVariation[key]; present {
-				if IsNull(override) {
+				if IsNull(override) && key != "bundle_version" && key != "bundle_short_version" {
 					return fail("download metadata is missing for the target macOS version")
 				}
 				fields[key] = override
@@ -179,10 +179,10 @@ func Parse(raw json.RawMessage, token, macOS string) (Candidate, error) {
 			v, _ = json.Marshal(c.Artifacts)
 		case "depends_on":
 			v, _ = json.Marshal(c.DependsOn)
-		case "bundle_version":
-			v = root[key]
-		case "bundle_short_version":
-			v = root[key]
+		case "bundle_version", "bundle_short_version":
+			if _, changedVersion := targetVariation["version"]; !changedVersion {
+				v = root[key]
+			}
 		}
 		fields[key] = v
 	}
