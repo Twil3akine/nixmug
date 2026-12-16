@@ -43,7 +43,7 @@ func TestPacoCatalogDistributionAndSparkleSignature(t *testing.T) {
 	if err := d.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if d.Version != "1.0.2" || d.BundleName != "Paco.app" || d.BundleID != "jp.kiok.paco" || d.BundleBuild != "12" || d.MinimumOS != "26.0" || d.DMGSize != 11384985 || d.DMGSHA256 != "d9822b3cde61cd4dcf9ff024f66eaee516241d90374def2ad858f30d18afe293" {
+	if d.Version != "1.0.3" || d.BundleName != "Paco.app" || d.BundleID != "jp.kiok.paco" || d.BundleBuild != "13" || d.MinimumOS != "26.0" || d.DMGSize != 11424921 || d.DMGSHA256 != "593dd97257fe9183748fe4a8cec8029e9c194876e964ce0092e18e2dce16b62e" {
 		t.Fatalf("unexpected Paco distribution: %+v", d)
 	}
 	data := []byte("signed fixture")

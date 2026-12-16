@@ -31,7 +31,7 @@ A built-in name selects a pinned [catalog entry](../apps/catalog.json). Review i
 | Name | Bundle | Version / build | Minimum in Info.plist | Distribution |
 | --- | --- | --- | --- | --- |
 | `nani` | `Nani.app` | 1.1.18 / 1.1.18 | 12.0 | [Nani Translate feed](https://nani-desktop.kiok.jp/artifacts/latest-mac.yml), Developer ID team `564X7RU5D4` |
-| `paco` | `Paco.app` | 1.0.2 / 12 | 26.0 | [Paco appcast](https://paco-assets.kiok.jp/appcast.xml), Developer ID team `564X7RU5D4` |
+| `paco` | `Paco.app` | 1.0.3 / 13 | 26.0 | [Paco appcast](https://paco-assets.kiok.jp/appcast.xml), Developer ID team `564X7RU5D4` |
 | `kagamina-host` | `KagaminaHost.app` | 1.2.0 / 3 | 14.0 | [Kagamina Host release](https://github.com/Twil3akine/Kagamina/releases/tag/v1.2.0), ad hoc signature |
 
 [Nani's publisher](https://nani.now/en/help) lists support for Apple Silicon Macs running macOS 14 or later. The table shows the minimum declared in the bundle. Kagamina Host is a special case. Its ad hoc signature and pinned SHA-256 identify the expected bytes without establishing a Developer ID identity or notarization. The [Client target](https://github.com/Twil3akine/Kagamina/blob/main/project.yml) has no separate entry in this catalog.
@@ -119,7 +119,7 @@ To install a local PKG, run `mug pkg install ./Example.pkg`. Review the team, di
 
 `mug app list` shows the count of managed apps separately from the built-in catalog. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
 
-For a supported, already recorded app, quit the app and run the adoption command with its managed name.
+After a supported app finishes updating, run the adoption command with its managed name. The app can stay open if its running identity and path match the recorded app. Adoption leaves the running process untouched.
 
 ```sh
 mug app adopt nani

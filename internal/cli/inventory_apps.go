@@ -228,9 +228,9 @@ func mergeInstalledApps(ctx context.Context, items []inventoryItem, found map[st
 		case "home-manager", "nix-darwin":
 			it.Next = "Check both the Nix configuration and the app bundle"
 		case "nixmug-app":
-			it.Next = "Update in the app, quit it, then run `mug app adopt " + it.Name + "`"
+			it.Next = "After the app finishes updating, run `mug app adopt " + it.Name + "`"
 			if it.Changed {
-				it.Next = "Quit the app, then review it with `mug app adopt " + it.Name + "`"
+				it.Next = "Verify and record the updated app with `mug app adopt " + it.Name + "`"
 			}
 		default:
 			it.Next = "Check for an in-app update or visit the official source"
