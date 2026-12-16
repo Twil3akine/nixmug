@@ -54,7 +54,7 @@ The same app or command can have multiple records. A matching name, store path, 
 - Keep imported apps in place. A missing managed copy can be recreated with `mug app sync`. A changed copy must survive sync. Preserve the previous restore input if adoption fails.
 - Stop conflicting app operations when a restore journal requires attention. App data is outside the rollback boundary.
 
-- Allow a matching local PKG to be kept as recovery media. Verify notarization, installer team, app identity and component receipts. Only open macOS Installer after explicit confirmation. Never run scripts on import or restore.
+- Allow a matching local PKG to be kept as recovery media. Verify notarization, installer team, app identity and component receipts. For a self-updated app, allow an older receipt only on request after comparing signed code in the single-app payload and the installed app at the recorded location. Only open macOS Installer after explicit confirmation. Never run scripts on import or restore.
 
 ## Outside the current scope
 

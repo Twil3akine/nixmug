@@ -17,12 +17,19 @@ func parseInstallers(table map[string]any) (map[string]macapp.Installer, error) 
 	claimed := map[string]bool{}
 	for name, raw := range table {
 		values, ok := raw.(map[string]any)
-		if !ok || len(values) != 3 {
-			return nil, errors.New("expected sha256, team and receipts in installers")
+		if !ok || len(values) != 3 && len(values) != 5 {
+			return nil, errors.New("expected sha256, team and receipts, optionally with app and cdhash")
 		}
 		var rec macapp.Installer
 		rec.SHA256, _ = values["sha256"].(string)
 		rec.Team, _ = values["team"].(string)
+		if len(values) == 5 {
+			rec.App, _ = values["app"].(string)
+			rec.CDHash, _ = values["cdhash"].(string)
+			if rec.App == "" || rec.CDHash == "" {
+				return nil, errors.New("expected both app and cdhash for a signed app match")
+			}
+		}
 		receipts, _ := values["receipts"].(map[string]any)
 		rec.Receipts = map[string]string{}
 		for id, version := range receipts {
@@ -45,37 +52,54 @@ func installerLine(name string, rec macapp.Installer) string {
 	for _, id := range sortedKeys(rec.Receipts) {
 		entries = append(entries, fmt.Sprintf("%s = %q", toml.Key{id}.String(), rec.Receipts[id]))
 	}
-	return fmt.Sprintf("%s = { sha256 = %q, team = %q, receipts = { %s } }", toml.Key{name}.String(), rec.SHA256, rec.Team, strings.Join(entries, ", "))
+	var match string
+	if rec.App != "" {
+		match = fmt.Sprintf(", app = %q, cdhash = %q", rec.App, rec.CDHash)
+	}
+	return fmt.Sprintf("%s = { sha256 = %q, team = %q, receipts = { %s }%s }", toml.Key{name}.String(), rec.SHA256, rec.Team, strings.Join(entries, ", "), match)
 }
 
 func installerStatus(paths userPaths, rec macapp.Installer) error {
 	if _, err := rec.StorePath(paths.StateDir); err != nil {
 		return err
 	}
-	return rec.CheckReceipts()
+	return rec.CheckInstalled()
 }
 
 func installerCommand(args []string) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		fmt.Println(`Manage signed macOS installers
   mug pkg list                       Check saved installers and local receipts
-  mug pkg import FILE.pkg [--apply]  Match installed apps and save recovery media
+  mug pkg import FILE.pkg [--match-app] [--apply]
+                                     Save recovery media for an installed app
   mug pkg restore ID                 Verify the saved package and print its path
   mug pkg install FILE.pkg           Review before opening macOS Installer
 
+Use --match-app to compare signed code if an in-app update left an older receipt.
 Import and restore never run installer scripts. Installing a package can modify
 system files and services. macOS handles authorization and installation.`)
 		return 0
 	}
 	if args[0] == "install" && len(args) == 2 {
-		if err := prepareInstaller(args[1], true, false); err != nil {
+		if err := prepareInstaller(args[1], true, false, false); err != nil {
 			console.Error("Cannot open PKG", err)
 			return 1
 		}
 		return 0
 	}
-	if args[0] == "import" && (len(args) == 2 || len(args) == 3 && args[2] == "--apply") {
-		if err := prepareInstaller(args[1], false, len(args) == 3); err != nil {
+	if args[0] == "import" && len(args) >= 2 {
+		var apply, match bool
+		for _, flag := range args[2:] {
+			switch {
+			case flag == "--apply" && !apply:
+				apply = true
+			case flag == "--match-app" && !match:
+				match = true
+			default:
+				return console.UsageError("see mug pkg help")
+			}
+		}
+		if err := prepareInstaller(args[1], false, apply, match); err != nil {
 			console.Error("Cannot import PKG", err)
 			return 1
 		}
@@ -105,7 +129,11 @@ system files and services. macOS handles authorization and installation.`)
 				failed = true
 				continue
 			}
-			fmt.Printf("%s  %s  Team %s  Receipts match (%d)\n", name, rec.Receipts[name], rec.Team, len(rec.Receipts))
+			if rec.App != "" {
+				fmt.Printf("%s  %s  Team %s  Signed app matches (%s)\n", name, rec.Receipts[name], rec.Team, rec.App)
+			} else {
+				fmt.Printf("%s  %s  Team %s  Receipts match (%d)\n", name, rec.Receipts[name], rec.Team, len(rec.Receipts))
+			}
 		}
 		if len(records) == 0 {
 			fmt.Println("No installers recorded")
@@ -125,19 +153,28 @@ system files and services. macOS handles authorization and installation.`)
 	return 0
 }
 
-func prepareInstaller(source string, install, apply bool) error {
+func prepareInstaller(source string, install, apply, match bool) error {
 	dir, err := os.MkdirTemp("", "nixmug-pkg-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	name, rec, err := macapp.InspectInstaller(source, dir, !install)
+	var name string
+	var rec macapp.Installer
+	if match {
+		name, rec, err = macapp.InspectUpdatedInstaller(source, dir)
+	} else {
+		name, rec, err = macapp.InspectInstaller(source, dir, !install)
+	}
 	if err != nil {
 		return err
 	}
 	fmt.Printf("Developer ID Installer team: %s\nSHA-256: %s\n", rec.Team, rec.SHA256)
 	for _, id := range sortedKeys(rec.Receipts) {
 		fmt.Printf("  %s  %s\n", id, rec.Receipts[id])
+	}
+	if match {
+		fmt.Printf("  Signed app matches %s (CDHash %s). The macOS receipt will stay unchanged.\n", rec.App, rec.CDHash)
 	}
 	if install {
 		return rec.Open(source, dir)
@@ -166,7 +203,7 @@ func prepareInstaller(source string, install, apply bool) error {
 	if err != nil {
 		return err
 	}
-	if err := rec.CheckReceipts(); err != nil {
+	if err := rec.CheckInstalled(); err != nil {
 		return errors.Join(err, undo())
 	}
 	if err := writeConfig(paths, cfg.raw, next.raw); err != nil {

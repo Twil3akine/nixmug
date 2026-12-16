@@ -30,3 +30,22 @@ func TestInstallerRecordsKeepAllReceipts(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallerSignedAppConfig(t *testing.T) {
+	const name = "org.example.app"
+	rec := macapp.Installer{Team: "ABCDEFGHIJ", SHA256: strings.Repeat("1", 64), Receipts: map[string]string{name: "1.2"}, App: "Example.app", CDHash: strings.Repeat("a", 40)}
+	raw := "[installers]\n" + installerLine(name, rec)
+	cfg, err := parseConfig([]byte(raw))
+	if err != nil || !reflect.DeepEqual(cfg.installers[name], rec) {
+		t.Fatalf("signed app match did not round trip: %v", err)
+	}
+	for _, bad := range []string{
+		strings.Replace(raw, rec.App, "../Other.app", 1),
+		strings.Replace(raw, rec.CDHash, "invalid", 1),
+		strings.Replace(raw, "cdhash =", "extra =", 1),
+	} {
+		if _, err := parseConfig([]byte(bad)); err == nil {
+			t.Fatal("invalid signed app match was accepted")
+		}
+	}
+}

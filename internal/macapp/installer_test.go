@@ -3,8 +3,26 @@ package macapp
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestInstallerAppMatchRequiresSameLocationAndNoNewerReceipt(t *testing.T) {
+	const id, location = "org.example.app", "Applications/Example.app"
+	rec := Installer{Team: "ABCDEFGHIJ", SHA256: strings.Repeat("a", 64), Receipts: map[string]string{id: "1.2"}}
+	if rec.matchesReceipt(id, "1.1", location) {
+		t.Fatal("regular import accepted a stale receipt")
+	}
+	rec.App, rec.CDHash = "Example.app", strings.Repeat("b", 40)
+	if !rec.matchesReceipt(id, "1.1", location) || rec.matchesReceipt(id, "1.3", location) ||
+		rec.matchesReceipt(id, "unknown", location) || rec.matchesReceipt(id, "1.1", "Applications/Other.app") {
+		t.Fatal("incorrect receipt match for a self-updated app")
+	}
+	rec.Receipts["org.example.driver"] = "1.2"
+	if rec.matchesReceipt(id, "1.1", location) {
+		t.Fatal("accepted a multi-component package")
+	}
+}
 
 func TestReadInstallerComponents(t *testing.T) {
 	dir := t.TempDir()

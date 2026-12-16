@@ -105,8 +105,10 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 			it := inventoryItem{Name: name, Source: "nixmug-pkg", Kind: "installer", Version: rec.Receipts[name], Path: rec.Root(paths.StateDir), Status: "reference", Via: "pkgutil", Next: "Receipts match. Verify the PKG with mug pkg restore " + name}
 			if _, err := rec.StorePath(paths.StateDir); err != nil {
 				it.Status, it.Next = "missing", err.Error()
-			} else if err := rec.CheckReceipts(); err != nil {
+			} else if err := rec.CheckInstalled(); err != nil {
 				it.Status, it.Changed, it.Next = "changed", true, err.Error()
+			} else if rec.App != "" {
+				it.Via, it.Next = "codesign", "Signed app matches. Verify the PKG with mug pkg restore "+name
 			}
 			items = append(items, it)
 		}

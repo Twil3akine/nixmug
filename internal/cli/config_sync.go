@@ -118,6 +118,8 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		if err := installerStatus(paths, cfg.installers[name]); err != nil {
 			console.Error("Check installer "+name, err)
 			incomplete = true
+		} else if rec := cfg.installers[name]; rec.App != "" {
+			fmt.Printf("  PKG  %s  signed app matches (%s)\n", name, rec.App)
 		} else {
 			fmt.Printf("  PKG  %s  receipts match\n", name)
 		}

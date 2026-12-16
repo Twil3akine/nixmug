@@ -11,14 +11,19 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"nixmug/internal/cask"
+	"nixmug/internal/versions"
 )
 
 type Installer struct {
 	Team, SHA256 string
 	Receipts     map[string]string
+	App, CDHash  string
 }
 
 type installerComponent struct {
+	dir      string
 	XMLName  xml.Name `xml:"pkg-info"`
 	ID       string   `xml:"identifier,attr"`
 	Version  string   `xml:"version,attr"`
@@ -33,8 +38,14 @@ type installerComponent struct {
 
 var installerTeam = regexp.MustCompile(`(?m)^origin=Developer ID Installer: [^\r\n]+ \(([A-Z0-9]{10})\)$`)
 var receiptVersion = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]{0,127}$`)
+var installerCDHash = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 func (rec Installer) Valid(name string) bool {
+	if rec.App != "" || rec.CDHash != "" {
+		if len(rec.Receipts) != 1 || !cask.ValidBundleName(rec.App) || strings.HasPrefix(rec.App, ".") || !installerCDHash.MatchString(rec.CDHash) {
+			return false
+		}
+	}
 	if rec.Receipts[name] == "" || !sha256Hex.MatchString(rec.SHA256) || !developerIDTeamPattern.MatchString(rec.Team) || len(rec.Receipts) > 64 {
 		return false
 	}
@@ -53,7 +64,15 @@ func installerTool(path string, args ...string) (string, error) {
 	return string(out), err
 }
 
-func (rec Installer) CheckReceipts() error {
+func (rec Installer) matchesReceipt(id, version, location string) bool {
+	if rec.App == "" {
+		return version != "" && version == rec.Receipts[id]
+	}
+	order, ok := versions.Compare(version, rec.Receipts[id])
+	return rec.Valid(id) && ok && order <= 0 && location == "Applications/"+rec.App
+}
+
+func (rec Installer) CheckInstalled() error {
 	for id, version := range rec.Receipts {
 		out, err := installerTool("/usr/sbin/pkgutil", "--pkg-info", id)
 		fields := map[string]string{}
@@ -61,8 +80,20 @@ func (rec Installer) CheckReceipts() error {
 			k, v, _ := strings.Cut(line, ": ")
 			fields[k] = v
 		}
-		if err != nil || fields["volume"] != "/" || fields["package-id"] != id || fields["version"] != version {
-			return fmt.Errorf("installed receipt %s does not match version %s", id, version)
+		if err != nil || fields["volume"] != "/" || fields["package-id"] != id {
+			return fmt.Errorf("missing installed receipt %s on the system volume", id)
+		}
+		if !rec.matchesReceipt(id, fields["version"], fields["location"]) {
+			return fmt.Errorf("installed receipt %s does not match the recovery package %s", id, version)
+		}
+		if rec.App != "" {
+			path := filepath.Join("/Applications", rec.App)
+			if err := verifyInstallerApp(path, rec.Team); err != nil {
+				return err
+			}
+			if hash, err := bundleCDHash(path); err != nil || hash != rec.CDHash {
+				return fmt.Errorf("%s has changed since the recovery PKG was saved", rec.App)
+			}
 		}
 	}
 	return nil
@@ -97,12 +128,24 @@ func readComponents(dir string) ([]installerComponent, error) {
 			return nil, errors.New("invalid or duplicate installer component")
 		}
 		seen[part.ID] = true
+		part.dir = filepath.Dir(path)
 		parts = append(parts, part)
 	}
 	if len(parts) == 0 {
 		err = errors.New("no supported PKG receipts")
 	}
 	return parts, err
+}
+
+func verifyInstallerApp(path, team string) error {
+	plist := filepath.Join(path, "Contents", "Info.plist")
+	if resolved, err := filepath.EvalSymlinks(plist); err != nil || resolved != plist {
+		return fmt.Errorf("cannot resolve a regular app identity for %s", filepath.Base(path))
+	}
+	if _, err := installerTool("/usr/bin/codesign", "--verify", "--strict", "--deep", "-R=anchor apple generic and certificate leaf[subject.OU] = \""+team+"\"", path); err != nil {
+		return fmt.Errorf("cannot match the app signature to the installer team for %s", filepath.Base(path))
+	}
+	return nil
 }
 
 // A receipt is evidence of installation, not proof of today's app identity.
@@ -114,18 +157,12 @@ func checkInstallerApps(parts []installerComponent, team string) (string, error)
 			if filepath.Dir(path) != "/Applications" || filepath.Base(path) == ".app" || !strings.HasSuffix(path, ".app") {
 				continue
 			}
-			// No app files are copied for PKGs. Validate the exact plist path
-			// and let codesign verify the sealed bundle, including nested code.
-			plist := filepath.Join(path, "Contents", "Info.plist")
-			if resolved, err := filepath.EvalSymlinks(plist); err != nil || resolved != plist {
-				return "", fmt.Errorf("cannot resolve a regular app identity for %s", part.ID)
+			if err := verifyInstallerApp(path, team); err != nil {
+				return "", err
 			}
 			identity, err := readBundleIdentity(path)
 			if err != nil || identity.ID != bundle.ID || identity.Version != bundle.Version || identity.Build != bundle.Build {
 				return "", fmt.Errorf("installed app differs from the signed metadata for %s", part.ID)
-			}
-			if _, err := installerTool("/usr/bin/codesign", "--verify", "--strict", "--deep", "-R=anchor apple generic and certificate leaf[subject.OU] = \""+team+"\"", path); err != nil {
-				return "", fmt.Errorf("cannot match the app signature to the installer team for %s", part.ID)
 			}
 			if primary == "" || !strings.HasPrefix(filepath.Base(path), ".") && part.ID == bundle.ID {
 				primary = part.ID
@@ -172,7 +209,7 @@ func inspectInstaller(path, metadata string, installed bool) (string, Installer,
 		return "", rec, errors.New("unsupported package identifiers or versions")
 	}
 	if installed {
-		if err := rec.CheckReceipts(); err != nil {
+		if err := rec.CheckInstalled(); err != nil {
 			return "", rec, err
 		}
 		name, err = checkInstallerApps(parts, rec.Team)
@@ -193,6 +230,62 @@ func InspectInstaller(source, dir string, installed bool) (string, Installer, er
 		return "", Installer{}, err
 	}
 	return inspectInstaller(path, filepath.Join(dir, "metadata"), installed)
+}
+
+// InspectUpdatedInstaller handles an app that updated itself after the last
+// Installer run. The older receipt must still identify this exact app.
+func InspectUpdatedInstaller(source, dir string) (string, Installer, error) {
+	name, rec, err := InspectInstaller(source, dir, false)
+	if err != nil {
+		return "", Installer{}, err
+	}
+	if len(rec.Receipts) != 1 {
+		return "", Installer{}, errors.New("--match-app requires one installer component")
+	}
+	base, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", Installer{}, err
+	}
+	full := filepath.Join(base, "expanded")
+	if _, err := installerTool("/usr/sbin/pkgutil", "--expand-full", filepath.Join(base, "installer.pkg"), full); err != nil {
+		return "", Installer{}, errors.New("cannot read the signed installer payload")
+	}
+	parts, err := readComponents(full)
+	if err != nil || len(parts) != 1 || parts[0].ID != name || parts[0].Version != rec.Receipts[name] || parts[0].Location != "/Applications" {
+		return "", Installer{}, errors.New("expected one component installed in /Applications")
+	}
+	payload := filepath.Join(parts[0].dir, "Payload")
+	files, err := os.ReadDir(payload)
+	if err != nil || len(files) != 1 || !files[0].IsDir() || !cask.ValidBundleName(files[0].Name()) {
+		return "", Installer{}, errors.New("expected only one top-level app in the payload")
+	}
+	rec.App = files[0].Name()
+	found := false
+	for _, b := range parts[0].Bundles {
+		if b.Path == "./"+rec.App || b.Path == rec.App {
+			if found || b.Version != rec.Receipts[name] {
+				return "", Installer{}, errors.New("ambiguous app identity or package version")
+			}
+			found = true
+		}
+	}
+	if !found {
+		return "", Installer{}, errors.New("payload app is missing from the package metadata")
+	}
+	path := filepath.Join(payload, rec.App)
+	if err := verifyInstallerApp(path, rec.Team); err != nil {
+		return "", Installer{}, err
+	}
+	if rec.CDHash, err = bundleCDHash(path); err != nil {
+		return "", Installer{}, err
+	}
+	if _, err := checkInstallerApps(parts, rec.Team); err != nil {
+		return "", Installer{}, err
+	}
+	if err := rec.CheckInstalled(); err != nil {
+		return "", Installer{}, err
+	}
+	return name, rec, nil
 }
 
 func (rec Installer) Root(state string) string {

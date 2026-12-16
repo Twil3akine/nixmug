@@ -105,9 +105,11 @@ mug pkg list
 mug pkg restore org.example.product
 ```
 
-Use the ID shown by `mug pkg list` for the last command. Import checks a private snapshot with `pkgutil` and Gatekeeper. It requires a notarized Developer ID Installer, a version match for every component receipt, and signed metadata for an installed top-level app in `/Applications`. The app's bundle ID, version, build, signature and signing team must match. Packages without that metadata are ineligible. Receipt matching does not prove that every installed file is unchanged.
+Use the ID shown by `mug pkg list` for the last command. Import checks a private snapshot with `pkgutil` and Gatekeeper. It requires a notarized Developer ID Installer and signed metadata for an installed top-level app in `/Applications`. The app's bundle ID, version, build, signature and signing team must match. By default, every installed component receipt must also match the package version.
 
-`--apply` saves the package in the Nix store and records its SHA-256, team and receipts under `[installers]` in `config.toml`. It refuses to overwrite an existing record. Keep your original installer for use on another Mac. A configuration alone cannot replace missing media. Nix store contents can be readable by other local users.
+If an in-app update left an older receipt, get the publisher's PKG for the **version installed now**. Preview it with `mug pkg import ./Example.pkg --match-app`. This mode requires one component with a single app in its payload, an existing receipt at that app's exact location, and a matching signed code hash (CDHash) in the installer and on disk. It rejects newer receipts and versions it cannot compare. Add `--apply` to save the PKG. The app keeps running and its macOS receipt stays unchanged. This checks the signed app only. It cannot verify changes made by installer scripts.
+
+`--apply` saves the package in the Nix store and records its SHA-256, team and package receipts under `[installers]` in `config.toml`. In `--match-app` mode, NixMug also records the app name and CDHash. Run `mug pkg list` to detect later changes. Import refuses to overwrite an existing record. Keep your original installer for use on another Mac. A configuration alone cannot replace missing media. Nix store contents can be readable by other local users.
 
 `mug pkg restore ID` checks the stored file, signature and receipts in the package again and prints its path. macOS may contact Apple during a trust check. Preview, import, sync and restore never run package scripts.
 
