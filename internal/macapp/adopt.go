@@ -549,6 +549,10 @@ func diskBundleIdentity(path string) (diskIdentity, error) {
 	if err := rejectEscapingSymlinks(path); err != nil {
 		return diskIdentity{}, err
 	}
+	return readBundleIdentity(path)
+}
+
+func readBundleIdentity(path string) (diskIdentity, error) {
 	data, err := runAppTool("plutil", "-convert", "json", "-o", "-", filepath.Join(path, "Contents", "Info.plist"))
 	if err != nil {
 		return diskIdentity{}, err

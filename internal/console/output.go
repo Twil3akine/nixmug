@@ -40,6 +40,7 @@ Use configured providers
 
 Manage macOS apps
   mug app help                          Install, import, adopt, sync, or restore
+  mug pkg help                          Review signed installers and save recovery PKGs
 
 Examples
   mug doctor codex

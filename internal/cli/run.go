@@ -33,6 +33,8 @@ func Run(args []string) int {
 		return 0
 	case "config":
 		return configCommand(args[1:])
+	case "pkg":
+		return installerCommand(args[1:])
 	case "setup":
 		if len(args) != 1 {
 			return console.UsageError("setup takes no arguments")

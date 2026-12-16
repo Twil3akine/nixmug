@@ -54,6 +54,8 @@ The same app or command can have multiple records. A matching name, store path, 
 - Keep imported apps in place. A missing managed copy can be recreated with `mug app sync`. A changed copy must survive sync. Preserve the previous restore input if adoption fails.
 - Stop conflicting app operations when a restore journal requires attention. App data is outside the rollback boundary.
 
+- Allow a matching local PKG to be kept as recovery media. Verify notarization, installer team, app identity and component receipts. Only open macOS Installer after explicit confirmation. Never run scripts on import or restore.
+
 ## Outside the current scope
 
 NixMug cannot automatically move an entire flake, Home Manager configuration, Homebrew installation, or Mac into its own records. It does not deploy system configurations, replace launchd, run unattended upgrades, resolve arbitrary historical versions, or act as a general PKG or App Store installer. Linux test coverage does not imply full platform support.

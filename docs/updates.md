@@ -42,6 +42,7 @@ To compare running code, the app on disk, and the version available for recovery
 
 | Source | What the check uses |
 | --- | --- |
+| Saved PKGs | Local Nix roots and installed component receipts. A match is a reference. It makes no claim about the latest release. Use `mug pkg restore ID` for a full media check. |
 | Managed CLI tools | The recorded nixpkgs attribute, revision, branch, and version constraints. New packages normally follow `nixpkgs-unstable`. Existing `master` records keep their source. |
 | Nix profiles, Home Manager, nix-darwin | Active profile links and store references. For Home Manager and nix-darwin, NixMug infers attributes from output names. Public nixpkgs versions are estimates for custom or pinned configurations. |
 | Flakes | Selected inputs in `~/.config/nix/flake.lock` compared with the running nix-darwin and nixpkgs revisions. The check does not evaluate your local flake or update its lock. |

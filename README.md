@@ -139,6 +139,7 @@ NixMug records the nixpkgs revision and keeps the current and previous distinct 
 | --- | --- |
 | Return to a previous version, if available | `mug rollback ripgrep` |
 | Repair missing links from recorded revisions | `mug sync` |
+| Preview importing the exact tools already on your PATH | [`mug import fish git`](docs/cli.md#import-from-an-existing-nix-setup) |
 | Preview switching one global npm command to NixMug | [`mug migrate COMMAND`](docs/cli.md#conflicts-and-npm-migration) |
 | Remove selected tools | `mug remove ripgrep fd` |
 
@@ -146,9 +147,10 @@ NixMug records the nixpkgs revision and keeps the current and previous distinct 
 
 - **CLI tools** · Install, alias, upgrade, run, roll back, and remove [NixMug packages](docs/cli.md). Packages are per user. Automatic project switching is still a [proposal](docs/project-management.md).
 - **Mac apps** · Install from the [catalog](apps/README.md), a compatible Cask, or a supported DMG. Import an existing app in place and keep its verified restore DMG in Nix. After an in-app update, [`mug app adopt NAME`](docs/apps.md) can record the new version if verification succeeds.
-- **Existing installations** · Inspect Home Manager, nix-darwin, Nix profiles, Homebrew, and supported App Store records. Only certain global npm links can migrate automatically after confirmation.
+- **Signed installers** · Preview a [PKG import](docs/apps.md#signed-macos-installers) against the installed app and its receipts. Save a matching recovery package with `mug pkg import ./Example.pkg --apply`.
+- **Existing installations** · Import matching Nix CLI tools from your pinned nixpkgs revision. Inspect Home Manager, nix-darwin, Nix profiles, Homebrew and supported App Store records. Migrate supported global npm links after confirmation.
 
-Cask support covers a subset of single-app DMGs. PKG installers, ZIP archives, arbitrary installation scripts, and App Store purchases are outside the app installer. An unknown update result means the check was inconclusive.
+Cask support covers a subset of single-app DMGs. For a local PKG, `mug pkg install` can open Apple's Installer after review. ZIP archives, arbitrary installation scripts and App Store purchases are outside the app installer. An unknown update result means the check was inconclusive.
 
 ---
 

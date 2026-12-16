@@ -50,6 +50,9 @@ func listPackages(args []string) int {
 			console.Error("Cannot list configured providers", err)
 			return 1
 		}
+		if cfg != nil && len(cfg.installers) > 0 {
+			fmt.Printf("\nRecovery packages: %d  ·  Details: mug pkg list\n", len(cfg.installers))
+		}
 		if cfg != nil && len(cfg.providers) > 0 {
 			counts := make(map[string]int)
 			for _, target := range cfg.providers {

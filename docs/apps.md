@@ -74,6 +74,25 @@ The source can also be an HTTPS DMG URL. NixMug compares the existing bundle wit
 
 For an existing Developer ID-signed Intel-only app, pass its exact DMG with `--from`. NixMug can retain recovery media on Apple Silicon without installing or starting Rosetta. Running the Intel app still requires [Rosetta](https://support.apple.com/102527). New app installations must include arm64.
 
+## Signed macOS installers
+
+To keep a recovery copy for software already installed on this Mac, use a trusted local flat `.pkg` file. If the publisher supplies a DMG, open it and use the package inside. Create a [configuration](cli.md#configuration) with `mug config init` first if you have none.
+
+```sh
+mug pkg import ./Example.pkg
+mug pkg import ./Example.pkg --apply
+mug pkg list
+mug pkg restore org.example.product
+```
+
+Use the ID shown by `mug pkg list` for the last command. Import checks a private snapshot with `pkgutil` and Gatekeeper. It requires a notarized Developer ID Installer, a version match for every component receipt, and signed metadata for an installed top-level app in `/Applications`. The app's bundle ID, version, build, signature and signing team must match. Packages without that metadata are ineligible. Receipt matching does not prove that every installed file is unchanged.
+
+`--apply` saves the package in the Nix store and records its SHA-256, team and receipts under `[installers]` in `config.toml`. It refuses to overwrite an existing record. Keep your original installer for use on another Mac. A configuration alone cannot replace missing media. Nix store contents can be readable by other local users.
+
+`mug pkg restore ID` checks the stored file, signature and receipts in the package again and prints its path. macOS may contact Apple during a trust check. Preview, import, sync and restore never run package scripts.
+
+To install a local PKG, run `mug pkg install ./Example.pkg`. Review the team, digest and components. Typing `yes` opens a quarantined copy in macOS Installer, where you choose whether to continue. An installation may run privileged scripts, change system services or add drivers. NixMug cannot undo those changes. When Installer closes, use `mug pkg import` to check the actual installation before recording recovery media.
+
 ## After an in-app update
 
 `mug app list` shows the count of managed apps separately from the built-in catalog. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.

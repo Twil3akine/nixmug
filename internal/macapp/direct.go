@@ -134,23 +134,27 @@ func prepareDirectAppSource(source, placement string) (Record, string, func(), e
 }
 
 func snapshotLocalDMG(destination, source string) error {
+	return snapshotLocalMedia(destination, source)
+}
+
+func snapshotLocalMedia(destination, source string) error {
 	abs, err := filepath.Abs(source)
 	if err != nil {
-		return errors.New("cannot resolve local DMG path")
+		return errors.New("cannot resolve local file path")
 	}
 	before, err := os.Lstat(abs)
 	if err != nil || !before.Mode().IsRegular() || before.Mode()&os.ModeSymlink != 0 || before.Size() <= 0 || before.Size() > maxDirectDMGBytes {
-		return errors.New("only regular DMG files are allowed")
+		return errors.New("only regular files are allowed")
 	}
 	fd, err := syscall.Open(abs, syscall.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return errors.New("cannot safely open local DMG")
+		return errors.New("cannot safely open local file")
 	}
 	sourceFile := os.NewFile(uintptr(fd), abs)
 	defer sourceFile.Close()
 	opened, err := sourceFile.Stat()
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(before, opened) {
-		return errors.New("local DMG changed during verification")
+		return errors.New("local file changed during verification")
 	}
 	target, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
@@ -161,7 +165,7 @@ func snapshotLocalDMG(destination, source string) error {
 	afterOpen, statErr := sourceFile.Stat()
 	afterPath, pathErr := os.Lstat(abs)
 	if copyErr != nil || closeErr != nil || statErr != nil || pathErr != nil || n != opened.Size() || n > maxDirectDMGBytes || afterOpen.Size() != opened.Size() || !afterOpen.ModTime().Equal(opened.ModTime()) || !os.SameFile(opened, afterOpen) || !os.SameFile(opened, afterPath) || afterPath.Size() != opened.Size() || !afterPath.ModTime().Equal(opened.ModTime()) {
-		return errors.New("DMG changed while being snapshotted")
+		return errors.New("file changed while being snapshotted")
 	}
 	return nil
 }

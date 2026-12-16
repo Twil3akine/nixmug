@@ -98,6 +98,19 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 	report.Warnings = append(report.Warnings, warnings...)
 	items, warnings = collectInstalledApps(ctx, paths, items)
 	report.Warnings = append(report.Warnings, warnings...)
+	if cfg, err := readConfig(paths); err != nil {
+		report.Warnings = append(report.Warnings, "Cannot read PKG recovery records from config.toml")
+	} else if cfg != nil {
+		for name, rec := range cfg.installers {
+			it := inventoryItem{Name: name, Source: "nixmug-pkg", Kind: "installer", Version: rec.Receipts[name], Path: rec.Root(paths.StateDir), Status: "reference", Via: "pkgutil", Next: "Receipts match. Verify the PKG with mug pkg restore " + name}
+			if _, err := rec.StorePath(paths.StateDir); err != nil {
+				it.Status, it.Next = "missing", err.Error()
+			} else if err := rec.CheckReceipts(); err != nil {
+				it.Status, it.Changed, it.Next = "changed", true, err.Error()
+			}
+			items = append(items, it)
+		}
+	}
 
 	// Detect two owners before filtering, so asking for a single package
 	// still tells the user about a competing copy under another name.
@@ -239,7 +252,7 @@ var inventoryStatus = map[string]string{
 }
 
 var inventorySources = map[string]string{
-	"nixmug": "NixMug", "nixmug-app": "NixMug apps", "mac-app": "Mac apps",
+	"nixmug": "NixMug", "nixmug-app": "NixMug apps", "nixmug-pkg": "Recovery installers", "mac-app": "Mac apps",
 	"home-manager": "Home Manager", "nix-profile": "Nix profile", "app-store": "App Store",
 	"homebrew-cask": "Homebrew Cask", "homebrew-formula": "Homebrew Formula", "macos": "macOS",
 	"local": "Other CLI tools", "flake": "flake.lock", "cargo": "Cargo",

@@ -1,0 +1,32 @@
+package cli
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"nixmug/internal/macapp"
+)
+
+func TestInstallerRecordsKeepAllReceipts(t *testing.T) {
+	cfg, err := parseConfig([]byte("[packages]\nfish = \"*\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "org.example.tool"
+	rec := macapp.Installer{Team: "ABCDEFGHIJ", SHA256: strings.Repeat("1", 64), Receipts: map[string]string{name: "1.0", "org.example.driver": "2.1"}}
+	line := installerLine(name, rec)
+	next, err := cfg.edit("installers", name, line)
+	if err != nil || !reflect.DeepEqual(next.installers[name], rec) || !reflect.DeepEqual(cfg.packages, next.packages) {
+		t.Fatalf("record did not round trip: %v", err)
+	}
+	for _, invalid := range []string{
+		strings.Replace(line, "org.example.driver", "-option", 1),
+		strings.Replace(line, rec.SHA256, "../installer.pkg", 1),
+		line + "\n" + strings.Replace(line, name, "org.example.driver", 1),
+	} {
+		if _, err := parseConfig([]byte("[installers]\n" + invalid)); err == nil {
+			t.Fatal("invalid or duplicate record was accepted")
+		}
+	}
+}

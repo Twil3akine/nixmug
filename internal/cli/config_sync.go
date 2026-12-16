@@ -114,6 +114,14 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		addApps = append(addApps, name)
 	}
 	fmt.Printf("Configured: %d CLI packages, %d apps. Pending: %d installs, %d repairs.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair))
+	for _, name := range sortedKeys(cfg.installers) {
+		if err := installerStatus(paths, cfg.installers[name]); err != nil {
+			console.Error("Check installer "+name, err)
+			incomplete = true
+		} else {
+			fmt.Printf("  PKG  %s  receipts match\n", name)
+		}
+	}
 	if len(cfg.providers) > 0 {
 		items, warnings := collectLocalTools(paths, nil)
 		for _, w := range warnings {

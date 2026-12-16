@@ -12,6 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"nixmug/internal/console"
+	"nixmug/internal/macapp"
 	"nixmug/internal/nix"
 	"nixmug/internal/userdir"
 )
@@ -24,11 +25,12 @@ type packageSpec struct {
 }
 
 type userConfig struct {
-	raw       []byte
-	channel   string
-	packages  map[string]packageSpec
-	apps      map[string]string
-	providers map[string]providerTarget
+	raw        []byte
+	channel    string
+	packages   map[string]packageSpec
+	apps       map[string]string
+	installers map[string]macapp.Installer
+	providers  map[string]providerTarget
 }
 
 func configPath(paths userPaths) string {
@@ -138,7 +140,7 @@ func parseConfig(data []byte) (*userConfig, error) {
 	cfg := &userConfig{raw: data, channel: defaultChannel, packages: make(map[string]packageSpec), apps: make(map[string]string)}
 	for section := range tables {
 		switch section {
-		case "settings", "packages", "aliases", "apps", "providers":
+		case "settings", "packages", "aliases", "apps", "providers", "installers":
 		default:
 			return nil, fmt.Errorf("unknown config section %q", section)
 		}
@@ -172,6 +174,11 @@ func parseConfig(data []byte) (*userConfig, error) {
 		}
 		cfg.apps[name] = source
 	}
+	installers, err := parseInstallers(tables["installers"])
+	if err != nil {
+		return nil, err
+	}
+	cfg.installers = installers
 	if err := parseProviders(tables["providers"], cfg); err != nil {
 		return nil, err
 	}
