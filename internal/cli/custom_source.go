@@ -48,6 +48,10 @@ func validSourceRevision(source, output, rev, ref string) bool {
 }
 
 func customRecord(ctx context.Context, source string) (packageRecord, error) {
+	return resolveCustomRecord(ctx, source, false)
+}
+
+func resolveCustomRecord(ctx context.Context, source string, offline bool) (packageRecord, error) {
 	var r packageRecord
 	r.Source = source
 	if storePathPattern.MatchString(source) {
@@ -61,6 +65,9 @@ func customRecord(ctx context.Context, source string) (packageRecord, error) {
 			return r, err
 		}
 		cmd := exec.CommandContext(ctx, binary, "eval", "--no-write-lock-file", "--option", "allow-import-from-derivation", "false", "--option", "accept-flake-config", "false", "--json", "--apply", `p: { output = p.outPath; version = p.version or ""; main = p.meta.mainProgram or ""; }`, source)
+		if offline {
+			cmd.Args = append(cmd.Args, "--offline")
+		}
 		cmd.Env = nix.ProcessEnvironment(os.Environ())
 		var result struct{ Output, Version, Main string }
 		b, err := cmd.Output()

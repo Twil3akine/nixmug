@@ -150,10 +150,11 @@ func importPackages(args []string) int {
 			fmt.Fprintln(os.Stderr, "Already managed:", name)
 			return 1
 		}
-		record, err := customRecord(context.Background(), source)
-		if err == nil {
-			err = paths.config.checkRecord(name, record)
+		if err := paths.config.checkRecord(name, packageRecord{Source: source}); err != nil {
+			console.Error("Cannot import "+name, err)
+			return 1
 		}
+		record, err := resolveCustomRecord(context.Background(), source, true)
 		if err == nil {
 			err = importOutput(paths, state, name, record, apply)
 		}

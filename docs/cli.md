@@ -88,7 +88,7 @@ mug import mytool --store /nix/store/HASH-mytool-1.2.0 --apply
 
 Choose one source. Import checks every executable on PATH against an existing output. The flake form follows a local or GitHub package attribute. The store form pins an exact local output that may not be available on another Mac. Both keep a Nix GC root. `mug run` uses that recorded output and `mug sync` repairs the links. NixMug never looks up a custom name in nixpkgs.
 
-Only declare flakes you trust. Previewing a flake evaluates its metadata and can fetch its inputs. NixMug disables import from derivation and automatic flake configuration, and uses `--no-write-lock-file`. `mug update` checks the declared output. `mug upgrade` follows the package as defined by its publisher or your local flake. It skips direct store pins and rejects incomparable or older flake releases. Updating a local package definition or its dependencies remains the flake author's responsibility.
+Only declare flakes you trust. Import first checks the declaration, then evaluates the flake using Nix's `--offline` option. NixMug disables import from derivation and automatic flake configuration, and uses `--no-write-lock-file`. Online checks and builds can fetch inputs. `mug update` checks the declared output. `mug upgrade` follows the package as defined by its publisher or your local flake. It skips direct store pins and rejects incomparable or older flake releases. Updating a local package definition or its dependencies remains the flake author's responsibility.
 
 ## Configuration
 
