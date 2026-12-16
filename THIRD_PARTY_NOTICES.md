@@ -4,7 +4,7 @@ NixMug's own code is distributed under the [MIT License](LICENSE). Packages, app
 
 ## Homebrew
 
-[app_cask_index.go](app_cask_index.go) embeds the [Homebrew API verification key](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/api/homebrew-1.pem) to verify the signed Cask index. The following notice comes from [Homebrew's license](https://github.com/Homebrew/brew/blob/main/LICENSE.txt).
+[internal/cask/index.go](internal/cask/index.go) embeds the [Homebrew API verification key](https://github.com/Homebrew/brew/blob/main/Library/Homebrew/api/homebrew-1.pem) to verify the signed Cask index. The following notice comes from [Homebrew's license](https://github.com/Homebrew/brew/blob/main/LICENSE.txt).
 
 ```text
 BSD 2-Clause License

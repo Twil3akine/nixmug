@@ -1,0 +1,127 @@
+// Package cli dispatches mug commands and coordinates per-user CLI packages.
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+
+	"nixmug/internal/console"
+	"nixmug/internal/macapp"
+	"nixmug/internal/nix"
+	"nixmug/internal/userdir"
+)
+
+// Run dispatches arguments after the executable name and returns the process exit code.
+func Run(args []string) int {
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		if len(args) > 1 {
+			return console.UsageError("help takes no arguments")
+		}
+		fmt.Print(console.Usage)
+		return 0
+	}
+
+	switch args[0] {
+	case "setup":
+		if len(args) != 1 {
+			return console.UsageError("setup takes no arguments")
+		}
+		return setupNix()
+	case "install":
+		return install(args[1:])
+	case "upgrade":
+		return upgrade(args[1:])
+	case "rollback":
+		if len(args) != 2 || !userdir.ValidName(args[1]) {
+			return console.UsageError("rollback requires one valid package name")
+		}
+		return rollbackPackage(args[1])
+	case "list":
+		if len(args) > 1 && args[1] == "--all" {
+			return inventoryCLI(false, args[2:])
+		}
+		if len(args) != 1 {
+			return console.UsageError("list takes no arguments")
+		}
+		return listPackages()
+	case "update":
+		return inventoryCLI(true, args[1:])
+	case "doctor":
+		if len(args) != 2 || !validCommand(args[1]) {
+			return console.UsageError("doctor requires one valid command name")
+		}
+		return doctorCommand(args[1])
+	case "migrate":
+		return migrateCommand(args[1:])
+	case "remove":
+		return removePackages(args[1:])
+	case "sync":
+		if len(args) != 1 {
+			return console.UsageError("sync takes no arguments")
+		}
+		return syncPackages()
+	case "app":
+		return macapp.Run(args[1:])
+	case "run":
+		return runPackageCLI(args[1:])
+	default:
+		return console.UsageError("unknown command: " + args[0])
+	}
+}
+
+func runPackageCLI(args []string) int {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+		return console.UsageError("run requires a package name")
+	}
+	name := args[0]
+	if !userdir.ValidName(name) {
+		fmt.Fprintf(os.Stderr, "Invalid package name: %s\n", name)
+		return 1
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		console.Error("Cannot locate the NixMug state directory", err)
+		return 1
+	}
+	state, err := loadState(paths)
+	if err != nil {
+		console.Error("Could not read NixMug state", err)
+		return 1
+	}
+	record, exists := state.Packages[name]
+	if !exists {
+		fmt.Fprintf(os.Stderr, "Package is not installed: %s\n", name)
+		return 1
+	}
+	if err := runPackage(packageAttribute(name, record), record.Revision, args[1:]); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			if exitErr.ExitCode() < 0 {
+				return 1
+			}
+			return exitErr.ExitCode()
+		}
+		console.Error("Could not run "+name, err)
+		return 1
+	}
+	return 0
+}
+
+func setupNix() int {
+	_, err := nix.Ensure()
+	if err != nil {
+		console.Error("Could not finish preparing Nix", err)
+		return 1
+	}
+	fmt.Println("Using the existing Nix installation")
+	return 0
+}
+
+func exitCode(failed bool) int {
+	if failed {
+		return 1
+	}
+	return 0
+}

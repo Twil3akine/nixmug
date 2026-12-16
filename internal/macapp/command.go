@@ -1,0 +1,131 @@
+// Package macapp manages signed app bundles, restore images and update checks.
+package macapp
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+
+	"nixmug/apps"
+	"nixmug/internal/console"
+)
+
+// Run handles the arguments following the app subcommand.
+func Run(args []string) int {
+	if len(args) == 0 || args[0] == "help" {
+		fmt.Println(`Manage macOS apps
+  mug app list                        Show the catalog and recorded apps
+  mug app install NAME                Use a catalog name or supported Cask token
+  mug app install ./Example.dmg       Verify and install a local DMG
+  mug app install https://example.org/Example.dmg
+  mug app import /Applications/Example.app [--from SOURCE]
+  mug app adopt NAME                  Record a verified in-app update
+  mug app sync [NAME]                 Check apps and restore missing managed copies
+  mug app restore NAME [--previous]    Verify a record or restore the previous version
+
+Import leaves the app in place and verifies its contents against a matching DMG.
+Use --from with cask:TOKEN, catalog:NAME, a local DMG path, or an HTTPS DMG URL.
+Restore prints the verified DMG path for an imported app.
+
+Adopt requires an existing record. Nani and Paco use built-in update feeds.
+Other apps need supported Sparkle or Electron settings in the pinned DMG.`)
+		return 0
+	}
+	switch args[0] {
+	case "list":
+		if len(args) != 1 {
+			return console.UsageError("app list takes no arguments")
+		}
+		return listApps()
+	case "install":
+		if len(args) != 2 || (!validAppName(args[1]) && !isDirectAppSource(args[1])) {
+			return console.UsageError("app install requires one app name, DMG path, or HTTPS URL")
+		}
+		return installApp(args[1])
+	case "adopt":
+		if len(args) != 2 || !validAppName(args[1]) {
+			return console.UsageError("app adopt requires one app name")
+		}
+		return adoptApp(args[1])
+	case "import":
+		if (len(args) != 2 && len(args) != 4) || (len(args) == 4 && args[2] != "--from") || !filepath.IsAbs(args[1]) || (len(args) == 4 && args[3] == "") {
+			return console.UsageError("app import requires an absolute .app path and an optional --from source")
+		}
+		source := ""
+		if len(args) == 4 {
+			source = args[3]
+		}
+		return importApp(args[1], source)
+	case "restore":
+		if (len(args) != 2 && len(args) != 3) || !validAppName(args[1]) || (len(args) == 3 && args[2] != "--previous") {
+			return console.UsageError("app restore requires an app name and optional --previous")
+		}
+		return restoreApp(args[1], len(args) == 3)
+	case "sync":
+		if len(args) > 2 || len(args) == 2 && !validAppName(args[1]) {
+			return console.UsageError("app sync accepts no target or one app name")
+		}
+		name := ""
+		if len(args) == 2 {
+			name = args[1]
+		}
+		return syncApps(name)
+	default:
+		return console.UsageError("unknown app subcommand: " + args[0])
+	}
+}
+
+// LoadCatalog reads and validates the built-in app definitions.
+func LoadCatalog() (map[string]Distribution, error) {
+	var data []byte
+	var err error
+	if appCatalogFile == "" {
+		data, err = apps.ReadCatalog()
+	} else {
+		data, err = os.ReadFile(appCatalogFile)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cannot read app distribution definitions: %w", err)
+	}
+	var entries []Distribution
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, fmt.Errorf("cannot parse app distribution definitions: %w", err)
+	}
+	out := make(map[string]Distribution, len(entries))
+	for _, entry := range entries {
+		if _, ok := out[entry.Name]; ok {
+			return nil, fmt.Errorf("duplicate app definition: %s", entry.Name)
+		}
+		out[entry.Name] = entry
+	}
+	return out, nil
+}
+func listApps() int {
+	catalog, err := LoadCatalog()
+	if err != nil {
+		console.Error("cannot read app definitions", err)
+		return 1
+	}
+	names := make([]string, 0, len(catalog))
+	for n := range catalog {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	fmt.Println("Managed app status:")
+	appManagedAppAuditor()
+	if len(names) == 0 {
+		fmt.Println("No app definitions are available. Verify the official source and artifact before adding an entry to apps/catalog.json.")
+		return 0
+	}
+	for _, n := range names {
+		d := catalog[n]
+		if err := d.validate(); err != nil {
+			fmt.Printf("%s: unverified (%v)\n", n, err)
+		} else {
+			fmt.Printf("%s %s: DMG SHA-256 is defined. Bundle and signature are checked at install time\n", n, d.Version)
+		}
+	}
+	return 0
+}

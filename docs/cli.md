@@ -16,7 +16,7 @@ NixMug looks for the Nix CLI on `PATH` and in standard locations. A working inst
 
 On an Apple Silicon Mac without Nix, NixMug explains the [official multi-user installation](https://nix.dev/manual/nix/2.36/installation/installing-binary.html). It sets up an APFS volume for `/nix`, mount entries in `/etc/synthetic.conf` and `/etc/fstab`, build users and a group, and a launchd daemon. The installer requires administrator authentication. NixMug asks you to type `yes` before downloading it and leaves the installer's own prompts intact.
 
-The [installer settings](../nix_install.go) pin the [Nix 2.36.0 Apple Silicon installer](https://releases.nixos.org/nix/nix-2.36.0/nix-installer-aarch64-darwin) to SHA-256 `ccb2ba98a044ec0725ae197206595ab25d2821a7680557203f763e2f19e3aac2`. A mismatch stops installation. NixMug enables `nix-command` and `flakes` only for the Nix processes it starts. It does not edit your Nix configuration.
+The [installer settings](../internal/nix/install.go) pin the [Nix 2.36.0 Apple Silicon installer](https://releases.nixos.org/nix/nix-2.36.0/nix-installer-aarch64-darwin) to SHA-256 `ccb2ba98a044ec0725ae197206595ab25d2821a7680557203f763e2f19e3aac2`. A mismatch stops installation. NixMug enables `nix-command` and `flakes` only for the Nix processes it starts. It does not edit your Nix configuration.
 
 If setup stops after the installer starts, inspect its output and the recorded state before retrying. Review the [official recovery and uninstall instructions](https://nix.dev/manual/nix/2.36/installation/uninstall.html) for your installation method. Removing Nix affects other tools that use it.
 
@@ -48,7 +48,7 @@ mug remove node22
 - `node22` follows the 22.x series. `node2210` stays at 22.1.0. Both individual and bulk upgrades skip exact pins.
 - `--as` requires a version condition. It exposes only the package's main command under the alias. Companion commands such as `npm` and `npx` stay where they were. Other versions and aliases remain independent.
 - Use the alias as the managed name for `upgrade`, `run`, `rollback`, and `remove`. Run `mug doctor node22` to check its path.
-- Resolution checks versioned and ordinary nixpkgs attributes. Exact requests can also use the [historical catalog](../version.go), which currently includes Node.js 22.1.0 and 22.24.0, ripgrep 14.1.1, and GNU Hello 2.12.1. The resolver verifies the version before using a candidate. It fails when no match can be verified. Older packages can be unavailable on your Mac or blocked by nixpkgs policy.
+- Resolution checks versioned and ordinary nixpkgs attributes. Exact requests can also use the [historical catalog](../internal/cli/version.go), which currently includes Node.js 22.1.0 and 22.24.0, ripgrep 14.1.1, and GNU Hello 2.12.1. The resolver verifies the version before using a candidate. It fails when no match can be verified. Older packages can be unavailable on your Mac or blocked by nixpkgs policy.
 
 ## Updates and rollback
 

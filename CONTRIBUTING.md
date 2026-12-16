@@ -10,6 +10,21 @@ NixMug targets Apple Silicon Macs. A useful bug report starts with the command y
 
 Use [GitHub Issues](https://github.com/Twil3akine/nixmug/issues) for ordinary bugs. For a suspected security issue, avoid posting sensitive details publicly. Use GitHub's private reporting option if it is available, or ask the maintainer for a private channel without disclosing sensitive details.
 
+## Project layout
+
+[main.go](main.go) passes arguments and the exit code between the shell and [internal/cli](internal/cli). Run `go test ./...` from the root to include every package.
+
+| Where to look | What it handles |
+| --- | --- |
+| [internal/cli](internal/cli) | Commands, CLI package state, links, and the combined inventory |
+| [internal/nix](internal/nix) | Nix detection, setup, command execution, and nixpkgs revision lookup |
+| [internal/macapp](internal/macapp) | App installs, restore records, and update feeds |
+| [internal/cask](internal/cask) | Signed Homebrew metadata and compatible disk images |
+| [internal/macos](internal/macos) | Native macOS operations and fallbacks when cgo is disabled |
+| [apps](apps) | The embedded catalog and instructions for adding an app |
+
+Tests live beside the code they cover. Shared test helpers live in [internal/testfixture](internal/testfixture).
+
 ## Build and test
 
 Use Go 1.22 or later and Apple's command line tools. A local build can run directly from a checkout.
@@ -23,6 +38,8 @@ CGO_ENABLED=0 go test -count=1 ./...
 go vet ./...
 git diff --check
 ```
+
+On macOS 26.2, Go 1.22.12 can produce test binaries that fail to start with `missing LC_UUID load command`. [Go 1.24 and later](https://go.dev/doc/go1.24#linker) include the identifier by default. If you need to test with Go 1.22.12, run `CGO_ENABLED=1 go test -count=1 -ldflags=-linkmode=external ./...` to use Apple's linker.
 
 Format changed Go files with `gofmt`. Keep unrelated changes out of the diff. The cgo-disabled tests cover fallback paths. Test signing, quarantine, running-app identity, and bundle exchange on macOS with cgo enabled.
 
@@ -44,16 +61,20 @@ An isolated container can test the Go logic without mounting the checkout or the
     rm -rf "$work"
   }
   trap cleanup EXIT
-  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c -o "$work/nixmug.test" .
+  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go test -c -o "$work/" ./...
   container=$(docker --context orbstack create --pull=never --init --network none \
-    --platform linux/arm64 ubuntu:24.04 /tmp/nixmug.test)
-  docker --context orbstack cp "$work/nixmug.test" "$container":/tmp/nixmug.test
+    --platform linux/arm64 ubuntu:24.04 /bin/sh -ec '
+      for suite in /tmp/*.test; do
+        echo "$suite"
+        "$suite"
+      done')
+  docker --context orbstack cp "$work/." "$container":/tmp/
   docker --context orbstack start -a "$container"
   test "$(docker --context orbstack inspect -f '{{.State.ExitCode}}' "$container")" = 0
 )
 ```
 
-This check exercises the test binary. Real Nix resolution needs a separate environment with Nix and access to its inputs. Linux does not exercise Apple's native app APIs.
+This check runs the test binaries for every package with tests. Real Nix resolution needs a separate environment with Nix and access to its inputs. Linux does not exercise Apple's native app APIs.
 
 ## Before submitting a change
 

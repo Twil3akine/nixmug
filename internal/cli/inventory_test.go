@@ -1,0 +1,304 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"nixmug/internal/macapp"
+	"nixmug/internal/testfixture"
+)
+
+func TestInventoryParsingAndSelection(t *testing.T) {
+	for _, argv := range [][]string{{"--apply"}, {"--all", "tool"}, {"--offline", "--registries"}, {"bad\x1bname"}, {"\n"}, {""}} {
+		if _, err := parseInventoryOptions(true, argv); err == nil {
+			t.Fatalf("invalid args accepted: %q", argv)
+		}
+	}
+	if _, err := parseInventoryOptions(false, []string{"--registries"}); err == nil {
+		t.Fatal("list --all must stay local")
+	}
+	opts, err := parseInventoryOptions(true, []string{"--json", "rg", "rg", "APP.Example", "My App", "missing", "--offline"})
+	if err != nil || !opts.offline || !opts.json || len(opts.names) != 4 {
+		t.Fatalf("opts=%#v err=%v", opts, err)
+	}
+	items := []inventoryItem{
+		{Name: "ripgrep", Kind: "cli", Commands: []string{"rg"}},
+		{Name: "tool", Kind: "cli"},
+		{Name: "my-app", Kind: "app", BundleID: "app.example", Path: "/Applications/My App.app"},
+	}
+	got, missing := selectInventory(items, opts.names)
+	if len(got) != 2 || got[1].Name != "my-app" || len(missing) != 1 || missing[0] != "missing" {
+		t.Fatalf("got=%v missing=%v", got, missing)
+	}
+}
+
+func TestInventoryVersionComparisonDoesNotDowngrade(t *testing.T) {
+	for _, c := range []struct{ installed, latest, status string }{
+		{"v1.9.0", "1.10.0", "available"}, {"3.7.0", "3.7", "current"},
+		{"26.2.1.101", "26.2.1.99", "ahead"}, {"1.26b", "1.27b", "unknown"},
+		{"latest", "latest", "unknown"}, {"", "2", "unknown"}, {"1.1.0", "bad", "unknown"},
+	} {
+		it := inventoryItem{Version: c.installed}
+		it.offer(c.latest, "", "fixture")
+		if it.Status != c.status {
+			t.Errorf("%+v status=%v", c, it.Status)
+		}
+	}
+}
+
+func TestInventoryOfferUsesBuildWhenReleaseMatches(t *testing.T) {
+	item := inventoryItem{Version: "1.2.0", Build: "100"}
+	for _, tc := range []struct{ build, want string }{
+		{"101", "available"}, {"99", "ahead"}, {"100", "current"},
+	} {
+		item.offer("1.2.0", tc.build, "Sparkle")
+		if item.Status != tc.want || item.LatestBuild != tc.build || item.Latest != item.Version || item.Via != "Sparkle" {
+			t.Errorf("offer build %s: got %+v, want %s", tc.build, item, tc.want)
+		}
+	}
+}
+
+func TestInventoryConflictsShowExecutableOnPath(t *testing.T) {
+	d := t.TempDir()
+	first, second := filepath.Join(d, "one"), filepath.Join(d, "two")
+	for _, p := range []string{first, second} {
+		if err := os.MkdirAll(filepath.Join(p, "bin"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		testfixture.WriteExecutable(t, filepath.Join(p, "bin", "tool"), "#!/bin/sh\nexit 42\n")
+	}
+	t.Setenv("PATH", filepath.Join(second, "bin")+string(os.PathListSeparator)+filepath.Join(first, "bin"))
+	items := []inventoryItem{
+		{Name: "one", Path: first, Commands: []string{"tool"}},
+		{Name: "two", Path: second, Commands: []string{"tool"}},
+		{Name: "one", Kind: "app", BundleID: "org.example.one", Path: "/Applications/One.app"},
+		{Name: "other", Kind: "app", BundleID: "org.example.one", Path: "/Applications/Two.app"},
+		{Name: "one", Kind: "flake"},
+	}
+	markInventoryConflicts(items)
+	if !items[0].Duplicate || !items[1].Duplicate || !items[2].Duplicate || !items[3].Duplicate || items[4].Duplicate {
+		t.Fatalf("wrong duplicate set: %+v", items)
+	}
+	if len(items[0].Selected) != 0 || !slices.Contains(items[1].Selected, "tool") {
+		t.Fatalf("wrong PATH selection: %+v", items)
+	}
+}
+
+func TestInventoryHomebrewAndInstalledBundleDrift(t *testing.T) {
+	root := t.TempDir()
+	cask := filepath.Join(root, "Caskroom", "demo")
+	app := filepath.Join(root, "Applications", "Demo.app")
+	formula := filepath.Join(root, "Cellar", "other", "2.0")
+	for _, p := range []string{app, formula, filepath.Join(cask, ".metadata"), filepath.Join(cask, "1.2.3,10")} {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, data := range map[string]string{
+		filepath.Join(cask, ".metadata", "INSTALL_RECEIPT.json"): `{"source":{"tap":"homebrew/cask","version":"1.2.3,10"}}`,
+		filepath.Join(formula, "INSTALL_RECEIPT.json"):           `{"source":{"tap":"homebrew/core"}}`,
+	} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(app, filepath.Join(cask, "1.2.3,10", "Demo.app")); err != nil {
+		t.Fatal(err)
+	}
+	items, warnings := brewInstallations(root)
+	if len(items) != 2 || len(warnings) != 0 || items[0].tap != "homebrew/core" {
+		t.Fatalf("items=%+v warnings=%v", items, warnings)
+	}
+	read := func(_ context.Context, path string) (inventoryPlist, error) {
+		if path != app {
+			t.Fatalf("read unexpected app %s", path)
+		}
+		return inventoryPlist{ID: "org.example.demo", Version: "1.2.3", Build: "11"}, nil
+	}
+	got := mergeInstalledApps(context.Background(), items, map[string]bool{app: true}, nil, root, read)
+	if len(got) != 2 || !got[1].Changed || got[1].RecordedBuild != "10" || got[1].Build != "11" || got[1].Path != app {
+		t.Fatalf("incorrect receipt merge: %+v", got)
+	}
+}
+
+func TestInventoryHomeManagerComparesAppNotPackageRevision(t *testing.T) {
+	home := t.TempDir()
+	store := filepath.Join(home, "store")
+	app := filepath.Join(home, "Applications", "Home Manager Apps", "Demo.app")
+	for _, p := range []string{app, filepath.Join(store, "Applications", "Demo.app")} {
+		if err := os.MkdirAll(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items := []inventoryItem{{Name: "demo", Source: "home-manager", Kind: "package", Version: "1.2.3-1", Path: store}}
+	read := func(context.Context, string) (inventoryPlist, error) {
+		return inventoryPlist{ID: "org.example.demo", Version: "1.2.3", Build: "10"}, nil
+	}
+	got := mergeInstalledApps(context.Background(), items, map[string]bool{app: true}, nil, home, read)
+	if len(got) != 1 || got[0].Changed || got[0].Recorded != "1.2.3" || got[0].Kind != "app" {
+		t.Fatal(got)
+	}
+	missing := filepath.Join(home, "Missing.app")
+	managed := map[string]macapp.Record{missing: {Name: "example", BundleID: "org.example.demo", BundleVersion: "1.0", BundleBuild: "9"}}
+	got = mergeInstalledApps(context.Background(), nil, map[string]bool{missing: true}, managed, home, read)
+	if len(got) != 1 || !got[0].Changed || got[0].Status != "missing" || got[0].Recorded != "1.0" {
+		t.Fatal(got)
+	}
+}
+
+func TestInventoryCaskHintsSeparateOwnershipAndInstallability(t *testing.T) {
+	raw := testfixture.Cask("")
+	index := map[string]json.RawMessage{"demo": raw}
+	cat := catalogForInventory(index, "26.2")
+	it := inventoryItem{Kind: "app", Name: "demo", Version: "1.1.0", Build: "1", Path: "/Applications/Demo.app"}
+	cat.checkHint(&it)
+	if it.Status != "reference" || it.Latest != "1.2.3" || it.ImportSource != "" || it.cask != "" {
+		t.Fatal(it)
+	}
+	it.cask, it.tap = "demo", "homebrew/cask"
+	it.Latest = ""
+	cat.checkHint(&it)
+	if it.Status != "available" || it.ImportSource != "" {
+		t.Fatal(it)
+	}
+	it.Version = "1.2.3"
+	cat.checkHint(&it)
+	if it.ImportSource != "cask:demo" {
+		t.Fatal(it)
+	}
+	it.tap = "other/tap"
+	if _, ok := cat.lookup(it); ok {
+		t.Fatal("used official cask for another tap")
+	}
+	index["alt"] = json.RawMessage(strings.Replace(string(raw), `"token":"demo"`, `"token":"alt"`, 1))
+	it.cask = ""
+	if _, ok := catalogForInventory(index, "26.2").lookup(it); ok {
+		t.Fatal("ambiguous filename matched")
+	}
+	variant := testfixture.Cask(`,"variations":{"arm64_tahoe":{"version":"1.2.4","url":"https://vendor.example/demo.zip"}}`)
+	it = inventoryItem{Kind: "app", Version: "1.2.3", Build: "20", cask: "demo", tap: "homebrew/cask", Path: "/Applications/Demo.app"}
+	catalogForInventory(map[string]json.RawMessage{"demo": variant}, "26.2").checkHint(&it)
+	if it.Status != "available" || it.Latest != "1.2.4" || it.ImportSource != "" {
+		t.Fatal(it)
+	}
+}
+
+func TestInventoryRegistryPrivacyAndStoreCompatibility(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: testfixture.RoundTripper(func(r *http.Request) (*http.Response, error) {
+		calls++
+		body := `{"version":"2.0.0"}`
+		switch r.URL.Hostname() {
+		case "itunes.apple.com":
+			if r.URL.Query().Get("country") != "jp" || r.URL.Query().Get("bundleId") != "org.example.demo" {
+				t.Fatal(r.URL)
+			}
+			body = `{"results":[{"kind":"mac-software","bundleId":"another.app","version":"70"},{"kind":"mac-software","bundleId":"org.example.demo","version":"2.0","minimumOsVersion":"26.6"}]}`
+		case "registry.npmjs.org":
+			if r.URL.Path != "/@example/demo/latest" {
+				t.Fatal(r.URL)
+			}
+		default:
+			t.Fatalf("unexpected network request: %s", r.URL.Hostname())
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	for _, src := range []string{"npm", "uv", "cargo", "homebrew-formula"} {
+		it := inventoryItem{Source: src, Name: "private", Version: "1.0"}
+		checkRegistryVersion(context.Background(), &it, client, false)
+		if calls != 0 || it.Latest != "" {
+			t.Fatalf("disclosed %s package", src)
+		}
+	}
+	it := inventoryItem{Name: "@example/demo", Version: "1.0.0", Source: "npm"}
+	checkRegistryVersion(context.Background(), &it, client, true)
+	if calls != 1 || it.Status != "available" {
+		t.Fatal(it)
+	}
+	it = inventoryItem{BundleID: "org.example.demo", Version: "1.0"}
+	checkStoreVersion(context.Background(), client, &it, "jp", "26.2")
+	if calls != 2 || it.Status != "blocked" || it.Latest != "2.0" {
+		t.Fatal(it)
+	}
+}
+
+func TestInventoryLocalDoesNotCreateStateOrContactCatalog(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := inventoryCaskIndex
+	t.Cleanup(func() { inventoryCaskIndex = old })
+	inventoryCaskIndex = func() (map[string]json.RawMessage, error) { panic("offline command contacted catalog") }
+	for _, opts := range []inventoryOptions{{}, {update: true, offline: true}} {
+		report, _ := inventory(context.Background(), paths, opts)
+		if report.Online {
+			t.Fatal("local report is online")
+		}
+		if _, err := os.Lstat(paths.StateDir); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("state directory created: %v", err)
+		}
+	}
+}
+
+func TestInventoryRenderingEscapesControls(t *testing.T) {
+	var buf bytes.Buffer
+	printInventory(&buf, inventoryReport{Online: true, Items: []inventoryItem{
+		{Name: "unsafe\x1b[2J", Source: "local", Status: "unknown", Duplicate: true},
+		{Name: "StoreApp", Source: "app-store", Version: "1", Latest: "2", Status: "blocked"},
+		{Name: "Fixture", Source: "local", Version: "1", Latest: "2", Status: "reference"},
+	}}, false)
+	s := buf.String()
+	if strings.Contains(s, "\x1b") || !strings.Contains(s, "StoreApp") || !strings.Contains(s, "Reference only: 1") || !strings.Contains(s, "Updates available: 0") {
+		t.Fatal(s)
+	}
+}
+
+func TestInventoryFlagsChangedManagedLinkWithoutRepairingIt(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureUserDirs(paths); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(home, "tool-2.0.0")
+	if err := os.MkdirAll(filepath.Join(output, "bin"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	testfixture.WriteExecutable(t, filepath.Join(output, "bin", "demo"), "#!/bin/sh\nexit 1\n")
+	rec := packageRecord{Root: "demo-" + revOne, Revision: revOne, Output: output, Commands: []string{"demo"}}
+	if err := os.Symlink(output, packageRootForRecord(paths, rec)); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(paths.BinDir, "demo")
+	if err := os.Symlink("/missing/foreign-target", link); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := collectNixInventory(context.Background(), paths, lockState{Packages: map[string]packageRecord{"demo": rec}})
+	for _, it := range items {
+		if it.Source == "nixmug" && it.Name == "demo" {
+			if !it.Changed || it.Status != "unknown" || !strings.Contains(it.Next, "doctor demo") || it.nixAttr != "" {
+				t.Fatal(it)
+			}
+			if target, err := os.Readlink(link); err != nil || target != "/missing/foreign-target" {
+				t.Fatal("link modified")
+			}
+			return
+		}
+	}
+	t.Fatal("missing managed CLI")
+}

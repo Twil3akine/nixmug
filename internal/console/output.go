@@ -1,0 +1,64 @@
+// Package console defines the shared command help and diagnostic format.
+package console
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+// Usage is the top-level help shown for both executable names.
+const Usage = `NixMug manages CLI tools with Nix and checks for updates across your Mac.
+Use mug or nixmug. Both commands use the same per-user package records.
+
+Inspect software
+  mug list                              Show managed packages and their commands
+  mug list --all [--json] [NAME...]     Include other sources on this Mac
+  mug doctor COMMAND                    Find the executable selected by PATH
+  mug update [--all | NAME...]          Check for updates without applying them
+             [--offline | --registries] [--json]
+
+Manage CLI tools
+  mug setup                             Check Nix or ask before installing it
+  mug install NAME... [--as COMMAND]    Install packages or alias a version
+  mug upgrade [NAME... | --all]         Update managed CLI tools, except pins
+  mug rollback NAME                     Switch to the previous recorded version
+  mug sync                              Rebuild recorded commands and check apps
+  mug run NAME [ARGS...]                Run the recorded package through Nix
+  mug remove NAME...                    Remove managed CLI tools
+
+Migrate a global npm command
+  mug migrate COMMAND [--from ABSOLUTE_BIN_PATH] [--to NIX_ATTRIBUTE] [--apply]
+  Preview by default. Switching requires --from, --apply, and confirmation.
+
+Manage macOS apps
+  mug app help                          Install, import, adopt, sync, or restore
+
+Examples
+  mug doctor codex
+  mug update codex rg
+  mug install nodejs@22 --as node22
+  mug upgrade ripgrep fd
+
+Run mug help to show this page.
+`
+
+// Error prints a diagnostic and an optional underlying error to stderr.
+func Error(message string, err error) {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", message, err)
+	} else {
+		fmt.Fprintln(os.Stderr, message)
+	}
+}
+
+// UsageError prints the error and usage text and returns exit code 2.
+func UsageError(message string) int {
+	fmt.Fprintf(os.Stderr, "%s\n\n%s", message, Usage)
+	return 2
+}
+
+// ShellQuote quotes one argument for display in a shell command.
+func ShellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
