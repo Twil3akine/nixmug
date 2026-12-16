@@ -270,6 +270,90 @@ func TestInventoryCaskHintsSeparateOwnershipAndInstallability(t *testing.T) {
 	}
 }
 
+func TestHomebrewPrefixFindsNpmToolsWithoutDuplicatingFormula(t *testing.T) {
+	home := t.TempDir()
+	bin, _ := addNPMPrefix(t, t.TempDir(), "@example/mug-tool", "tool", "1.2.3")
+	prefix := filepath.Dir(filepath.Dir(bin))
+	t.Setenv("HOMEBREW_PREFIX", prefix)
+	t.Setenv("NPM_CONFIG_PREFIX", "")
+	t.Setenv("npm_config_prefix", "")
+	formula := filepath.Join(prefix, "Cellar", "demo", "2.3.4", "bin", "demo")
+	writeAttributionExecutable(t, formula)
+	if err := os.Symlink(formula, filepath.Join(prefix, "bin", "demo")); err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, it := range appendUserTools(userPaths{Home: home, BinDir: filepath.Join(home, ".local", "bin")}, nil) {
+		if it.Path == filepath.Join(prefix, "bin", "demo") {
+			t.Fatal("discovered a second copy of a Cellar formula")
+		}
+		if it.Path == bin && it.Source == "npm" && it.Name == "@example/mug-tool" {
+			found++
+		}
+	}
+	if found != 1 {
+		t.Fatalf("npm package count: %d", found)
+	}
+}
+
+func TestSecondaryCommandWinsPathForNpmAndCargo(t *testing.T) {
+	for _, src := range []string{"npm", "cargo"} {
+		t.Run(src, func(t *testing.T) {
+			a, b := t.TempDir(), t.TempDir()
+			for _, p := range []string{filepath.Join(a, "one"), filepath.Join(a, "two"), filepath.Join(b, "two")} {
+				testfixture.WriteExecutable(t, p, "#!/bin/sh\nexit 23\n")
+			}
+			t.Setenv("PATH", a+string(os.PathListSeparator)+b)
+			items := []inventoryItem{
+				{Name: "tools", Source: src, Kind: "cli", Path: filepath.Join(a, "one"), Commands: []string{"one", "two"}},
+				{Name: "other", Source: "local", Kind: "cli", Path: filepath.Join(b, "two"), Commands: []string{"two"}},
+			}
+			markInventoryConflicts(items)
+			if !slices.Equal(items[0].Selected, []string{"two"}) || len(items[1].Selected) != 0 {
+				t.Fatal(items)
+			}
+		})
+	}
+}
+
+func TestHomebrewFormulaUsesItsOwnNameRules(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: testfixture.RoundTripper(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.String() != "https://formulae.brew.sh/api/formula/python@3.12.json" {
+			t.Fatal(r.URL)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"versions":{"stable":"3.12.12"}}`))}, nil
+	})}
+	for _, name := range []string{"../bad", "demo?x", "a/b", "x#y", "python@3.12"} {
+		it := inventoryItem{Source: "homebrew-formula", tap: "homebrew/core", Name: name, Version: "3.12.11"}
+		checkRegistryVersion(context.Background(), &it, client, false)
+		if name == "python@3.12" && it.Status != "available" {
+			t.Fatal(it)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("unexpected calls: %d", calls)
+	}
+}
+
+func TestNixStoreFoundBesideStandardNixWithoutPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
+	bin := filepath.Join(home, ".nix-profile", "bin")
+	if err := os.MkdirAll(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ref := "/nix/store/" + strings.Repeat("a", 32) + "-demo-1.2.3"
+	testfixture.WriteExecutable(t, filepath.Join(bin, "nix"), "#!/bin/sh\nexit 1\n")
+	testfixture.WriteExecutable(t, filepath.Join(bin, "nix-store"), "#!/bin/sh\necho "+ref+"\n")
+	got, err := nixStoreReferences(context.Background(), "/nix/store/example")
+	if err != nil || !slices.Equal(got, []string{ref}) {
+		t.Fatalf("references: %v, %v", got, err)
+	}
+}
+
 func TestInventoryRegistryPrivacyAndStoreCompatibility(t *testing.T) {
 	calls := 0
 	client := &http.Client{Transport: testfixture.RoundTripper(func(r *http.Request) (*http.Response, error) {

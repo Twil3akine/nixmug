@@ -36,13 +36,17 @@ func inventoryJSONLimit(path string, value any, limit int64) error {
 	return json.Unmarshal(b, value)
 }
 
-func collectLocalTools(paths userPaths, items []inventoryItem) ([]inventoryItem, []string) {
+func homebrewPrefixes() []string {
 	prefixes := []string{"/opt/homebrew", "/usr/local"}
 	if p := os.Getenv("HOMEBREW_PREFIX"); filepath.IsAbs(p) && p != "/" && !slices.Contains(prefixes, filepath.Clean(p)) {
 		prefixes = append(prefixes, filepath.Clean(p))
 	}
+	return prefixes
+}
+
+func collectLocalTools(paths userPaths, items []inventoryItem) ([]inventoryItem, []string) {
 	var warnings []string
-	for _, prefix := range prefixes {
+	for _, prefix := range homebrewPrefixes() {
 		if _, err := os.Stat(filepath.Join(prefix, "bin", "brew")); err != nil {
 			continue
 		}
@@ -191,14 +195,30 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 			}
 		}
 	}
-	dirs := []string{filepath.Join(home, ".npm-global/bin"), paths.BinDir, filepath.Join(cargo, "bin"), filepath.Join(home, "go/bin"), filepath.Join(home, ".bun/bin"), filepath.Join(home, ".local/share/pnpm"), "/usr/local/bin"}
+	dirs := []string{filepath.Join(home, ".npm-global/bin"), paths.BinDir, filepath.Join(cargo, "bin"), filepath.Join(home, "go/bin"), filepath.Join(home, ".bun/bin"), filepath.Join(home, ".local/share/pnpm")}
+	var cellars, npmOnly []string
+	for _, prefix := range homebrewPrefixes() {
+		bin := filepath.Join(prefix, "bin")
+		if prefix != "/usr/local" && !slices.Contains(dirs, bin) {
+			npmOnly = append(npmOnly, bin)
+		}
+		dirs = append(dirs, bin)
+		if cellar, err := filepath.EvalSymlinks(filepath.Join(prefix, "Cellar")); err == nil {
+			cellars = append(cellars, cellar)
+		}
+	}
 	for _, prefix := range []string{os.Getenv("NPM_CONFIG_PREFIX"), os.Getenv("npm_config_prefix")} {
 		if filepath.IsAbs(prefix) && prefix != "/" {
 			dirs = append(dirs, filepath.Join(prefix, "bin"))
 		}
 	}
 	npm := map[string]int{}
+	visited := map[string]bool{}
 	for _, dir := range dirs {
+		if dir == "" || visited[dir] {
+			continue
+		}
+		visited[dir] = true
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
 			name := e.Name()
@@ -210,7 +230,7 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 				continue
 			}
 			resolved, err := filepath.EvalSymlinks(p)
-			if err != nil {
+			if err != nil || slices.ContainsFunc(cellars, func(root string) bool { return userdir.Within(root, resolved) }) {
 				continue
 			}
 			info, err := os.Stat(resolved)
@@ -235,7 +255,7 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 				items = append(items, inventoryItem{Name: m.Package, Version: m.Version, Commands: []string{name}, Path: p, Kind: "cli", Source: "npm", Next: "Review migration with `mug migrate " + name + "`"})
 				continue
 			}
-			if seen[resolved] || strings.Contains(resolved, ".app/Contents/") || strings.HasPrefix(resolved, "/usr/local/Cellar/") {
+			if slices.Contains(npmOnly, dir) || seen[resolved] || strings.Contains(resolved, ".app/Contents/") {
 				continue
 			}
 			seen[p], seen[resolved] = true, true

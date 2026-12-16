@@ -212,12 +212,17 @@ func markInventoryConflicts(items []inventoryItem) {
 			if !conflicts[cmd] {
 				continue
 			}
-			target, err := filepath.EvalSymlinks(it.Path)
+			path := it.Path
+			if it.Source == "npm" || it.Source == "cargo" {
+				// These records store one bin path for all commands in the package.
+				path = filepath.Join(filepath.Dir(path), cmd)
+			}
+			target, err := filepath.EvalSymlinks(path)
 			if err != nil {
 				continue
 			}
 			for _, candidate := range pathCandidates(cmd) {
-				if candidate.selected && (candidate.path == it.Path || userdir.Within(target, candidate.resolvedPath)) {
+				if candidate.selected && (candidate.path == path || userdir.Within(target, candidate.resolvedPath)) {
 					it.Selected = append(it.Selected, cmd)
 					break
 				}

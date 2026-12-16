@@ -247,6 +247,7 @@ func checkStoreVersion(ctx context.Context, client *http.Client, it *inventoryIt
 }
 
 var publicToolName = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,155}$")
+var formulaName = regexp.MustCompile(`^[a-z0-9][a-z0-9@+._-]{0,155}$`)
 
 func checkRegistryVersion(ctx context.Context, it *inventoryItem, client *http.Client, registries bool) {
 	// npm and uv can be backed by private registries. Never disclose names to
@@ -266,7 +267,7 @@ func checkRegistryVersion(ctx context.Context, it *inventoryItem, client *http.C
 	}
 	switch it.Source {
 	case "homebrew-formula":
-		if it.tap != "homebrew/core" || !cask.ValidToken(it.Name) {
+		if it.tap != "homebrew/core" || !formulaName.MatchString(it.Name) {
 			return
 		}
 		via, endpoint = "Homebrew", "https://formulae.brew.sh/api/formula/"+it.Name+".json"
