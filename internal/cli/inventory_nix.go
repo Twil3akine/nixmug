@@ -164,6 +164,9 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 			Path: record.Output, Commands: uniqueSorted(record.Commands), nixAttr: packageAttribute(name, record),
 			nixRef: packageNixpkgsRef(record), Next: "mug upgrade " + name,
 		}
+		if record.PackageName != "" && record.PackageName != name {
+			it.Aliases = append(it.Aliases, record.PackageName)
+		}
 		if condition, err := packageRecordCondition(name, record); err == nil {
 			switch condition.Kind {
 			case versionConditionExact:

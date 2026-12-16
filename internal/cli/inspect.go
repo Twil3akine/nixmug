@@ -59,15 +59,17 @@ func doctorCommand(command string) int {
 
 	fmt.Printf("%s diagnostics\n", command)
 	recordedPackage, recorded := findCommandOwner(state, command)
-	aliasStatus := "unknown (no NixMug record for this command)"
+	record := state.Packages[recordedPackage]
+	alias := record.Alias
+	if alias == "" {
+		alias = "none"
+	}
 	if recorded {
-		record := state.Packages[recordedPackage]
 		if record.VersionSpec != "" {
-			fmt.Printf("NixMug record: %s (package %s / requested %s / version %s / Nix attribute %s / revision %s / alias: %s)\n", recordedPackage, packageRecordPackageName(recordedPackage, record), record.VersionSpec, record.ResolvedVersion, record.Attribute, record.Revision, record.Alias)
+			fmt.Printf("NixMug record: %s (package %s / requested %s / version %s / Nix attribute %s / revision %s / alias: %s)\n", recordedPackage, packageRecordPackageName(recordedPackage, record), record.VersionSpec, record.ResolvedVersion, record.Attribute, record.Revision, alias)
 		} else {
-			fmt.Printf("NixMug record: %s (revision %s / alias: unknown)\n", recordedPackage, record.Revision)
+			fmt.Printf("NixMug record: %s (revision %s / alias: none)\n", recordedPackage, record.Revision)
 		}
-		aliasStatus = "unknown (no alias information in the record)"
 	} else {
 		fmt.Println("NixMug record: none (command is not registered)")
 	}
@@ -110,6 +112,11 @@ func doctorCommand(command string) int {
 			version = ownerUnknown
 		}
 		packageName := metadata.Package
+		aliasStatus := "unknown"
+		if recorded && metadata.Owner == ownerNixMug && packageName == recordedPackage {
+			packageName = packageRecordPackageName(recordedPackage, record)
+			aliasStatus = alias
+		}
 		if packageName == "" {
 			packageName = ownerUnknown
 		}

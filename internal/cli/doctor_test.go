@@ -44,7 +44,7 @@ func TestMugDoctorShowsAllCandidatesReadOnlyWithoutState(t *testing.T) {
 		"actual path: same executable (#1)",
 		"PATH candidate #3 (later on PATH): " + filepath.Join(third, "codex"),
 		"Source: unknown",
-		"alias: unknown (no NixMug record for this command)",
+		"alias: unknown",
 		"version: unknown",
 		"Conflict: multiple distinct executables are available on PATH",
 		"Next step: ls -l",
@@ -118,12 +118,12 @@ func TestMugDoctorReportsExternalVersionAgainstNixMugRecord(t *testing.T) {
 		t.Fatalf("doctor failed (%d): %s", code, stderr)
 	}
 	for _, want := range []string{
-		"NixMug record: codex (revision " + revOne + " / alias: unknown)",
+		"NixMug record: codex (revision " + revOne + " / alias: none)",
 		"PATH candidate #1 (selected): " + filepath.Join(globalBin, "codex"),
-		"Source: npm / package: codex / alias: unknown (no alias information in the record) / version: 2.3.4",
+		"Source: npm / package: codex / alias: unknown / version: 2.3.4",
 		"Next step: npm ls -g --depth=0 'codex'",
 		"PATH candidate #2 (later on PATH): " + filepath.Join(paths.BinDir, "codex"),
-		"Source: NixMug / package: codex / alias: unknown (no alias information in the record) / version: 0.9.0",
+		"Source: NixMug / package: codex / alias: none / version: 0.9.0",
 		"Mismatch: NixMug record codex does not match the selected PATH candidate",
 		`printf '%s\n' "$PATH"`,
 	} {

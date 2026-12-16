@@ -53,23 +53,27 @@ func install(names []string) int {
 	for _, request := range requests {
 		condition := request.Condition
 		name := installIdentity(request)
+		retry := condition.Name + condition.Requested
+		if request.Alias != "" {
+			retry += " --as " + request.Alias
+		}
 		old, exists := state.Packages[name]
 		if exists {
 			if old.VersionSpec != condition.Requested || old.Alias != request.Alias || (request.Alias != "" && old.PackageName != condition.Name) {
 				console.Error(name+" is already managed with different options and was not installed", errors.New("The requested options differ from the existing NixMug record. Remove the current package and try again."))
 				failed = true
-				retryNames = append(retryNames, name)
+				retryNames = append(retryNames, retry)
 				continue
 			}
 			if err := verifyPackageRoot(paths, name, old); err != nil {
 				console.Error("Could not verify the GC root for "+name, err)
 				failed = true
-				retryNames = append(retryNames, name)
+				retryNames = append(retryNames, retry)
 				continue
 			}
 		}
 		if !exists && latestErr != nil {
-			retryNames = append(retryNames, name)
+			retryNames = append(retryNames, retry)
 			continue
 		}
 		newRecord := old
@@ -80,13 +84,13 @@ func install(names []string) int {
 				if err != nil {
 					console.Error("Failed to build "+name, err)
 					failed = true
-					retryNames = append(retryNames, name)
+					retryNames = append(retryNames, retry)
 					continue
 				}
 			} else if err != nil {
 				console.Error("Could not verify the GC root for "+name, err)
 				failed = true
-				retryNames = append(retryNames, name)
+				retryNames = append(retryNames, retry)
 				continue
 			}
 		} else {
@@ -118,7 +122,7 @@ func install(names []string) int {
 			if buildErr != nil {
 				console.Error("Failed to install "+name, buildErr)
 				failed = true
-				retryNames = append(retryNames, name)
+				retryNames = append(retryNames, retry)
 				continue
 			}
 		}
@@ -131,7 +135,7 @@ func install(names []string) int {
 				console.Error(name+" was not registered", err)
 				printMigrationHints(paths, state, name, commands)
 				failed = true
-				retryNames = append(retryNames, name)
+				retryNames = append(retryNames, retry)
 				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
 				continue
 			}
@@ -143,7 +147,7 @@ func install(names []string) int {
 		if err != nil {
 			console.Error("Could not publish commands for "+name, err)
 			failed = true
-			retryNames = append(retryNames, name)
+			retryNames = append(retryNames, retry)
 			if !exists {
 				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
 			}
@@ -157,7 +161,7 @@ func install(names []string) int {
 			}
 			console.Error("Could not save user state", err)
 			failed = true
-			retryNames = append(retryNames, name)
+			retryNames = append(retryNames, retry)
 			if !exists {
 				_ = forgetRoot(paths, newRecord.Root, newRecord.Output)
 			}

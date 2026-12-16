@@ -16,11 +16,18 @@ func listPackageNames(state lockState, filters []string) ([]string, bool) {
 	var names []string
 	missing := false
 	for _, filter := range filters {
+		found := false
+		for name, record := range state.Packages {
+			if record.PackageName == filter {
+				names = append(names, name)
+				found = true
+			}
+		}
 		if _, ok := state.Packages[filter]; ok {
 			names = append(names, filter)
 		} else if owner, ok := findCommandOwner(state, filter); ok {
 			names = append(names, owner)
-		} else {
+		} else if !found {
 			fmt.Fprintf(os.Stderr, "No managed package or command named %s\n", filter)
 			missing = true
 		}
@@ -59,7 +66,7 @@ func printPackageSummary(out io.Writer, paths userPaths, state lockState, names 
 
 func (record packageRecord) listVersion() string {
 	version := record.displayVersion()
-	if version == "" || version == record.Revision {
+	if version == "" {
 		return ownerUnknown
 	}
 	return version

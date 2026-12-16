@@ -386,6 +386,57 @@ func TestVersionedInstallStoresRequestedAndResolvedVersions(t *testing.T) {
 	assertFakeNixOnly(t, h)
 }
 
+func TestRetryPreservesPinnedAndAliasedRequests(t *testing.T) {
+	h := newMugHarness(t)
+	h.setenv(t, "NIXMUG_TEST_REV", "unavailable")
+	code, _, stderr := h.invoke(t, t.TempDir(), "install", "nodejs@22.1.0", "nodejs@22", "--as", "node22")
+	if code != 1 || !strings.Contains(stderr, "Retry: nixmug install nodejs@22.1.0 nodejs@22 --as node22\n") {
+		t.Fatalf("retry lost a constraint or alias: %d %s", code, stderr)
+	}
+}
+
+func TestPackageNameSelectsAllManagedAliases(t *testing.T) {
+	h := newMugHarness(t)
+	h.setenv(t, "PATH", h.publicBin+string(os.PathListSeparator)+h.fakeBin)
+	dir := t.TempDir()
+	if code, _, err := h.invoke(t, dir, "install", "nodejs@22", "--as", "node22", "nodejs@22.1.0", "--as", "node2210"); code != 0 {
+		t.Fatal(err)
+	}
+	code, out, stderr := h.invoke(t, dir, "list", "nodejs", "node22")
+	if code != 0 || stderr != "" || !strings.Contains(out, "Packages: 2") || !strings.Contains(out, "node2210") {
+		t.Fatalf("package filter failed: %d %s %s", code, out, stderr)
+	}
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Skip host profile discovery while still collecting managed records.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	items, _ := collectNixInventory(ctx, paths, state)
+	matched, missing := selectInventory(items, []string{"nodejs"})
+	if len(missing) != 0 || len(matched) != 2 {
+		t.Fatalf("combined inventory lost the aliases: %v, missing %v", matched, missing)
+	}
+}
+
+func TestDoctorUnaliasedVersion(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	h.setenv(t, "PATH", h.publicBin+string(os.PathListSeparator)+h.fakeBin)
+	if code, _, err := h.invoke(t, dir, "install", "nodejs@22"); code != 0 {
+		t.Fatal(err)
+	}
+	code, out, err := h.invoke(t, dir, "doctor", "node")
+	if code != 0 || err != "" || strings.Count(out, "alias: none") != 2 {
+		t.Fatalf("unexpected alias status: %d %s %s", code, out, err)
+	}
+}
+
 func TestAliasInstallPublishesOnlyMainProgramAndPreservesDefaultPATHCommands(t *testing.T) {
 	h := newMugHarness(t)
 	project, _ := newProjectDirs(t)
@@ -599,7 +650,7 @@ func TestAliasesSyncUpgradeRunAndRemoveIndependently(t *testing.T) {
 		t.Fatalf("run fixed alias = (%d, %q, %q)", code, stdout, stderr)
 	}
 	code, stdout, stderr = h.invoke(t, project, "doctor", "node2210")
-	if code != 0 || !strings.Contains(stdout, "alias: node2210") || !strings.Contains(stdout, "22.1.0") || stderr != "" {
+	if code != 0 || !strings.Contains(stdout, "Source: NixMug / package: nodejs / alias: node2210 / version: 22.1.0") || stderr != "" {
 		t.Fatalf("doctor alias = (%d, %q, %q)", code, stdout, stderr)
 	}
 
