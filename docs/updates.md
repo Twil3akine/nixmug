@@ -1,3 +1,5 @@
+<img src="assets/nixmug.png" width="28" alt="" align="absmiddle"> &nbsp;[NixMug](../README.md) · [CLI](cli.md) · **Updates** · [Mac apps](apps.md)
+
 # Checking for updates
 
 Run `mug update` to see available releases, unexpected differences, and possible duplicates across your Mac. It does not install updates, edit your flake, switch a system generation, or change ownership of a package.

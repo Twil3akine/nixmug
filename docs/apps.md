@@ -1,3 +1,5 @@
+<img src="assets/nixmug.png" width="28" alt="" align="absmiddle"> &nbsp;[NixMug](../README.md) · [CLI](cli.md) · [Updates](updates.md) · **Mac apps**
+
 # Managing Mac apps
 
 NixMug keeps a verified disk image (DMG) in the Nix store so a supported app can be recovered later. The copy you launch stays writable and can use its own updater. App management requires Apple Silicon macOS and a build with cgo.

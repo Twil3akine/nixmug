@@ -1,3 +1,5 @@
+<img src="assets/nixmug.png" width="28" alt="" align="absmiddle"> &nbsp;[NixMug](../README.md) · **CLI** · [Updates](updates.md) · [Mac apps](apps.md)
+
 # Managing CLI tools
 
 NixMug keeps one set of packages per user. The working directory does not affect which packages are installed. `mug` and `nixmug` read the same records.
