@@ -108,7 +108,7 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 	}{
 		{filepath.Join(paths.Home, ".nix-profile"), "nix-profile"},
 		{filepath.Join("/etc/profiles/per-user", currentUser()), "home-manager"},
-		{"/run/current-system/sw", "nix-darwin"},
+		{darwinSystemProfile, "nix-darwin"},
 	}
 	for _, profile := range profileSpecs {
 		if ctx.Err() != nil {

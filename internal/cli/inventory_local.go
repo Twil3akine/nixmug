@@ -131,10 +131,12 @@ func brewInstallations(prefix string) ([]inventoryItem, []string) {
 func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 	home := paths.Home
 	seen := map[string]bool{}
+	managed := map[string]bool{}
 	for _, it := range items {
 		if it.Source == "nixmug" {
 			for _, cmd := range it.Commands {
 				seen[filepath.Join(paths.BinDir, cmd)] = true
+				managed[cmd] = !it.Changed
 			}
 		}
 	}
@@ -226,7 +228,7 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 				continue
 			}
 			p := filepath.Join(dir, name)
-			if seen[p] {
+			if seen[p] || (managed[name] && forwardsToCommand(p, filepath.Join(paths.BinDir, name))) {
 				continue
 			}
 			resolved, err := filepath.EvalSymlinks(p)

@@ -28,6 +28,7 @@ const (
 	ownerUnknown     = "unknown"
 	ownerNixMug      = "NixMug"
 	ownerNixProfile  = "Nix profile"
+	ownerNixDarwin   = "nix-darwin"
 	ownerHomeManager = "Home Manager"
 	ownerHomebrew    = "Homebrew"
 	ownerNPM         = "npm"
@@ -35,8 +36,9 @@ const (
 )
 
 var (
-	npmUnscopedName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
-	npmScopedName   = regexp.MustCompile(`^@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
+	darwinSystemProfile = "/run/current-system/sw"
+	npmUnscopedName     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+	npmScopedName       = regexp.MustCompile(`^@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$`)
 
 	nixStoreHash   = regexp.MustCompile(`^[0123456789abcdfghijklmnpqrsvwxyz]{32}$`)
 	nixPackageName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9+._-]*$`)
@@ -65,8 +67,22 @@ func inspectPathCandidate(paths userPaths, state lockState, candidate pathCandid
 	return unknown
 }
 
+// Follow an explicit forwarding link, never infer ownership from a shared
+// store output. A Nix profile can expose the same executable independently.
+func forwardsToCommand(path, public string) bool {
+	target, err := os.Readlink(path)
+	if err != nil {
+		return false
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(path), target)
+	}
+	return filepath.Clean(target) == public
+}
+
 func nixMugMetadata(paths userPaths, state lockState, command string, candidate pathCandidate) (candidateMetadata, bool) {
-	if paths.BinDir == "" || filepath.Clean(candidate.path) != filepath.Join(paths.BinDir, command) {
+	public := filepath.Join(paths.BinDir, command)
+	if paths.BinDir == "" || (filepath.Clean(candidate.path) != public && !forwardsToCommand(candidate.path, public)) {
 		return candidateMetadata{}, false
 	}
 	var found candidateMetadata
@@ -363,7 +379,9 @@ func validNPMName(name string) bool {
 func nixProfileMetadata(paths userPaths, candidate pathCandidate) (candidateMetadata, bool) {
 	path := filepath.Clean(candidate.path)
 	var profileRoot string
-	if paths.Home != "" {
+	if filepath.Dir(path) == filepath.Join(darwinSystemProfile, "bin") {
+		profileRoot = darwinSystemProfile
+	} else if paths.Home != "" {
 		for _, root := range []string{
 			filepath.Join(paths.Home, ".nix-profile"),
 			filepath.Join(paths.Home, ".local", "state", "nix", "profiles", "profile"),
@@ -396,7 +414,9 @@ func nixProfileMetadata(paths userPaths, candidate pathCandidate) (candidateMeta
 	// nix-darwin's per-user profile can link through a Home Manager output.
 	link, _ := os.Readlink(path)
 	via, _ := nixStoreName(filepath.Dir(filepath.Dir(link)))
-	if hasHomeManagerProfile(path) || strings.HasPrefix(profileName, "home-manager-path") || strings.HasPrefix(profileName, "home-manager-generation") ||
+	if profileRoot == darwinSystemProfile {
+		owner = ownerNixDarwin
+	} else if hasHomeManagerProfile(path) || strings.HasPrefix(profileName, "home-manager-path") || strings.HasPrefix(profileName, "home-manager-generation") ||
 		(via == "home-manager-path" && filepath.Base(filepath.Dir(link)) == "bin") {
 		owner = ownerHomeManager
 	}

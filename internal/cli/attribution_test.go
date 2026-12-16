@@ -60,6 +60,37 @@ func TestInspectPathCandidateNixMugUsesOutputVersionNotRevision(t *testing.T) {
 	}
 }
 
+func TestNixMugForwardingLinkKeepsOwnerWithoutDuplicatingInventory(t *testing.T) {
+	h := newMugHarness(t)
+	installRipgrep(t, h, t.TempDir())
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefix := filepath.Join(h.home, ".npm-global", "bin")
+	if err := os.MkdirAll(prefix, 0700); err != nil {
+		t.Fatal(err)
+	}
+	forward := filepath.Join(prefix, "rg")
+	if err := os.Symlink("../../.local/bin/rg", forward); err != nil {
+		t.Fatal(err)
+	}
+	meta := inspectPathCandidate(paths, state, executableCandidate(t, forward))
+	if meta.Owner != ownerNixMug || meta.Package != "ripgrep" {
+		t.Errorf("missing owner for forwarding link: %+v", meta)
+	}
+	managed := inventoryItem{Name: "ripgrep", Source: "nixmug", Commands: []string{"rg"}}
+	for _, item := range appendUserTools(paths, []inventoryItem{managed}) {
+		if item.Path == forward {
+			t.Errorf("forwarding link created a second installation: %+v", item)
+		}
+	}
+}
+
 func TestInspectPathCandidateNixMugUnknownVersionWhenOutputIsAmbiguous(t *testing.T) {
 	home := t.TempDir()
 	paths := userPaths{Home: home, StateDir: filepath.Join(home, "state"), BinDir: filepath.Join(home, "bin")}
@@ -271,6 +302,40 @@ func TestInspectPathCandidateReadsNixStorePackageAndVersion(t *testing.T) {
 	got := inspectPathCandidate(userPaths{Home: home}, lockState{}, executableCandidate(t, public))
 	if got.Owner != ownerNixProfile || got.Package != "ripgrep" || got.Version != "16.0.0" {
 		t.Fatalf("metadata = %#v, want Nix profile ripgrep 16.0.0", got)
+	}
+}
+
+func TestNixDarwinSystemProfileRequiresStoreEvidence(t *testing.T) {
+	oldRoot := darwinSystemProfile
+	t.Cleanup(func() { darwinSystemProfile = oldRoot })
+	root := t.TempDir()
+	darwinSystemProfile = filepath.Join(root, "run", "current-system", "sw")
+	store := filepath.Join(root, "nix", "store")
+	profile := filepath.Join(store, testNixStoreHash+"-system-path")
+	rg := filepath.Join(store, testNixStoreHash+"-ripgrep-16.0.0", "bin", "rg")
+	writeAttributionExecutable(t, rg)
+	for _, dir := range []string{filepath.Join(profile, "bin"), filepath.Dir(darwinSystemProfile)} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(rg, filepath.Join(profile, "bin", "rg")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(profile, darwinSystemProfile); err != nil {
+		t.Fatal(err)
+	}
+	cmd := filepath.Join(darwinSystemProfile, "bin", "rg")
+	got := inspectPathCandidate(userPaths{}, lockState{}, executableCandidate(t, cmd))
+	if got.Owner != "nix-darwin" || got.Package != "ripgrep" || got.Version != "16.0.0" {
+		t.Errorf("unexpected system profile metadata: %+v", got)
+	}
+	if err := os.Remove(darwinSystemProfile); err != nil {
+		t.Fatal(err)
+	}
+	writeAttributionExecutable(t, cmd)
+	if got := inspectPathCandidate(userPaths{}, lockState{}, executableCandidate(t, cmd)); got.Owner != ownerUnknown {
+		t.Fatalf("ordinary directory labeled as nix-darwin: %+v", got)
 	}
 }
 
