@@ -24,6 +24,7 @@ Manage CLI tools
   mug config [path | init | check]      Locate, create, or validate config.toml
   mug setup                             Check Nix or ask before installing it
   mug install NAME... [--as COMMAND]    Install packages or alias a version
+  mug import NAME... [--apply]          Match CLI tools to your flake.lock
   mug upgrade [NAME... | --all]         Update managed CLI tools, except pins
   mug rollback NAME                     Switch to the previous recorded version
   mug sync [--dry-run]                  Preview or apply config.toml and repair commands

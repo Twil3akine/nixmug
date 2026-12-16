@@ -64,6 +64,20 @@ Filter by a package name, alias, or command. For example, `rg` selects its owner
 
 If an operation on several packages fails partway through, check the per-package messages before retrying. Independent targets can succeed. A nonzero exit code can also indicate cleanup work left after a record was saved.
 
+## Import from an existing Nix setup
+
+Use the nixpkgs revision already pinned by your Mac to move tools without upgrading them.
+
+```sh
+mug import fish git
+mug import fish git --apply
+mug doctor git
+```
+
+The preview reads the direct `nixpkgs` input in `~/.config/nix/flake.lock`. It must point to `github:NixOS/nixpkgs` and be available locally. Each command in the package's default output must resolve to the same file on your current `PATH`. An unrelated executable, a missing command or an occupied destination skips the whole package. Each package is checked independently.
+
+`--apply` registers the matching output, links its commands and updates an existing `config.toml`. Later upgrades follow the NixMug channel. NixMug leaves system declarations, services and login shells in place. Check any absolute paths in your configuration before retiring a previous package declaration. A system login shell still needs a working executable even if the user removes a package.
+
 ## Configuration
 
 Run `mug config init` once to create `~/.config/nixmug/config.toml` from your current CLI and app records. It refuses to replace an existing file. `mug config` or `mug config path` prints the absolute path. You can also create the file yourself.

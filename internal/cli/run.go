@@ -40,6 +40,8 @@ func Run(args []string) int {
 		return setupNix()
 	case "install":
 		return install(args[1:])
+	case "import":
+		return importPackages(args[1:])
 	case "upgrade":
 		if len(args) > 1 && args[1] == "--external" {
 			return externalChanges(args[2:], false)
