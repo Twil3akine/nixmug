@@ -479,6 +479,88 @@ func TestMigrateApplyStopsWhenAnotherCopyWillRemainSelected(t *testing.T) {
 	}
 }
 
+func TestMigrateFailureRestoresOriginalLockFormat(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires ordinary directory permissions")
+	}
+	for _, original := range []string{`{"version":1,"packages":{},"extra":"keep"}`, `{"version":2,"packages":{}}`, `{"version":3,"packages":{}}`} {
+		t.Run(original, func(t *testing.T) {
+			h := newMugHarness(t)
+			bin, target := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")
+			h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+			if err := os.MkdirAll(filepath.Dir(h.stateFile), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(h.stateFile, []byte(original), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(filepath.Dir(bin), 0500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(filepath.Dir(bin), 0700) })
+			code, _, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply")
+			if code == 0 || !strings.Contains(stderr, "Changes were rolled back") {
+				t.Errorf("migration did not recover: %d %s", code, stderr)
+			}
+			if got, err := os.ReadFile(h.stateFile); err != nil || string(got) != original {
+				t.Errorf("original lock changed: %q %v", got, err)
+			}
+			if got, err := os.Readlink(bin); err != nil || got != target {
+				t.Errorf("npm link changed: %q %v", got, err)
+			}
+			if _, err := os.Lstat(filepath.Join(h.publicBin, "codex")); !os.IsNotExist(err) {
+				t.Error("failed migration left a public link")
+			}
+			if matches, err := filepath.Glob(filepath.Join(filepath.Dir(h.stateFile), "codex-*")); err != nil || len(matches) > 0 {
+				t.Errorf("failed migration left GC roots: %v %v", matches, err)
+			}
+		})
+	}
+}
+
+func TestMigrateRemoveFailureUndoesOnlyNewNpmLinks(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires ordinary directory permissions")
+	}
+	for _, mode := range []string{"links", "state", "preexisting"} {
+		t.Run(mode, func(t *testing.T) {
+			h := newMugHarness(t)
+			bin, target := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")
+			h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(bin), h.fakeBin}, string(os.PathListSeparator)))
+			if code, _, stderr := invokeMigrationWithInput(t, h, "yes\n", "migrate", "codex", "--from", bin, "--apply"); code != 0 {
+				t.Fatal(stderr)
+			}
+			dir := filepath.Dir(h.stateFile)
+			if mode == "links" {
+				dir = h.publicBin
+			}
+			if mode == "preexisting" {
+				if err := os.Symlink(target, bin); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chmod(dir, 0500); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
+			if code, _, stderr := h.invoke(t, t.TempDir(), "remove", "codex"); code == 0 || h.lock(t)["codex"] != revOne {
+				t.Fatalf("expected failed remove and intact state: %d %s", code, stderr)
+			}
+			if _, err := os.Stat(filepath.Join(h.publicBin, "codex")); err != nil {
+				t.Fatalf("existing NixMug command lost: %v", err)
+			}
+			got, err := os.Readlink(bin)
+			if mode == "preexisting" {
+				if err != nil || got != target {
+					t.Fatalf("existing npm link lost: %s %v", got, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("failed remove reactivated npm: %s %v", got, err)
+			}
+		})
+	}
+}
+
 func TestMigrateRemoveKeepsNixStateWhenNPMSourceCannotBeRestored(t *testing.T) {
 	h := newMugHarness(t)
 	bin, target := addNPMPrefix(t, t.TempDir(), "codex", "codex", "1.2.3")

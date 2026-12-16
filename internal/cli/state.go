@@ -227,7 +227,12 @@ func saveState(paths userPaths, state lockState) error {
 	if err != nil {
 		return fmt.Errorf("could not encode user state as JSON: %w", err)
 	}
-	data = append(data, '\n')
+	return writeStateFile(paths, append(data, '\n'))
+}
+
+// Write either a newly validated state or the original bytes of a lock
+// already validated by loadState before a migration.
+func writeStateFile(paths userPaths, data []byte) error {
 	file, err := os.CreateTemp(paths.StateDir, ".nixmug.lock-*")
 	if err != nil {
 		return fmt.Errorf("could not create temporary user-state file: %w", err)

@@ -35,8 +35,10 @@ func removePackages(names []string) int {
 			retryNames = append(retryNames, name)
 			continue
 		}
+		restored := false
 		if old.Migration != nil {
-			_, err := ensureMigrationSourceRestored(*old.Migration, os.Geteuid())
+			var err error
+			restored, err = ensureMigrationSourceRestored(*old.Migration, os.Geteuid())
 			if err != nil {
 				console.Error("Cannot safely restore the original npm link for "+name, err)
 				failed = true
@@ -44,8 +46,16 @@ func removePackages(names []string) int {
 				continue
 			}
 		}
+		undoRestore := func() {
+			if restored {
+				if err := removeMigrationSource(*old.Migration, os.Geteuid()); err != nil {
+					console.Error("Could not undo restoration of the npm link for "+name, err)
+				}
+			}
+		}
 		rollback, err := applyPackageLinks(paths, name, &old, packageRecord{}, true)
 		if err != nil {
+			undoRestore()
 			console.Error("Could not remove the published commands for "+name, err)
 			failed = true
 			retryNames = append(retryNames, name)
@@ -56,6 +66,11 @@ func removePackages(names []string) int {
 		if err := saveState(paths, updated); err != nil {
 			if rollbackErr := rollback(); rollbackErr != nil {
 				console.Error("Failed to roll back command links", rollbackErr)
+				if restored {
+					fmt.Fprintf(os.Stderr, "Kept the restored npm link at %s for recovery.\n", old.Migration.Path)
+				}
+			} else {
+				undoRestore()
 			}
 			console.Error("Could not save user state", err)
 			failed = true

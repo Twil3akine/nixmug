@@ -279,10 +279,8 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 		console.Error("Cannot inspect the NixMug destination. No changes were made", err)
 		return 1
 	}
-	stateExisted := true
-	if _, err := os.Lstat(paths.LockFile); errors.Is(err, os.ErrNotExist) {
-		stateExisted = false
-	} else if err != nil {
+	original, err := os.ReadFile(paths.LockFile)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		console.Error("Cannot inspect the NixMug state file. No changes were made", err)
 		return 1
 	}
@@ -331,6 +329,7 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 	target := commandTarget(paths, nixAttribute, newRecord, command)
 	newRecord.Migration = &backup
 	updated := cloneState(state)
+	updated.Version = lockVersion
 	updated.Packages[nixAttribute] = newRecord
 	if err := saveState(paths, updated); err != nil {
 		discardMigrationRoot(paths, nixAttribute, newRecord)
@@ -338,7 +337,7 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 		return 1
 	}
 	if err := os.Symlink(target, publicPath); err != nil {
-		rollbackErr := rollbackMigration(paths, state, updated, stateExisted, newRecord, publicPath, target)
+		rollbackErr := rollbackMigration(paths, original, updated, newRecord, publicPath, target)
 		if rollbackErr != nil {
 			console.Error("Could not create the NixMug link. Automatic recovery was incomplete", errors.Join(err, rollbackErr))
 		} else {
@@ -349,7 +348,7 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 
 	if err := removeMigrationSource(backup, os.Geteuid()); err != nil {
 		if verifyMigrationSourceIdentity(backup, os.Geteuid()) == nil {
-			rollbackErr := rollbackMigration(paths, state, updated, stateExisted, newRecord, publicPath, target)
+			rollbackErr := rollbackMigration(paths, original, updated, newRecord, publicPath, target)
 			if rollbackErr != nil {
 				console.Error("Could not switch the selected npm link. Automatic recovery was incomplete", errors.Join(err, rollbackErr))
 			} else {
@@ -367,7 +366,7 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 			fmt.Fprintf(os.Stderr, "Verification failed after switching. NixMug could not restore the npm link and kept its own link and recovery record. Check the npm path %s and the NixMug path %s. Once recovered, run mug remove %s. Restore error: %v\n", backup.Path, publicPath, console.ShellQuote(nixAttribute), restoreErr)
 			return 1
 		}
-		rollbackErr := rollbackMigration(paths, state, updated, stateExisted, newRecord, publicPath, target)
+		rollbackErr := rollbackMigration(paths, original, updated, newRecord, publicPath, target)
 		if rollbackErr != nil {
 			fmt.Fprintf(os.Stderr, "Verification failed after switching. The original link was restored, but NixMug could not finish rolling back. Check the link at %s and the recovery record at %s. Rollback error: %v\n", publicPath, paths.LockFile, rollbackErr)
 			return 1
@@ -602,7 +601,7 @@ func discardMigrationRoot(paths userPaths, name string, record packageRecord) {
 	}
 }
 
-func rollbackMigration(paths userPaths, oldState, committedState lockState, stateExisted bool, record packageRecord, publicPath, publicTarget string) error {
+func rollbackMigration(paths userPaths, original []byte, committedState lockState, record packageRecord, publicPath, publicTarget string) error {
 	currentState, err := loadState(paths)
 	if err != nil {
 		return fmt.Errorf("cannot inspect current state: %w", err)
@@ -613,8 +612,8 @@ func rollbackMigration(paths userPaths, oldState, committedState lockState, stat
 	if err := removeOwnedLink(publicPath, publicTarget); err != nil {
 		return fmt.Errorf("cannot roll back the NixMug command link: %w", err)
 	}
-	if stateExisted {
-		if err := saveState(paths, oldState); err != nil {
+	if original != nil {
+		if err := writeStateFile(paths, original); err != nil {
 			return fmt.Errorf("cannot restore the previous state: %w", err)
 		}
 	} else {
