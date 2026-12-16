@@ -116,6 +116,53 @@ func setupRestoreFixture(t *testing.T) restoreFixture {
 	return restoreFixture{dir: dir, roots: roots, dest: dest, statePath: statePath, target: target, current: current, previous: previous}
 }
 
+func TestInspectPinnedAppPreservesDirectLocalSourceKindAndRejectsWrongDMG(t *testing.T) {
+	oldVerifier, oldCandidate := appRestoreDMGVerifier, appCandidateInspector
+	t.Cleanup(func() { appRestoreDMGVerifier, appCandidateInspector = oldVerifier, oldCandidate })
+	input := filepath.Join(t.TempDir(), "Rectangle2.0.4.dmg")
+	payload := []byte("verified local DMG")
+	if err := os.WriteFile(input, payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	origin, err := localDMGQuarantineOrigin(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantHash, _, err := hashFileSHA256SHA512(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := appRecord{Name: "direct-com-knollsoft-rectangle", BundleName: "Rectangle.app", SourceURL: origin, SourceKind: "direct-local", Version: "2.0.4", BundleVersion: "2.0.4", BundleID: "com.knollsoft.Rectangle", BundleBuild: "20500", TeamID: "ABCDE12345", MinimumOS: "12.0", Architectures: []string{"arm64"}, DMGSHA256: wantHash, DMGSize: int64(len(payload)), StorePath: "/nix/store/0123456789abcdfghijklmnpqrsvwxyz-rectangle-dmg", BundleCDHash: strings.Repeat("a", 40), BundleDigest: strings.Repeat("b", 64)}
+	appRestoreDMGVerifier = func(path string, d appDistribution) error {
+		if path != rec.StorePath || d.SourceKind != "direct-local" || d.DMGURL != origin {
+			return errors.New("direct-local source identity was lost")
+		}
+		actual, _, err := hashFileSHA256SHA512(input)
+		if err != nil {
+			return err
+		}
+		if actual != d.DMGSHA256 {
+			return errors.New("wrong DMG hash")
+		}
+		return nil
+	}
+	appCandidateInspector = func(path string, got appRecord) (string, string, error) {
+		if path != rec.StorePath || got.SourceKind != "direct-local" {
+			return "", "", errors.New("candidate record lost direct-local source kind")
+		}
+		return rec.BundleCDHash, rec.BundleDigest, nil
+	}
+	if _, _, err := inspectPinnedApp(rec); err != nil {
+		t.Fatalf("valid imported local DMG rejected: %v", err)
+	}
+	if err := os.WriteFile(input, []byte("wrong DMG"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := inspectPinnedApp(rec); err == nil {
+		t.Fatal("wrong local DMG was accepted")
+	}
+}
+
 func testRestoreRecord(version, sha, store string) appRecord {
 	return appRecord{Name: "nani", BundleName: "Nani.app", SourceURL: "https://example.test/nani.dmg", Version: version, BundleVersion: version, BundleID: "jp.kiok.nani", BundleBuild: version, TeamID: "564X7RU5D4", MinimumOS: "12.0", Architectures: []string{"arm64"}, DMGSHA256: sha, DMGSize: 3, StorePath: store}
 }

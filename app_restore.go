@@ -420,7 +420,7 @@ func inspectPinnedApp(rec appRecord) (string, string, error) {
 	if !filepath.IsAbs(rec.StorePath) || !strings.HasPrefix(filepath.Clean(rec.StorePath), "/nix/store/") {
 		return "", "", errors.New("Nix store pathが不正です")
 	}
-	d := appDistribution{Name: rec.Name, BundleName: rec.BundleName, Version: rec.Version, DMGURL: rec.SourceURL, DMGSize: rec.DMGSize, DMGSHA256: rec.DMGSHA256, DMGSHA512: rec.DMGSHA512, BundleID: rec.BundleID, BundleVersion: rec.BundleVersion, BundleBuild: rec.BundleBuild, Architectures: append([]string(nil), rec.Architectures...), MinimumOS: rec.MinimumOS, SignatureTeamID: rec.TeamID, AdHocSignature: rec.AdHoc, SparklePublicKey: rec.SparklePublicKey, SparkleEd25519: rec.SparkleEd25519}
+	d := appDistributionFromRecord(rec)
 	if err := appRestoreDMGVerifier(rec.StorePath, d); err != nil {
 		return "", "", fmt.Errorf("固定DMGが記録と一致しません: %w", err)
 	}
