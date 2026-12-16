@@ -4,7 +4,7 @@
 
 NixMug keeps one set of packages per user. The working directory does not affect which packages are installed. `mug` and `nixmug` read the same records.
 
-Use `mug --version` or `nixmug --version` to see the version and the first eight characters of the Git commit ID, for example `NixMug v0.2.0-dev (a1b2c3d4)`. Development versions end in `-dev`. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
+Use `mug --version` or `nixmug --version` to see the version and the first eight characters of the Git commit ID, for example `NixMug v0.2.0 (a1b2c3d4)`. When Go reports a commit between tags, the CLI adds `untagged` inside the parentheses. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
 
 ## Install from a checkout
 

@@ -88,6 +88,21 @@ This check runs the test binaries for every package with tests. Real Nix resolut
 - Check [the current constraints](REQUIREMENTS.md) and [app catalog requirements](apps/README.md) when adding a provider. Explain the input format, trust checks, network requests, and behavior on failure.
 - Update the relevant guide and verify each example on the platform it targets.
 
+## Release format
+
+Use the Git tag `vMAJOR.MINOR.PATCH` and the title `NixMug vMAJOR.MINOR.PATCH` for every release. Keep work in progress on branches. Set `sourceVersion` in `internal/cli/build.go` to the same version for source archives. Test a clean checkout of the tag in a temporary home and compare `mug --version` with the tag and the first eight characters of the commit ID.
+
+Write release notes in English. Use these level-two headings in order for every release.
+
+| Heading | Include |
+| --- | --- |
+| Overview | What this release helps a user do. |
+| Highlights | User-visible changes and concrete commands. |
+| Install | Requirements and a copyable install command for this exact tag. |
+| Verification | Platform, Go version, checks performed and untested operations. |
+| Known limitations | Compatibility, migration and recovery boundaries. |
+| Links | Tagged documentation, source, commit and a comparison with the previous release when available. |
+
 ## Before a public release
 
 - Check the exact files, Git history, tag metadata, issues, and release notes that will become public. Look for personal email addresses, machine-specific paths, credentials, and private links.

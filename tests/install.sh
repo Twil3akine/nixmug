@@ -66,7 +66,7 @@ done
 
 /bin/sh < "$source_dir/install.sh"
 installed_version=$(mug --version)
-printf '%s\n' "$installed_version" | grep -Eq '^NixMug v[0-9]+\.[0-9]+\.[0-9]+-dev$'
+printf '%s\n' "$installed_version" | grep -Eq '^NixMug v[0-9]+\.[0-9]+\.[0-9]+$'
 test "$(nixmug --version)" = "$installed_version"
 test -z "$(ls -A "$TMPDIR")"
 test ! -e "$HOME/.local/share/nixmug/nixmug.lock"
