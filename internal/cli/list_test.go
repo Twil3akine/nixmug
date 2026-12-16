@@ -35,7 +35,7 @@ func TestListSummaryAndFocusedDetails(t *testing.T) {
 	}
 	for _, flag := range []string{"--verbose", "-v"} {
 		code, out, err = h.invoke(t, dir, "list", flag, "rg")
-		if code != 0 || err != "" || !strings.Contains(out, revOne) || !strings.Contains(out, filepath.Join(h.publicBin, "rg")) || strings.Contains(out, "node22") {
+		if code != 0 || err != "" || !strings.Contains(out, revOne) || !strings.Contains(out, "~/.local/bin") || !strings.Contains(out, "mug doctor rg") || strings.Contains(out, "node22") {
 			t.Fatalf("focused %s: %d %q %q", flag, code, out, err)
 		}
 	}
@@ -67,6 +67,12 @@ func TestListOnlyWarnsWhenTheManagedExecutableIsNotSelected(t *testing.T) {
 		if code != 0 || err != "" || strings.Contains(out, "mug doctor rg") != warn || strings.Contains(out, "PATH mismatch") != warn {
 			t.Fatalf("want warning %v, got %d %q %q", warn, code, out, err)
 		}
+		for _, args := range [][]string{{"list", "-v", "rg"}, {"doctor", "rg"}} {
+			code, out, err := h.invoke(t, dir, args...)
+			if code != 0 || err != "" || strings.Contains(strings.ToLower(out), "mismatch") != warn {
+				t.Fatalf("%v: want warning %v, got %d %q %q", args, warn, code, out, err)
+			}
+		}
 	}
 	check(h.publicBin, other, false)
 	check(other, h.publicBin, false)
@@ -83,6 +89,76 @@ func TestListOnlyWarnsWhenTheManagedExecutableIsNotSelected(t *testing.T) {
 	check(h.publicBin, h.fakeBin, true)
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("list ran the executable")
+	}
+}
+
+func TestVerboseGroupsMatchingCommandsAndSeparatesShadowedHelpers(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	if code, _, err := h.invoke(t, dir, "install", "nodejs"); code != 0 {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	shadow := t.TempDir()
+	for _, cmd := range []string{"node", "npm", "npx"} {
+		if err := os.Symlink(filepath.Join(h.publicBin, cmd), filepath.Join(other, cmd)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.setenv(t, "PATH", strings.Join([]string{shadow, h.publicBin, other}, string(os.PathListSeparator)))
+	list := func() string {
+		t.Helper()
+		code, out, err := h.invoke(t, dir, "list", "-v", "node")
+		if code != 0 || err != "" || strings.Contains(out, h.store) || strings.Contains(out, h.home) {
+			t.Fatalf("verbose list: %d %q %q", code, out, err)
+		}
+		return strings.Join(strings.Fields(out), " ")
+	}
+	out := list()
+	if !strings.Contains(out, "Commands node, npm, npx") || strings.Count(out, "Active") != 1 ||
+		strings.Count(out, "Same as 1") != 1 || strings.Contains(out, "mismatch") {
+		t.Fatalf("identical PATH entries not grouped: %s", out)
+	}
+	testfixture.WriteExecutable(t, filepath.Join(shadow, "npm"), "#!/bin/sh\nexit 1\n")
+	out = list()
+	for _, want := range []string{"Commands node, npx", "Commands npm", "1 Active unknown unknown " + shadow, "2 Other", "3 Same as 2", "mug doctor npm"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in %s", want, out)
+		}
+	}
+	if strings.Count(out, "PATH mismatch") != 1 || strings.Count(out, "Active") != 2 {
+		t.Fatalf("unexpected candidate groups: %s", out)
+	}
+	if err := os.Remove(filepath.Join(shadow, "npm")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(other, "npx")); err != nil {
+		t.Fatal(err)
+	}
+	if out := list(); !strings.Contains(out, "Commands node, npm #") || !strings.Contains(out, "Commands npx #") || strings.Contains(out, "mismatch") {
+		t.Fatalf("different fallback paths were hidden: %s", out)
+	}
+}
+
+func TestVerbosePreservesAliasAndNonExecutableCandidates(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	if code, _, err := h.invoke(t, dir, "install", "nodejs@22", "--as", "node22"); code != 0 {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "node22"), []byte("not a command"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h.setenv(t, "PATH", other+string(os.PathListSeparator)+h.publicBin)
+	code, out, err := h.invoke(t, dir, "list", "-v", "node22")
+	if code != 0 || err != "" || strings.Contains(out, "mismatch") {
+		t.Fatalf("verbose list: %d %q %q", code, out, err)
+	}
+	for _, want := range []string{"node22 22.24.0", "Package nodejs@22 (Nix attribute nodejs_22)", "1 Not executable", "2 Active 22.24.0 NixMug"} {
+		if !strings.Contains(strings.Join(strings.Fields(out), " "), want) {
+			t.Fatalf("missing %q in %s", want, out)
+		}
 	}
 }
 

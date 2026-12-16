@@ -96,7 +96,6 @@ func upgrade(names []string) int {
 		latest, latestOK := latestByRef[ref]
 		if !latestOK {
 			console.Error("Could not check the nixpkgs branch for "+name, latestErrors[ref])
-			printManagedPackagePathStatus(paths, state, name)
 			failed = true
 			retryNames = append(retryNames, name)
 			continue
@@ -253,7 +252,7 @@ func upgrade(names []string) int {
 	}
 	reportRetry("upgrade", retryNames)
 	for _, name := range known {
-		printManagedPackagePathStatus(paths, state, name)
+		printManagedPackagePathStatus(paths, state, name, true)
 	}
 	return exitCode(failed)
 }

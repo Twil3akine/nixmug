@@ -58,46 +58,41 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 	if code != 0 {
 		t.Fatalf("list with NixMug first failed (%d): %s", code, stderr)
 	}
-	if !strings.Contains(stdout, "PATH candidate #1 (selected, executable): "+filepath.Join(h.publicBin, "rg")) ||
-		!strings.Contains(stdout, "source: NixMug / package: ripgrep / version: unknown") ||
-		strings.Contains(stdout, "Mismatch:") {
+	normalized := func(output string) string {
+		return strings.Join(strings.Fields(output), " ")
+	}
+	if !strings.Contains(normalized(stdout), "1 Active unknown NixMug ~/.local/bin") ||
+		strings.Contains(stdout, "mismatch") {
 		t.Fatalf("list did not recognize the recorded NixMug candidate:\n%s", stdout)
 	}
 
 	path := strings.Join([]string{npmBin, h.publicBin, h.fakeBin}, string(os.PathListSeparator))
 	h.setenv(t, "PATH", path)
+	checkMismatch := func(output string) {
+		t.Helper()
+		for _, want := range []string{
+			"1 Active 15.2.3 npm " + npmBin,
+			"2 Other unknown NixMug ~/.local/bin",
+			"PATH mismatch for ripgrep",
+			"mug doctor rg",
+		} {
+			if !strings.Contains(normalized(output), want) {
+				t.Fatalf("output omitted %q:\n%s", want, output)
+			}
+		}
+	}
 
 	code, stdout, stderr = h.invoke(t, workDir, "list", "--verbose")
-	if code != 0 {
-		t.Fatalf("list failed (%d): %s", code, stderr)
+	if code != 0 || !strings.Contains(stdout, "nixpkgs-unstable @ "+revOne) {
+		t.Fatalf("list failed (%d): %s %s", code, stdout, stderr)
 	}
-	for _, want := range []string{
-		"ripgrep\tNixMug record revision: " + revOne,
-		"PATH candidate #1 (selected, executable): " + filepath.Join(npmBin, "rg"),
-		"source: npm / package: ripgrep / version: 15.2.3",
-		"Mismatch: NixMug record ripgrep",
-		"Next step: mug doctor rg",
-	} {
-		if !strings.Contains(stdout, want) {
-			t.Fatalf("list output omitted %q:\n%s", want, stdout)
-		}
-	}
+	checkMismatch(stdout)
 
 	code, stdout, stderr = h.invoke(t, workDir, "upgrade", "ripgrep")
-	if code != 0 {
-		t.Fatalf("no-op upgrade failed (%d): %s", code, stderr)
+	if code != 0 || !strings.Contains(stdout, "ripgrep is up to date ("+shortRevision(revOne)+")") {
+		t.Fatalf("no-op upgrade failed (%d): %s %s", code, stdout, stderr)
 	}
-	for _, want := range []string{
-		"ripgrep is up to date (" + shortRevision(revOne) + ")",
-		"PATH candidate #1 (selected, executable): " + filepath.Join(npmBin, "rg"),
-		"version: 15.2.3",
-		"Mismatch: NixMug record ripgrep",
-		"Next step: mug doctor rg",
-	} {
-		if !strings.Contains(stdout, want) {
-			t.Fatalf("no-op upgrade output omitted %q:\n%s", want, stdout)
-		}
-	}
+	checkMismatch(stdout)
 	if got := h.lock(t)["ripgrep"]; got != revOne {
 		t.Fatalf("no-op upgrade changed revision to %q", got)
 	}
@@ -113,9 +108,5 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 	if !strings.Contains(stdout, "ripgrep upgraded") {
 		t.Fatalf("upgrade did not report a changed output:\n%s", stdout)
 	}
-	if !strings.Contains(stdout, "PATH candidate #1 (selected, executable): "+filepath.Join(npmBin, "rg")) ||
-		!strings.Contains(stdout, "version: 15.2.3") ||
-		!strings.Contains(stdout, "Mismatch: NixMug record ripgrep") {
-		t.Fatalf("successful upgrade did not report PATH mismatch and selected version:\n%s", stdout)
-	}
+	checkMismatch(stdout)
 }

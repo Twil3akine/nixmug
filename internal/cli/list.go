@@ -34,17 +34,14 @@ func printPackageSummary(out io.Writer, paths userPaths, state lockState, names 
 	total := 0
 	for _, name := range names {
 		record := state.Packages[name]
-		version := record.displayVersion()
-		if version == "" || version == record.Revision {
-			version = "unknown"
-		}
+		version := record.listVersion()
 		pkg := packageRecordPackageName(name, record) + record.VersionSpec
 		fmt.Fprintf(table, "%s\t%s\t%s", pkg, version, commandSummary(name, record))
 		total += len(record.Commands)
 
 		var issues []string
 		for _, command := range record.Commands {
-			if !managedCommandSelected(paths, state, name, command) {
+			if !managedCommandSelected(paths, state, name, command, pathCandidates(command)) {
 				issues = append(issues, command)
 			}
 		}
@@ -58,6 +55,14 @@ func printPackageSummary(out io.Writer, paths userPaths, state lockState, names 
 	}
 	table.Flush()
 	fmt.Fprintf(out, "\nPackages: %d  Commands: %d  ·  Details: mug list -v [NAME]\n", len(names), total)
+}
+
+func (record packageRecord) listVersion() string {
+	version := record.displayVersion()
+	if version == "" || version == record.Revision {
+		return ownerUnknown
+	}
+	return version
 }
 
 func commandSummary(name string, record packageRecord) string {
@@ -77,9 +82,9 @@ func commandSummary(name string, record packageRecord) string {
 
 // A second link to the same executable is common after a migration.
 // Only flag the command when the managed file is missing or another file wins.
-func managedCommandSelected(paths userPaths, state lockState, name, command string) bool {
+func managedCommandSelected(paths userPaths, state lockState, name, command string, candidates []pathCandidate) bool {
 	selected := -1
-	for i, candidate := range pathCandidates(command) {
+	for i, candidate := range candidates {
 		if candidate.selected {
 			selected = i
 		} else if selected < 0 || candidate.sameAs != selected {

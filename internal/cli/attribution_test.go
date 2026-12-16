@@ -274,6 +274,35 @@ func TestInspectPathCandidateReadsNixStorePackageAndVersion(t *testing.T) {
 	}
 }
 
+func TestNixDarwinProfileThroughHomeManager(t *testing.T) {
+	root := t.TempDir()
+	store := filepath.Join(root, "nix", "store")
+	hm := filepath.Join(store, testNixStoreHash+"-home-manager-path", "bin", "codex")
+	profile := filepath.Join(store, testNixStoreHash+"-user-environment")
+	profiles := filepath.Join(root, "etc", "profiles", "per-user")
+	pkg := filepath.Join(store, testNixStoreHash+"-codex-0.175.0", "bin", "codex")
+	writeAttributionExecutable(t, pkg)
+	for _, dir := range []string{filepath.Dir(hm), filepath.Join(profile, "bin"), profiles} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, target := range map[string]string{
+		hm:                                     pkg,
+		filepath.Join(profile, "bin", "codex"): hm,
+		filepath.Join(profiles, "test"):        profile,
+	} {
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	candidate := executableCandidate(t, filepath.Join(profiles, "test", "bin", "codex"))
+	got := inspectPathCandidate(userPaths{}, lockState{}, candidate)
+	if got.Owner != ownerHomeManager || got.Package != "codex" || got.Version != "0.175.0" {
+		t.Fatalf("Home Manager origin not recognized: %#v", got)
+	}
+}
+
 func TestInspectPathCandidateDoesNotConfuseProfileOutputsOrAppBundles(t *testing.T) {
 	home := t.TempDir()
 	store := filepath.Join(t.TempDir(), "nix", "store")

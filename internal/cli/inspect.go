@@ -45,73 +45,6 @@ func listPackages(args []string) int {
 	return exitCode(missing)
 }
 
-func printPackageDetails(paths userPaths, state lockState, names []string) {
-	for _, name := range names {
-		record := state.Packages[name]
-		fmt.Printf("%s\tNixMug record revision: %s\t%s", name, record.Revision, strings.Join(record.Commands, ","))
-		if record.VersionSpec != "" {
-			fmt.Printf("\tpackage: %s\trequested: %s\tversion: %s\tNix attribute: %s", packageRecordPackageName(name, record), record.VersionSpec, record.ResolvedVersion, record.Attribute)
-		}
-		fmt.Println()
-		printManagedPackagePathStatus(paths, state, name)
-	}
-}
-
-func printManagedPackagePathStatus(paths userPaths, state lockState, packageName string) {
-	record, exists := state.Packages[packageName]
-	if !exists {
-		return
-	}
-	for _, command := range record.Commands {
-		candidates := pathCandidates(command)
-		selectedMatchesRecord := false
-		if len(candidates) == 0 {
-			fmt.Printf("\t%s\tPATH candidates: none\n", command)
-		} else {
-			for i, candidate := range candidates {
-				selection := "later"
-				if candidate.selected {
-					selection = "selected"
-				}
-				stateLabel := "unknown"
-				switch candidate.state {
-				case pathCandidateNonExecutable:
-					stateLabel = "not executable"
-				case pathCandidateExecutable:
-					stateLabel = "executable"
-				}
-				metadata := inspectPathCandidate(paths, state, candidate)
-				version := metadata.Version
-				if version == "" {
-					version = ownerUnknown
-				}
-				packageName := metadata.Package
-				if packageName == "" {
-					packageName = ownerUnknown
-				}
-				fmt.Printf("\t%s\tPATH candidate #%d (%s, %s): %s / source: %s / package: %s / version: %s",
-					command, i+1, selection, stateLabel, candidate.path, metadata.Owner, packageName, version)
-				if candidate.state == pathCandidateExecutable {
-					if candidate.sameAs >= 0 {
-						fmt.Printf(" / same executable: #%d", candidate.sameAs+1)
-					} else {
-						fmt.Printf(" / actual path: %s", candidate.resolvedPath)
-					}
-				}
-				fmt.Println()
-				if candidate.selected {
-					selectedMatchesRecord = candidate.state == pathCandidateExecutable && metadata.Owner == ownerNixMug && metadata.Package == packageName
-				}
-			}
-		}
-		if !selectedMatchesRecord {
-			fmt.Printf("\t%s\tMismatch: NixMug record %s (revision %s) does not match the selected executable on PATH. Check both paths\n", command, packageName, record.Revision)
-			fmt.Printf("\t%s\tNext step: mug doctor %s\n", command, command)
-			fmt.Printf("\t%s\tPATH order: printf '%%s\\n' \"$PATH\"\n", command)
-		}
-	}
-}
-
 func doctorCommand(command string) int {
 	paths, err := pathsForUser()
 	if err != nil {
@@ -150,8 +83,6 @@ func doctorCommand(command string) int {
 		return 0
 	}
 
-	selectedOwner := ownerUnknown
-	selectedPackage := ""
 	distinctExecutables := 0
 	for i, candidate := range candidates {
 		selected := "later on PATH"
@@ -185,16 +116,12 @@ func doctorCommand(command string) int {
 		fmt.Printf("  Source: %s / package: %s / alias: %s / version: %s\n", metadata.Owner, packageName, aliasStatus, version)
 		fmt.Printf("  Evidence: %s\n", metadata.Evidence)
 		fmt.Printf("  Next step: %s\n", candidateCheckCommand(metadata, candidate))
-		if candidate.selected {
-			selectedOwner = metadata.Owner
-			selectedPackage = metadata.Package
-		}
 	}
 
 	if distinctExecutables > 1 {
 		fmt.Println("Conflict: multiple distinct executables are available on PATH")
 	}
-	if recorded && (selectedOwner != ownerNixMug || selectedPackage != recordedPackage) {
+	if recorded && !managedCommandSelected(paths, state, recordedPackage, command, candidates) {
 		fmt.Printf("Mismatch: NixMug record %s does not match the selected PATH candidate\n", recordedPackage)
 		fmt.Printf("Next step: printf '%%s\\n' \"$PATH\" to check the order, and adjust your shell PATH if needed\n")
 	}

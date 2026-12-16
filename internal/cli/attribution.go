@@ -88,7 +88,10 @@ func nixMugMetadata(paths userPaths, state lockState, command string, candidate 
 			return candidateMetadata{}, false
 		}
 		metadata := candidateMetadata{Owner: ownerNixMug, Package: name, Evidence: "The NixMug record and public link point to the same executable"}
-		metadata.Version = record.ResolvedVersion
+		metadata.Version = record.displayVersion()
+		if metadata.Version == record.Revision {
+			metadata.Version = ""
+		}
 		if metadata.Version == "" {
 			metadata.Version = nixOutputVersion(name, resolved)
 		}
@@ -374,7 +377,11 @@ func nixProfileMetadata(paths userPaths, candidate pathCandidate) (candidateMeta
 	}
 	owner := ownerNixProfile
 	profileName, _ := nixStoreName(resolvedProfile)
-	if hasHomeManagerProfile(path) || strings.HasPrefix(profileName, "home-manager-path") || strings.HasPrefix(profileName, "home-manager-generation") {
+	// nix-darwin's per-user profile can link through a Home Manager output.
+	link, _ := os.Readlink(path)
+	via, _ := nixStoreName(filepath.Dir(filepath.Dir(link)))
+	if hasHomeManagerProfile(path) || strings.HasPrefix(profileName, "home-manager-path") || strings.HasPrefix(profileName, "home-manager-generation") ||
+		(via == "home-manager-path" && filepath.Base(filepath.Dir(link)) == "bin") {
 		owner = ownerHomeManager
 	}
 	metadata := candidateMetadata{Owner: owner, Evidence: "The PATH profile points into the Nix store, and the candidate executable was verified"}

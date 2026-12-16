@@ -56,7 +56,7 @@ mug list -v codex
 mug list --verbose
 ```
 
-Filter by a package name, alias, or command. For example, `rg` selects its owner, `ripgrep`. The verbose view shows revisions, full paths, and every candidate. Use [`mug list --all`](updates.md) to include other managers.
+Filter by a package name, alias, or command. For example, `rg` selects its owner, `ripgrep`. The verbose view groups commands that have the same PATH entries, versions, and sources. `Active` marks the executable your shell finds first. `Same as 1` means the entry points to the same file as row 1, while `Other` marks a different executable. Use `mug doctor COMMAND` for full paths and evidence, or [`mug list --all`](updates.md) to include other managers.
 
 `mug run` uses the recorded Nix attribute and revision. Invoking `rg` directly uses your shell's command resolution. `mug doctor rg` examines executable files in `PATH` order without running any candidate. A shell alias, function, or cached path can still affect what you run. Use `type -a rg` in the affected terminal to check those cases.
 
