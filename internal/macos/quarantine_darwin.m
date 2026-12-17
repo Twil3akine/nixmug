@@ -3,6 +3,17 @@
 #include <errno.h>
 #include <sys/stdio.h>
 
+int nqTrashBundle(const char *path) {
+    @autoreleasepool {
+        NSString *file = [NSString stringWithUTF8String:path];
+        if (file == nil) return -1;
+        NSURL *url = [NSURL fileURLWithPath:file isDirectory:YES];
+        NSError *error = nil;
+        if ([[NSFileManager defaultManager] trashItemAtURL:url resultingItemURL:NULL error:&error]) return 0;
+        return error.code == 0 ? -1 : (int)error.code;
+    }
+}
+
 int nqSetQuarantine(const char *path, const char *sourceURL) {
     @autoreleasepool {
         NSString *filePath = [NSString stringWithUTF8String:path];

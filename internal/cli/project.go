@@ -126,12 +126,12 @@ func projectCommand(args []string) int {
 		if all {
 			return upgradeSelected(paths, state, nil, true)
 		}
+		if cmd == "remove" {
+			return removeSelected(paths, state, rest, preview)
+		}
 		valid, failed := validateNames(rest, validTarget)
 		if failed || len(valid) == 0 {
 			return console.UsageError(projectHelp)
-		}
-		if cmd == "remove" {
-			return removeSelected(paths, state, valid, preview)
 		}
 		return upgradeSelected(paths, state, valid, false)
 	case "rollback":

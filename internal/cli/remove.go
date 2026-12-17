@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,7 @@ func removeOptions(args []string) (names []string, preview, invalid bool) {
 		switch {
 		case arg == "--dry-run" && !preview:
 			preview = true
-		case !validTarget(arg):
+		case !validTarget(arg) && !validAppFilter(arg):
 			return nil, false, true
 		default:
 			names = append(names, arg)
@@ -24,16 +25,116 @@ func removeOptions(args []string) (names []string, preview, invalid bool) {
 }
 
 func removePackages(args []string) int {
-	names, preview, invalid := removeOptions(args)
+	var kind string
+	var rest []string
+	for _, arg := range args {
+		if kind == "" && (arg == "--app" || arg == "--cli") {
+			kind = arg
+			continue
+		}
+		rest = append(rest, arg)
+	}
+	names, preview, invalid := removeOptions(rest)
 	if invalid {
-		return console.UsageError("usage: mug remove NAME... [--dry-run]")
+		return console.UsageError("usage: mug remove [--app | --cli] NAME... [--dry-run]")
 	}
 	paths, unlock, state, code := openPackages(preview)
 	if code != 0 {
 		return code
 	}
 	defer unlock()
-	return removeSelected(paths, state, names, preview)
+	if kind == "--cli" {
+		return removeSelected(paths, state, names, preview)
+	}
+	apps, err := managedApps(paths)
+	if err != nil {
+		console.Error("Cannot verify app targets. Use --cli for CLI tools only", err)
+		return 1
+	}
+	var tools []string
+	var selected []managedApp
+	seen := map[string]bool{}
+	for _, name := range names {
+		found := matchingApps(apps, name)
+		if kind != "--app" && len(found) == 0 {
+			tools = append(tools, name)
+			continue
+		}
+		if kind == "" && overlapsCLI(state, paths.config, name) {
+			return console.UsageError(name + " matches a CLI tool and a Mac app. Choose --cli or --app.")
+		}
+		app, err := appChoice(found, name)
+		if err != nil {
+			console.Error("Cannot select app", err)
+			return 1
+		}
+		key := app.section + "/" + app.name
+		if !seen[key] {
+			selected = append(selected, app)
+			seen[key] = true
+		}
+	}
+	if len(selected) == 0 {
+		return removeSelected(paths, state, tools, preview)
+	}
+	if len(tools) != 0 {
+		if _, err := resolvePackages(state, tools); err != nil {
+			console.Error("Cannot remove", err)
+			return 1
+		}
+	}
+	var output io.Writer = io.Discard
+	if preview {
+		output = os.Stdout
+	}
+	if preview || len(selected) > 1 || len(tools) > 0 {
+		for _, app := range selected {
+			if err := removeApp(paths, app, true, output); err != nil {
+				console.Error("Cannot remove "+app.title, err)
+				return 1
+			}
+		}
+	}
+	if len(tools) > 0 && removeSelected(paths, state, tools, preview) != 0 {
+		return 1
+	}
+	if preview {
+		if len(tools) == 0 {
+			fmt.Println("Preview only. No changes made.")
+		}
+		return 0
+	}
+	for _, app := range selected {
+		if err := removeApp(paths, app, false, os.Stdout); err != nil {
+			console.Error("Cannot remove "+app.title, err)
+			return 1
+		}
+	}
+	return 0
+}
+
+func overlapsCLI(state lockState, cfg *userConfig, name string) bool {
+	if len(packageMatches(state, name, false)) > 0 {
+		return true
+	}
+	for key, rec := range state.Packages {
+		if strings.EqualFold(name, key) {
+			return true
+		}
+		for _, cmd := range rec.Commands {
+			if strings.EqualFold(name, cmd) {
+				return true
+			}
+		}
+	}
+	if cfg != nil {
+		for key := range cfg.packages {
+			if strings.EqualFold(name, key) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func checkRemoval(paths userPaths, state lockState, name string, preview bool) error {
@@ -77,7 +178,10 @@ func checkRemoval(paths userPaths, state lockState, name string, preview bool) e
 				fmt.Printf("  Keep external file  %s\n", path)
 			}
 		}
-		fmt.Printf("  Would remove %s (%s) and release its Nix roots. Commands: %s\n", name, old.listVersion(), strings.Join(links, ", "))
+		fmt.Printf("  Would remove %s (%s) and release its Nix roots.\n", name, old.listVersion())
+		if len(links) > 0 {
+			fmt.Println("  Remove commands  " + strings.Join(links, ", "))
+		}
 	}
 	return nil
 }

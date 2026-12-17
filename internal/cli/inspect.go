@@ -11,13 +11,15 @@ import (
 	"nixmug/internal/macapp"
 )
 
-func listPackages(args []string) int {
+func listPackages(args []string) int { return listManaged(args, false) }
+
+func listManaged(args []string, appsOnly bool) int {
 	verbose := len(args) > 0 && (args[0] == "--verbose" || args[0] == "-v")
 	if verbose {
 		args = args[1:]
 	}
 	for _, name := range args {
-		if !validTarget(name) {
+		if !validAppFilter(name) {
 			return console.UsageError("use list [--verbose] [NAME...] or list --all [--json] [NAME...]")
 		}
 	}
@@ -31,31 +33,70 @@ func listPackages(args []string) int {
 		console.Error("Could not read NixMug state", err)
 		return 1
 	}
-	if len(args) == 0 && len(state.Packages) == 0 {
-		fmt.Println("No packages are installed")
+	paths.config, err = readConfig(paths)
+	if err != nil {
+		console.Error("Cannot read configuration", err)
+		return 1
 	}
-	names, missing := listPackageNames(state, args)
-	if verbose {
-		printPackageDetails(paths, state, names)
-	} else if len(names) > 0 {
-		printPackageSummary(os.Stdout, paths, state, names)
+	cfg := paths.config
+	apps, appErr := managedApps(paths)
+	missing := false
+	if appErr != nil {
+		console.Error("Cannot list app records", appErr)
+		missing = true
 	}
-	if len(args) == 0 {
+	var names []string
+	showApps := len(args) == 0
+	if len(args) == 0 && !appsOnly {
+		names = sortedNames(state.Packages)
+	}
+	for _, filter := range args {
+		var matches []string
+		if !appsOnly {
+			matches = packageMatches(state, filter, true)
+		}
+		names = append(names, matches...)
+		if len(matchingApps(apps, filter)) > 0 {
+			showApps = true
+		} else if len(matches) == 0 {
+			fmt.Fprintf(os.Stderr, "No managed package, command or app named %s\n", filter)
+			missing = true
+		}
+	}
+	names = uniqueSorted(names)
+	if len(names) > 0 {
+		if verbose {
+			printPackageDetails(paths, state, names)
+		} else {
+			printPackageSummary(os.Stdout, paths, state, names)
+		}
+	}
+	if showApps {
+		listApplications(apps, args, verbose)
+	}
+	if appsOnly && len(args) == 0 {
+		if verbose {
+			return macapp.Run([]string{"list"})
+		}
+		if len(apps) == 0 && appErr == nil {
+			fmt.Println("No managed Mac apps.")
+		}
+		if code := macapp.PrintCatalog(); code != 0 {
+			return code
+		}
+		fmt.Println("Details and checks: mug app list -v")
+	}
+	if len(args) == 0 && !appsOnly {
+		if len(names) == 0 && len(apps) == 0 && appErr == nil {
+			fmt.Println("No packages are installed")
+		}
 		if verbose {
 			macapp.Audit()
-		} else {
-			macapp.AuditSummary()
-		}
-		cfg, err := readConfig(paths)
-		if err != nil {
-			console.Error("Cannot list configured providers", err)
-			return 1
+		} else if len(apps) > 0 {
+			fmt.Println("Check running apps and archives: mug app list -v")
 		}
 		if cfg != nil && len(cfg.installers) > 0 {
 			fmt.Printf("\nRecovery packages: %d  ·  Details: mug pkg list\n", len(cfg.installers))
-		}
-		if cfg != nil && len(cfg.storeApps) > 0 {
-			fmt.Printf("App Store: %d  ·  Details: mug store list\n", len(cfg.storeApps))
 		}
 		if cfg != nil && len(cfg.providers) > 0 {
 			counts := make(map[string]int)
@@ -90,6 +131,9 @@ func doctorCommand(command string) int {
 			return 1
 		}
 		r := state.Packages[matches[0]]
+		if len(r.Commands) == 0 {
+			return console.UsageError(command + " publishes no commands")
+		}
 		if !slices.Contains(r.Commands, command) {
 			commands := r.Commands
 			if slices.Contains(commands, r.MainProgram) {

@@ -165,7 +165,7 @@ func selectInventory(items []inventoryItem, names []string) ([]inventoryItem, []
 	for _, it := range items {
 		keys := []string{it.Name, it.BundleID, it.cask}
 		if it.Kind == "app" {
-			keys = append(keys, filepath.Base(it.Path), strings.TrimSuffix(filepath.Base(it.Path), ".app"))
+			keys = append(keys, appKeys(strings.TrimSuffix(filepath.Base(it.Path), ".app"), it.BundleID)...)
 		}
 		keys = append(keys, it.Aliases...)
 		keys = append(keys, it.Commands...)

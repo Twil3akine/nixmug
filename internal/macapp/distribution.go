@@ -236,7 +236,7 @@ func rollbackUnverifiedAppInstall(statePath, roots string, rec Record, writeStat
 	return nil
 }
 
-func removeOwnedAppRootChecked(roots string, rec Record) error {
+func checkOwnedAppRoot(roots string, rec Record) error {
 	path := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -255,7 +255,15 @@ func removeOwnedAppRootChecked(roots string, rec Record) error {
 	if target != rec.StorePath {
 		return errors.New("preserved Nix root because it does not match this pinned input")
 	}
-	if err := os.Remove(path); err != nil {
+	return nil
+}
+
+func removeOwnedAppRootChecked(roots string, rec Record) error {
+	if err := checkOwnedAppRoot(roots, rec); err != nil {
+		return err
+	}
+	path := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {

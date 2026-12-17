@@ -133,6 +133,12 @@ func Run(args []string) int {
 		}
 		return syncPackages()
 	case "app":
+		if len(args) > 1 && args[1] == "list" {
+			return listManaged(args[2:], true)
+		}
+		if len(args) > 1 && args[1] == "restore" {
+			return restoreManagedApp(args[2:])
+		}
 		if len(args) > 1 && args[1] == "snapshot" {
 			return snapshotCommand(args[2:])
 		}

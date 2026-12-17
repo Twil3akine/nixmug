@@ -7,6 +7,7 @@ package macos
 #cgo LDFLAGS: -framework Foundation -framework CoreServices
 int nqSetQuarantine(const char *path, const char *sourceURL);
 int nqPublishNoReplace(const char *source, const char *target);
+int nqTrashBundle(const char *path);
 */
 import "C"
 
@@ -55,6 +56,19 @@ func readQuarantine(path string) (string, error) {
 
 // HasExclusiveRename reports whether this build includes renamex_np.
 const HasExclusiveRename = true
+
+// TrashBundle uses the system Trash. Never fall back to permanent deletion.
+func TrashBundle(path string) error {
+	if !strings.HasSuffix(path, ".app") || strings.IndexByte(path, 0) >= 0 {
+		return errors.New("expected an app bundle")
+	}
+	p := C.CString(path)
+	defer C.free(unsafe.Pointer(p))
+	if rc := C.nqTrashBundle(p); rc != 0 {
+		return fmt.Errorf("macOS could not move %s to Trash (error %d)", path, int(rc))
+	}
+	return nil
+}
 
 // PublishNoReplace atomically publishes a bundle only when the destination
 // path does not exist. Existing empty directories are preserved too.

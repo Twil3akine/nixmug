@@ -9,9 +9,11 @@ import (
 	"text/tabwriter"
 )
 
-// Listing may include multiple aliases. A command that changes or runs one
-// package must resolve a single owner, even when a command shadows a name.
+// An exact registered name selects that package. Listing can also show aliases.
 func packageMatches(state lockState, target string, list bool) []string {
+	if _, exact := state.Packages[target]; exact && !list {
+		return []string{target}
+	}
 	var owners, aliases []string
 	for name, r := range state.Packages {
 		if name == target || slices.Contains(r.Commands, target) || r.VersionSpec != "" && packageRecordPackageName(name, r)+r.VersionSpec == target {

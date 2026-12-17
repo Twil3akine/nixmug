@@ -11,7 +11,7 @@ import (
 const Overview = `NixMug · CLI tools and Mac apps
 
   mug add NAME...        Install CLI tools or preview recovery for an app path
-  mug remove NAME...     Remove managed CLI tools
+  mug remove NAME...     Remove CLI tools or move Mac apps to Trash
   mug list               Show managed packages, versions and commands
   mug update             Check for updates without changing anything
   mug upgrade [NAME...]  Update selected or all managed CLI tools except pins
@@ -55,7 +55,8 @@ Manage CLI tools
   mug sync --restore-apps [--dry-run]   Restore missing apps after a verified transfer
                           [NAME...]     Optionally select entries by name
   mug run NAME [ARGS...]                Run the recorded package through Nix
-  mug remove NAME... [--dry-run]        Preview or remove managed CLI tools
+  mug remove NAME... [--dry-run]        Remove CLI tools or move apps to Trash
+  mug remove --app | --cli NAME...      Choose when both share a name
   mug migrate COMMAND                   Preview a switch from global npm to NixMug
   mug migrate --brew [NAME...]          Preview Homebrew transfers, add --apply to confirm
   mug migrate --home-manager [OPTIONS]  Retire matching CLI entries after import
