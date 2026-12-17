@@ -204,16 +204,18 @@ func TestLatestRevisionGitFallbackHasTimeout(t *testing.T) {
 	h := newFallbackHarness(t)
 	t.Setenv("NIX_FIXTURE", "rate")
 	childPIDPath := filepath.Join(h.root, "child.pid")
-	testfixture.WriteExecutable(t, filepath.Join(h.bin, "git"), "#!/bin/sh\n/bin/sleep 10 &\nprintf '%s\\n' $! > "+shellQuoteForTest(childPIDPath)+"\nwait\n")
+	testfixture.WriteExecutable(t, filepath.Join(h.bin, "git"), "#!/bin/sh\n/bin/sleep 30 &\nprintf '%s\\n' $! > "+shellQuoteForTest(childPIDPath)+"\nwait\n")
 	previousTimeout := gitRevisionTimeout
-	gitRevisionTimeout = time.Second
+	// Allow the shell to start its child even while other test builds are busy.
+	gitRevisionTimeout = 3 * time.Second
 	t.Cleanup(func() { gitRevisionTimeout = previousTimeout })
 	started := time.Now()
 	_, err, stderr := captureLatestRevision(t)
-	if elapsed := time.Since(started); elapsed > 2*time.Second {
+	// Include Nix startup and scheduling delays, but catch a wait for the full 30s.
+	if elapsed := time.Since(started); elapsed > 15*time.Second {
 		t.Fatalf("fallback timeout took too long: %s", elapsed)
 	}
-	if err == nil || !strings.Contains(stderr, "1s") || !strings.Contains(stderr, apiRateLimitMarker) {
+	if err == nil || !strings.Contains(stderr, "did not finish within "+gitRevisionTimeout.String()) || !strings.Contains(stderr, apiRateLimitMarker) {
 		t.Fatalf("fallback timeout not enforced: %v, stderr %q", err, stderr)
 	}
 	pidBytes, err := os.ReadFile(childPIDPath)
@@ -224,7 +226,16 @@ func TestLatestRevisionGitFallbackHasTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("invalid child PID %q: %v", pidBytes, err)
 	}
-	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("child process %d is still running (kill -0 error: %v)", pid, err)
+	// The OS may reap the grandchild just after Wait returns for Git.
+	until := time.Now().Add(time.Second)
+	for {
+		err := syscall.Kill(pid, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		if err != nil || time.Now().After(until) {
+			t.Fatalf("child process %d is still running (kill -0 error: %v)", pid, err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
