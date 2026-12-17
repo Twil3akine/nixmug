@@ -2,13 +2,14 @@
 
 NixMug is a per-user package manager for Apple Silicon Macs. A user should be able to identify the executable their terminal will select, change one tool without rebuilding their entire Mac, and return to the previous version. The normal workflow requires no hand-written Nix expressions.
 
-This document describes the current scope and the behavior changes must preserve. [Getting started](README.md) covers installation. [Project management](docs/project-management.md) is a separate proposal.
+This document describes the current scope and the behavior changes must preserve. [Getting started](README.md) covers installation.
 
 ## Who owns each change?
 
 | Area | NixMug can do today | Remains with the existing owner |
 | --- | --- | --- |
 | CLI tools installed with NixMug | Resolve, build, link, update, roll back, run, and remove registered packages | Shell functions, aliases, session settings, shell completions and system-wide paths |
+| [Projects](docs/project-management.md) | Share CLI requests, exact outputs and literal environment variables. Switch on directory changes in opted-in shells | Team approval of changes, secrets, startup files and project scripts |
 | Global npm tools | Preview multiple installations and switch one eligible executable link after confirmation | The npm package, npm settings, unselected copies, and unsupported links |
 | Existing Nix profiles and Home Manager | Import matching executables and retire verified direct CLI entries in `home.packages` after confirmation | Profile changes, module settings, complex expressions and activation |
 | nix-darwin | Read selected locks and the active system version | System packages, services, defaults, system generations, and Homebrew activation |
@@ -62,6 +63,12 @@ The same app or command can have multiple records. A matching name, store path, 
 - Stop conflicting app operations when a restore journal requires attention. App data is outside the rollback boundary.
 - Preserve existing apps during a snapshot. A Nix-backed copy must reproduce the installed contents from a pinned closure. Only restore a snapshot into a new directory.
 - Allow a matching local PKG to be kept as recovery media. Verify notarization, installer team, app identity and component receipts. For a self-updated app, allow an older receipt only on request after comparing signed code in the single-app payload and the installed app at the recorded location. Only open macOS Installer after explicit confirmation. Never run scripts on import or restore.
+
+### Project isolation
+
+- Use per-user records by default. Only an explicit `--project DIRECTORY` selects a project for package operations. Keep links, rollback history and Nix roots private to its canonical directory.
+- Keep `nixmug.toml` and `nixmug.lock` portable. Reuse matching locked outputs. Verify the planned commands before removing old links during sync. Preserve user-level packages and legacy project records.
+- Load project variables only for an explicit run or an approved shell hook. A fresh checkout, a changed project file or a different directory cannot activate automatically. Never run project scripts on entry.
 
 ## Outside the current scope
 

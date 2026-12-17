@@ -159,30 +159,7 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 	// alias shares the very same Nix output directory.
 	for _, name := range sortedNames(managed.Packages) {
 		record := managed.Packages[name]
-		it := inventoryItem{
-			Name: name, Source: "nixmug", Kind: "cli", Version: record.displayVersion(), Recorded: record.ResolvedVersion,
-			Path: record.Output, Commands: uniqueSorted(record.Commands), nixAttr: packageAttribute(name, record),
-			nixRef: packageNixpkgsRef(record), Next: "mug upgrade " + name,
-		}
-		if record.Source != "" {
-			it.nixAttr, it.nixRef = "", ""
-			if storePathPattern.MatchString(record.Source) {
-				it.Status, it.Next, it.Via = "pinned", "", "store"
-			} else {
-				it.customSource, it.Via = record.Source, "flake"
-			}
-		}
-		if record.PackageName != "" && record.PackageName != name {
-			it.Aliases = append(it.Aliases, record.PackageName)
-		}
-		if condition, err := packageRecordCondition(name, record); err == nil {
-			switch condition.Kind {
-			case versionConditionExact:
-				it.Status, it.Next = "pinned", ""
-			case versionConditionMajor:
-				it.major = condition.Major
-			}
-		}
+		it := managedNixItem(name, record)
 		if paths.BinDir != "" {
 			root, rootErr := os.Readlink(packageRootForRecord(paths, record))
 			for _, command := range it.Commands {
@@ -215,6 +192,34 @@ func collectNixInventory(ctx context.Context, paths userPaths, managed lockState
 		return items[i].Path < items[j].Path
 	})
 	return items, uniqueSorted(warnings)
+}
+
+func managedNixItem(name string, record packageRecord) inventoryItem {
+	it := inventoryItem{
+		Name: name, Source: "nixmug", Kind: "cli", Version: record.displayVersion(), Recorded: record.ResolvedVersion,
+		Path: record.Output, Commands: uniqueSorted(record.Commands), nixAttr: packageAttribute(name, record),
+		nixRef: packageNixpkgsRef(record), Next: "mug upgrade " + name,
+	}
+	if record.Source != "" {
+		it.nixAttr, it.nixRef = "", ""
+		if storePathPattern.MatchString(record.Source) {
+			it.Status, it.Next, it.Via = "pinned", "", "store"
+		} else {
+			it.customSource, it.Via = record.Source, "flake"
+		}
+	}
+	if record.PackageName != "" && record.PackageName != name {
+		it.Aliases = append(it.Aliases, record.PackageName)
+	}
+	if condition, err := packageRecordCondition(name, record); err == nil {
+		switch condition.Kind {
+		case versionConditionExact:
+			it.Status, it.Next = "pinned", ""
+		case versionConditionMajor:
+			it.major = condition.Major
+		}
+	}
+	return it
 }
 
 func checkNixInventory(ctx context.Context, items []inventoryItem) []string {

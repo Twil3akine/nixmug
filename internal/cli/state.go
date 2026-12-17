@@ -73,6 +73,7 @@ type lockState struct {
 
 type userPaths struct {
 	config   *userConfig
+	project  *project
 	Home     string
 	StateDir string
 	LockFile string
@@ -218,6 +219,9 @@ func loadState(paths userPaths) (lockState, error) {
 }
 
 func saveState(paths userPaths, state lockState) error {
+	if paths.project != nil {
+		return paths.project.save(paths, state, paths.config)
+	}
 	state.Version = lockVersion
 	if err := ensureUserDirs(paths); err != nil {
 		return err

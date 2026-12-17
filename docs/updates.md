@@ -9,6 +9,7 @@ Run `mug update` to see available releases, unexpected differences, and possible
 | Goal | Command |
 | --- | --- |
 | List managed CLI packages and flag PATH mismatches | `mug list` or `mug list codex rg` |
+| Check tools in [one project](project-management.md) | `mug --project . update` |
 | Inspect revisions and all executable paths | `mug list --verbose` or `mug list -v codex` |
 | List detected software across managers | `mug list --all` |
 | Check local records without contacting providers | `mug update --offline` |

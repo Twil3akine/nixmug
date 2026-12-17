@@ -115,7 +115,10 @@ func writeConfig(paths userPaths, before, after []byte) error {
 	if err := configDirectory(paths, true); err != nil {
 		return err
 	}
-	path := configPath(paths)
+	return writeCheckedFile(configPath(paths), before, after, func() ([]byte, error) { return readConfigFile(paths) })
+}
+
+func writeCheckedFile(path string, before, after []byte, read func() ([]byte, error)) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".config-*.toml")
 	if err != nil {
 		return err
@@ -134,12 +137,12 @@ func writeConfig(paths userPaths, before, after []byte) error {
 	if before == nil {
 		return os.Link(f.Name(), path)
 	}
-	actual, err := readConfigFile(paths)
+	actual, err := read()
 	if err != nil {
 		return err
 	}
 	if actual == nil || !bytes.Equal(actual, before) {
-		return errors.New("config.toml changed while NixMug was running. Review it and try again")
+		return fmt.Errorf("%s changed while NixMug was running. Review it and try again", filepath.Base(path))
 	}
 	return os.Rename(f.Name(), path)
 }
@@ -219,7 +222,7 @@ func (cfg *userConfig) edit(section, name, line string) (*userConfig, error) {
 	if _, err := toml.Decode(string(data), &actual); err != nil || !reflect.DeepEqual(actual, expected) {
 		return nil, fmt.Errorf("cannot safely edit %s.%s. Use a single-line assignment under [%s] in config.toml", section, name, section)
 	}
-	return parseConfig(data)
+	return parseScopedConfig(data, cfg.env != nil)
 }
 
 func (cfg *userConfig) packageEdit(name string, state lockState) (*userConfig, error) {
@@ -258,6 +261,9 @@ func savePackageChange(paths userPaths, state lockState, name string) error {
 }
 
 func saveConfigAndState(paths userPaths, state lockState, next *userConfig) error {
+	if paths.project != nil {
+		return paths.project.save(paths, state, next)
+	}
 	cfg := paths.config
 	if next == cfg {
 		if cfg != nil {

@@ -14,6 +14,7 @@
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
   <a href="docs/cli.md">CLI</a> ·
+  <a href="docs/project-management.md">Projects</a> ·
   <a href="docs/updates.md">Updates</a> ·
   <a href="docs/apps.md">Mac apps</a>
 </p>
@@ -105,6 +106,15 @@ mug sync --dry-run
 
 Edit [`~/.config/nixmug/config.toml`](docs/cli.md#configuration) and run `mug sync`. NixMug builds a requested version or channel change before switching commands. Unchanged tools keep their locked versions. Deleting a line leaves the installed tool in place.
 
+## Share a project environment
+
+```sh
+mug --project . add nodejs@22 ripgrep
+mug --project . run node --version
+```
+
+Commit `nixmug.toml` and `nixmug.lock` together. A teammate can review the two files and run `mug --project . sync` to get the same tools. Your usual `node` stays in place. See [project variables and optional shell switching](docs/project-management.md).
+
 ## Move to another Mac
 
 ```sh
@@ -127,7 +137,7 @@ See which executable wins on `PATH`, which links lead to the same file, and what
 
 ## What can I manage?
 
-- **CLI tools** · Install, alias, upgrade, run, roll back, and remove [NixMug packages](docs/cli.md). Packages are per user. Automatic project switching is still a [proposal](docs/project-management.md).
+- **CLI tools** · Install, alias, upgrade, run, roll back, and remove [NixMug packages](docs/cli.md) for your user account or a [specific project](docs/project-management.md).
 - **Mac apps** · Install from the [catalog](apps/README.md), a compatible Cask, or a supported DMG or ZIP. Import an existing app in place and keep its verified restore archive in Nix. [Review in-app updates](docs/apps.md#after-an-in-app-update) before refreshing recovery records.
 - **Signed installers** · Preview a [PKG import](docs/apps.md#signed-macos-installers) against the installed app and its receipts. Save a matching recovery package with `mug pkg import ./Example.pkg --apply`.
 - **Mac App Store** · Track previously acquired apps by bundle ID. [Preview updates or reinstalls](docs/apps.md#mac-app-store) separately from local imports. Purchases and sign-in stay with Apple.

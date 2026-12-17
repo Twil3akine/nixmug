@@ -64,15 +64,26 @@ func uniqueValidNames(names []string) ([]string, bool) {
 	return valid, failed
 }
 
-func reportRetry(command string, names []string) {
+func (paths userPaths) mug() string {
+	if paths.project != nil {
+		return "mug --project " + console.ShellQuote(paths.project.dir)
+	}
+	return "mug"
+}
+
+func (paths userPaths) reportRetry(command string, names []string) {
+	prefix := "nixmug"
+	if paths.project != nil {
+		prefix = paths.mug()
+	}
 	if command == "sync" {
-		fmt.Fprintln(os.Stderr, "Retry: nixmug sync")
+		fmt.Fprintln(os.Stderr, "Retry: "+prefix+" sync")
 		return
 	}
 	if len(names) == 0 {
 		return
 	}
-	fmt.Fprintf(os.Stderr, "Retry: nixmug %s %s\n", command, strings.Join(names, " "))
+	fmt.Fprintf(os.Stderr, "Retry: %s %s %s\n", prefix, command, strings.Join(names, " "))
 }
 
 func reportRootCleanupFailure(paths userPaths, name string, record packageRecord, err error) {

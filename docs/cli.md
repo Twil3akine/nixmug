@@ -2,7 +2,7 @@
 
 # Managing CLI tools
 
-NixMug keeps one set of packages per user. The working directory does not affect which packages are installed. `mug` and `nixmug` read the same records.
+By default NixMug keeps one set of packages per user, independent of the working directory. `mug` and `nixmug` read the same records. For a separate toolchain, use [`mug --project DIRECTORY`](project-management.md).
 
 Use `mug version` or `nixmug version` to see the version and the first eight characters of the Git commit ID, for example `NixMug v0.2.0 (a1b2c3d4)`. When Go reports a commit between tags, the CLI adds `untagged` inside the parentheses. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
 

@@ -27,6 +27,7 @@ type packageSpec struct {
 
 type userConfig struct {
 	raw        []byte
+	env        map[string]string // non-nil only for a project
 	channel    string
 	packages   map[string]packageSpec
 	apps       map[string]string
@@ -154,14 +155,33 @@ func sortedKeys[T any](m map[string]T) []string {
 }
 
 func parseConfig(data []byte) (*userConfig, error) {
+	return parseScopedConfig(data, false)
+}
+
+func parseScopedConfig(data []byte, project bool) (*userConfig, error) {
 	var tables map[string]map[string]any
 	if _, err := toml.Decode(string(data), &tables); err != nil {
 		return nil, err
 	}
 	cfg := &userConfig{raw: data, channel: defaultChannel, packages: make(map[string]packageSpec), apps: make(map[string]string)}
+	if project {
+		env, err := projectEnvironment(tables["env"])
+		if err != nil {
+			return nil, err
+		}
+		cfg.env = env
+	}
 	for section := range tables {
 		switch section {
-		case "settings", "packages", "aliases", "apps", "providers", "installers", "recovery", "app_store", "services":
+		case "settings", "packages", "aliases":
+		case "env":
+			if !project {
+				return nil, errors.New("[env] is only available in a project")
+			}
+		case "apps", "providers", "installers", "recovery", "app_store", "services":
+			if project {
+				return nil, fmt.Errorf("[%s] belongs to the user configuration", section)
+			}
 		default:
 			return nil, fmt.Errorf("unknown config section %q", section)
 		}
@@ -184,6 +204,9 @@ func parseConfig(data []byte) (*userConfig, error) {
 			spec, err := parseConfigPackage(name, tables[section][name], section == "aliases", cfg.channel)
 			if err != nil {
 				return nil, fmt.Errorf("%s.%s: %w", section, name, err)
+			}
+			if project && spec.source != "" {
+				return nil, errors.New("projects support nixpkgs packages and aliases only")
 			}
 			cfg.packages[name] = spec
 		}

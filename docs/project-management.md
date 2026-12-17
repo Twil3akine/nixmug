@@ -1,32 +1,91 @@
-# Project-scoped packages
+# Share a project environment
 
-**Proposal only.** The current CLI has no `--project` flag. See the [CLI guide](cli.md) for the per-user commands available today.
+Keep two projects on different versions of the same tool without changing the commands in `~/.local/bin`. Project commands work on Apple Silicon macOS and require [Nix](cli.md#install-from-a-checkout) for builds. Use `mug setup` first if needed.
 
-## Current behavior
+## Start in a trusted directory
 
-The same user has the same CLI records in every working directory. `mug` and `nixmug` use `~/.local/share/nixmug/nixmug.lock` and keep their garbage collector roots in the same data area. Command links in `~/.local/bin` follow the normal shell search order.
+```sh
+mug --project . add nodejs@22 ripgrep
+mug --project . list
+mug --project . run node --version
+mug --project . run rg --version
+```
 
-App records live under `~/.local/share/nixmug/apps/`. Managed app copies live under `~/Applications/NixMug`. Installing Nix changes the Mac itself. Migrating an existing npm command changes a user's command path. Both require their own confirmation workflows.
+The first add creates `nixmug.toml` and `nixmug.lock`. Give both files to your teammates through version control. Your usual `mug add`, `mug list`, and `mug upgrade` still use your account, even inside a project.
 
-## Proposed behavior
+## Reproduce a checkout
 
-A future release could accept an explicit directory in commands such as `mug --project ./demo install ripgrep` and `mug --project ./demo list`. Until the syntax and storage model are finalized, these examples cannot be run.
+Read both project files before running commands in someone else's checkout. The lock selects executable software, and environment variables can change how programs behave.
 
-| Situation | Expected behavior |
+```sh
+mug --project . sync --dry-run
+mug --project . sync
+mug --project . doctor
+```
+
+For unchanged requests, sync uses the exact locked Nix output, including the build and command names. If it is unavailable locally, NixMug tries to reproduce it from its pinned nixpkgs revision. A missing build can require a network connection or fail. Sync stops if it cannot reproduce an output. It never substitutes a newer release for an unavailable pin.
+
+New or changed requests are resolved during sync. The preview shows known changes and removals. Some command conflicts can only be checked after a build. Sync prepares the complete set before changing links. Removing a declaration from `nixmug.toml` retires that project's links at sync time. The [user configuration](cli.md#configuration) has a separate retention policy.
+
+## Versions and variables
+
+For example, a project can use the current Node.js 22 release, expose a different version under an alias, and supply a literal test setting.
+
+```toml
+[packages]
+nodejs = "22"
+ripgrep = "*"
+
+[aliases]
+node24 = "nodejs@24"
+
+[env]
+APP_ENV = "development"
+```
+
+Use the same [version rules](cli.md#versions-and-aliases) and nixpkgs channels as for per-user packages. A major version can advance within its series on upgrade. An exact version stays pinned. The availability of historical releases depends on nixpkgs. Projects accept nixpkgs tools, aliases, settings and variables. App management, custom flakes, external providers and services remain user operations.
+
+Keep assignments on separate lines. Environment keys start with an uppercase letter and contain uppercase letters, digits or underscores. Use single-line strings of up to 512 bytes. Shell control variables, including `PATH` and `HOME`, are reserved. NixMug treats values literally, without interpolating shell expressions. Keep secrets out of shared files.
+
+```sh
+mug --project . run node24 --version
+mug --project . run -- /usr/bin/printenv APP_ENV
+mug --project . update
+mug --project . upgrade ripgrep
+mug --project . rollback ripgrep
+mug --project . remove node24
+```
+
+`run` starts the specified command in the selected directory with project tools first on `PATH`. Use `run --` for a program outside the project, such as a system shell. Rollback requires an earlier version on this Mac and restores its request. Review the changes to both shared files before committing.
+
+## Optional shell switching
+
+No shell changes are required for `run`. To try automatic switching in the current terminal, choose the command for your shell.
+
+| Shell | Enable for this session |
 | --- | --- |
-| No directory supplied | Use the user's normal records. Do not search the current directory, Git root, or ancestors. |
-| An explicitly selected directory | Resolve a canonical path, so a symlink to the same directory selects the same records. |
-| A new directory | A read reports that it has no project state. An explicit install can create it. |
-| Nested directories | Each selected directory has its own scope. A child never inherits the parent's packages. |
-| A name exists in two projects | Each project can keep its own version. Conflicts are checked within the selected scope. |
-| A directory moves | Leave the old state in place. A new path starts unregistered until an explicit move operation is designed. |
+| fish | `mug hook fish \| source` |
+| zsh | `eval "$(mug hook zsh)"` |
+| Bash | `eval "$(mug hook bash)"` |
 
-Project scope would own its package records, roots, and any rollback history. Install, upgrade, list, remove, sync, and run would act only within the chosen scope. Project commands would run against the selected records without publishing links onto the user's global `PATH`. No operation would trigger system-wide garbage collection.
+After reviewing and syncing the project, approve the current files on this Mac.
 
-App management, Nix setup, migration from other managers, and shell or system configuration remain outside project scope. The design still needs a storage location and an explicit move procedure.
+```sh
+mug --project . trust
+```
 
-## Legacy projects
+Leave and re-enter the directory. The hook selects the project tools and variables there, then restores the previous environment on leaving. Bash checks at the next prompt. The hook never installs packages or runs project scripts. It checks just the directory you enter. Child directories need their own configuration and approval.
 
-An early prototype stored `nixbrew.lock` and `.nixbrew/` in the working directory. NixMug ignores these files and leaves them untouched. Future project support must not silently adopt, merge, move, or delete legacy records, or transfer packages between user and project scopes.
+Changes to either shared file invalidate approval on the next activation. Review the changes, sync, and trust again if appropriate. Run `mug --project . untrust` and leave the directory to stop switching there. Shell startup files are never edited.
 
-[Current CLI guide](cli.md) · [Requirements](../REQUIREMENTS.md)
+## File locations
+
+| Location | Contents |
+| --- | --- |
+| `nixmug.toml` | Shared requests, aliases and literal variables |
+| `nixmug.lock` | Current Nix outputs, revisions and commands. Generated by NixMug |
+| `~/.local/share/nixmug/projects/<directory hash>/` | Private links, Nix roots, local rollback history and optional shell approval |
+
+A symlink to the same directory selects the same private records. A different checkout or a moved directory starts with its own records. Sync the shared files again there. The old directory's private records remain on the original Mac. A [Mac transfer](transfer.md) covers per-user packages. Share project files separately.
+
+NixMug ignores legacy `nixbrew.lock` and `.nixbrew/` files and does not migrate or delete them.

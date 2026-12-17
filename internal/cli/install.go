@@ -38,6 +38,10 @@ func install(names []string) int {
 }
 
 func installRequests(paths userPaths, state lockState, requests []installRequest, syncing bool) int {
+	config := "config.toml"
+	if paths.project != nil {
+		config = projectConfig
+	}
 	failed := false
 	retryNames := make([]string, 0)
 	revisions := map[string]string{}
@@ -52,14 +56,18 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		old, exists := state.Packages[name]
 		spec := paths.config.requested(request)
 		replace := syncing && exists && spec.canReplace(fromRecord(name, old))
+		pin := paths.project.pin(name, spec)
+		if pin != nil && exists && !sameProjectRecord(old, *pin) {
+			replace = true
+		}
 		if spec.installRequest != request || (exists && !replace && paths.config.checkRecord(name, old) != nil) {
-			fmt.Fprintf(os.Stderr, "%s conflicts with config.toml. Review mug sync --dry-run before installing.\n", name)
+			fmt.Fprintf(os.Stderr, "%s conflicts with %s. Review %s sync --dry-run before installing.\n", name, config, paths.mug())
 			failed = true
 			continue
 		}
 		if exists {
 			if !replace && (old.VersionSpec != condition.Requested || old.Alias != request.Alias || (request.Alias != "" && old.PackageName != condition.Name)) {
-				console.Error(name+" is already managed with different options and was not installed", errors.New("Edit its version in config.toml and review mug sync --dry-run"))
+				console.Error(name+" is already managed with different options and was not installed", fmt.Errorf("Edit its version in %s and review %s sync --dry-run", config, paths.mug()))
 				failed = true
 				retryNames = append(retryNames, retry)
 				continue
@@ -73,14 +81,14 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		}
 		ref := spec.channel
 		build := !exists || replace
-		if build && spec.source == "" && revisions[ref] == "" && failures[ref] == nil {
+		if build && pin == nil && spec.source == "" && revisions[ref] == "" && failures[ref] == nil {
 			revisions[ref], failures[ref] = nix.LatestRevisionForRef(ref)
 			if failures[ref] != nil {
 				console.Error("Could not fetch the latest nixpkgs revision", failures[ref])
 			}
 		}
 		latest := revisions[ref]
-		if build && failures[ref] != nil {
+		if build && pin == nil && failures[ref] != nil {
 			failed = true
 			retryNames = append(retryNames, retry)
 			continue
@@ -104,7 +112,9 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 			}
 		} else {
 			var buildErr error
-			if spec.source != "" {
+			if pin != nil {
+				newRecord, buildErr = realizeTransfer(paths, name, *pin, true)
+			} else if spec.source != "" {
 				newRecord, buildErr = customRecord(context.Background(), spec.source)
 				if buildErr == nil {
 					newRecord, buildErr = buildCustom(paths, name, newRecord)
@@ -155,6 +165,12 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		if exists && old.Migration != nil {
 			newRecord.Migration = old.Migration
 		}
+		if paths.project != nil && paths.project.staged != nil {
+			// Sync validates the complete command set before switching any
+			// links, including commands changing owners within this project.
+			paths.project.staged.Packages[name] = newRecord
+			continue
+		}
 		commands := newRecord.Commands
 		if build {
 			var err error
@@ -202,7 +218,7 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		state = updated
 		rev := newRecord.Revision
 		if replace {
-			fmt.Printf("%s changed (%s). Restore with mug rollback %s.\n", name, shortRevision(rev), name)
+			fmt.Printf("%s changed (%s). Restore with %s rollback %s.\n", name, shortRevision(rev), paths.mug(), name)
 			if old.Previous != nil {
 				obsolete := packageRecordFromVersion(old, *old.Previous)
 				if err := forgetRoot(paths, obsolete.Root, obsolete.Output); err != nil {
@@ -217,9 +233,9 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		}
 	}
 	if syncing && len(retryNames) > 0 {
-		reportRetry("sync", nil)
+		paths.reportRetry("sync", nil)
 	} else {
-		reportRetry("install", retryNames)
+		paths.reportRetry("install", retryNames)
 	}
 	return exitCode(failed)
 }

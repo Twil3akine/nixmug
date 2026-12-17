@@ -53,12 +53,20 @@ Manage CLI tools
   mug export --dry-run | DIRECTORY      Plan or save a private transfer for another Mac
   mug sync --from DIRECTORY [--dry-run] Restore exact CLI tools into a fresh setup
   mug sync --restore-apps [--dry-run]   Restore missing apps after a verified transfer
+                          [NAME...]     Optionally select entries by name
   mug run NAME [ARGS...]                Run the recorded package through Nix
   mug remove NAME...                    Remove managed CLI tools
   mug migrate COMMAND                   Preview a switch from global npm to NixMug
   mug migrate --brew [NAME...]          Preview Homebrew transfers, add --apply to confirm
   mug migrate --home-manager [OPTIONS]  Retire matching CLI entries after import
   mug migrate --help                    See how to switch providers safely
+
+Manage a project
+  mug --project DIR help                Show project commands and options
+  mug --project . add NAME...           Keep project commands separate from global tools
+  mug --project . sync [--dry-run]      Reproduce shared requests and locked outputs
+  mug --project . run COMMAND [ARGS...] Run with project tools and environment
+  mug hook fish | zsh | bash            Print an optional hook for approved directories
 
 Use configured providers
   mug upgrade --external [NAME...]      Confirm updates through the current provider

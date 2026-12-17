@@ -37,6 +37,10 @@ func rollbackPackage(name string) int {
 		return code
 	}
 	defer unlock()
+	return rollbackSelected(paths, state, name)
+}
+
+func rollbackSelected(paths userPaths, state lockState, name string) int {
 	current, exists := state.Packages[name]
 	if !exists {
 		fmt.Fprintf(os.Stderr, "Package is not installed: %s\n", name)

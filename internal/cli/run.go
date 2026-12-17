@@ -28,6 +28,10 @@ func Run(args []string) int {
 	}
 
 	switch args[0] {
+	case "--project":
+		return projectCommand(args[1:])
+	case "hook":
+		return projectHook(args[1:])
 	case "version", "--version", "-V":
 		if len(args) != 1 {
 			return console.UsageError(args[0] + " takes no arguments")

@@ -12,7 +12,6 @@ func removePackages(names []string) int {
 		return console.UsageError("remove requires at least one package name")
 	}
 	valid, failed := uniqueValidNames(names)
-	retryNames := make([]string, 0)
 	if len(valid) == 0 {
 		return 1
 	}
@@ -21,6 +20,11 @@ func removePackages(names []string) int {
 		return code
 	}
 	defer unlock()
+	return removeSelected(paths, state, valid, failed)
+}
+
+func removeSelected(paths userPaths, state lockState, valid []string, failed bool) int {
+	var retryNames []string
 	for _, name := range valid {
 		old, exists := state.Packages[name]
 		if !exists {
@@ -101,6 +105,6 @@ func removePackages(names []string) int {
 			fmt.Printf("%s removed\n", name)
 		}
 	}
-	reportRetry("remove", retryNames)
+	paths.reportRetry("remove", retryNames)
 	return exitCode(failed)
 }

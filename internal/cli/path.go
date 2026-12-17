@@ -9,6 +9,9 @@ import (
 )
 
 func diagnosePath(paths userPaths, commands []string) error {
+	if paths.project != nil {
+		return nil // The project bin directory only enters PATH during use.
+	}
 	var messages []string
 	for _, command := range commands {
 		inPath, other := pathStatus(paths, command)
@@ -25,6 +28,9 @@ func diagnosePath(paths userPaths, commands []string) error {
 }
 
 func pathConflict(paths userPaths, command string) string {
+	if paths.project != nil {
+		return ""
+	}
 	return firstPathCandidate(paths, command)
 }
 

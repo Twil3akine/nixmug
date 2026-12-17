@@ -26,7 +26,6 @@ func upgrade(names []string) int {
 		}
 	}
 	valid, failed := uniqueValidNames(toValidate)
-	retryNames := make([]string, 0)
 	if all {
 		valid = nil
 	}
@@ -35,6 +34,11 @@ func upgrade(names []string) int {
 		return code
 	}
 	defer unlock()
+	return upgradeSelected(paths, state, valid, all, failed)
+}
+
+func upgradeSelected(paths userPaths, state lockState, valid []string, all, failed bool) int {
+	var retryNames []string
 	targets := valid
 	if all {
 		targets = sortedNames(state.Packages)
@@ -277,9 +281,11 @@ func upgrade(names []string) int {
 			}
 		}
 	}
-	reportRetry("upgrade", retryNames)
-	for _, name := range known {
-		printManagedPackagePathStatus(paths, state, name, true)
+	paths.reportRetry("upgrade", retryNames)
+	if paths.project == nil {
+		for _, name := range known {
+			printManagedPackagePathStatus(paths, state, name, true)
+		}
 	}
 	return exitCode(failed)
 }

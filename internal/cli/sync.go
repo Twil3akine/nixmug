@@ -86,7 +86,7 @@ func rebuildPackages(paths userPaths, current *lockState, targets []string) int 
 		fmt.Println("No packages to rebuild")
 	}
 	if failedPackages {
-		reportRetry("sync", nil)
+		paths.reportRetry("sync", nil)
 	}
 	return exitCode(failed)
 }

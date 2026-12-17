@@ -58,6 +58,9 @@ func checkMigratedPackageUpgrade(paths userPaths, packageName string, old packag
 }
 
 func printMigrationHints(paths userPaths, state lockState, nixAttribute string, commands []string) {
+	if paths.project != nil {
+		return
+	}
 	for _, command := range commands {
 		seen := map[string]bool{}
 		for _, candidate := range pathCandidates(command) {
