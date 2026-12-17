@@ -34,6 +34,8 @@ Manage CLI tools
   mug rollback NAME                     Switch to the previous recorded version
   mug sync [--dry-run]                  Preview or apply config.toml and repair commands
   mug sync --recover [NAME...]          Verify surviving links, add --apply to recover
+  mug export --dry-run | DIRECTORY      Plan or save a private transfer for another Mac
+  mug sync --from DIRECTORY [--dry-run] Restore exact CLI tools into a fresh setup
   mug run NAME [ARGS...]                Run the recorded package through Nix
   mug remove NAME...                    Remove managed CLI tools
   mug migrate COMMAND                   Preview a switch from global npm to NixMug

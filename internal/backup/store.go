@@ -415,3 +415,59 @@ func (s Store) BundlePath(it Item) (string, error) {
 	}
 	return s.object(it), nil
 }
+
+// StoredSize counts regular bytes without following links or materializing
+// a Nix bundle. The resulting estimate can differ from allocated disk space.
+func (s Store) StoredSize(it Item) (int64, error) {
+	if err := it.validate(); err != nil {
+		return 0, err
+	}
+	if it.Kind == "link" {
+		return 0, nil
+	}
+	path := s.object(it)
+	if it.Kind == "bundle" {
+		var err error
+		path, err = s.BundlePath(it)
+		if err != nil {
+			return 0, err
+		}
+	} else if !s.ownedPath(path) {
+		return 0, errors.New("missing backup data")
+	}
+	var size int64
+	err := filepath.WalkDir(path, func(_ string, d os.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		st, err := d.Info()
+		if err == nil {
+			size += st.Size()
+		}
+		return err
+	})
+	return size, err
+}
+
+// CopyMaterialized copies a verified, already expanded item from an export.
+// A Nix bundle in that directory is independent of the source Mac's store.
+func (it Item) CopyMaterialized(src, dst string) error {
+	if err := it.validate(); err != nil {
+		return err
+	}
+	if it.Kind == "link" {
+		if target, err := os.Readlink(src); err != nil || target != it.Target {
+			return errors.New("unexpected link in transfer")
+		}
+	}
+	if it.Kind == "bundle" {
+		if st, err := os.Lstat(src); err != nil || !st.IsDir() {
+			return errors.New("expected a real app directory in transfer")
+		}
+		if err := exec.Command("/bin/cp", "-pR", src, dst).Run(); err != nil {
+			return err
+		}
+		return it.Match(dst)
+	}
+	return copyItem(it, src, dst)
+}

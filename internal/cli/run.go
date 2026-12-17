@@ -33,6 +33,8 @@ func Run(args []string) int {
 		return 0
 	case "backup":
 		return backupCommand(args[1:])
+	case "export":
+		return exportCommand(args[1:])
 	case "config":
 		return configCommand(args[1:])
 	case "pkg":
@@ -87,6 +89,9 @@ func Run(args []string) int {
 	case "remove":
 		return removePackages(args[1:])
 	case "sync":
+		if len(args) > 1 && args[1] == "--from" {
+			return restoreTransferCommand(args[2:])
+		}
 		if len(args) > 1 && args[1] == "--recover" {
 			return recoverCommand(args[2:])
 		}

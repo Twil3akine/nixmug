@@ -116,14 +116,22 @@ func initConfig(paths userPaths) error {
 	if err != nil {
 		return err
 	}
+	data, err := configFromRecords(state, apps, defaultChannel)
+	if err != nil {
+		return err
+	}
+	return writeConfig(paths, nil, data)
+}
+
+func configFromRecords(state lockState, apps map[string]string, channel string) ([]byte, error) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Preview edits with mug sync --dry-run, then run mug sync.\n[settings]\nchannel = %q\n", defaultChannel)
+	fmt.Fprintf(&b, "# Preview edits with mug sync --dry-run, then run mug sync.\n[settings]\nchannel = %q\n", channel)
 	for _, section := range []string{"packages", "aliases"} {
 		fmt.Fprintf(&b, "\n[%s]\n", section)
 		for _, name := range sortedNames(state.Packages) {
 			spec := fromRecord(name, state.Packages[name])
 			if (spec.Alias != "") == (section == "aliases") {
-				fmt.Fprintln(&b, spec.line(defaultChannel))
+				fmt.Fprintln(&b, spec.line(channel))
 			}
 		}
 	}
@@ -132,10 +140,8 @@ func initConfig(paths userPaths) error {
 		fmt.Fprintf(&b, "%s = %q\n", toml.Key{name}.String(), apps[name])
 	}
 	data := []byte(b.String())
-	if _, err := parseConfig(data); err != nil {
-		return err
-	}
-	return writeConfig(paths, nil, data)
+	_, err := parseConfig(data)
+	return data, err
 }
 
 func sortedKeys[T any](m map[string]T) []string {
