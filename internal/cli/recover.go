@@ -100,10 +100,10 @@ func recoverCommand(args []string) int {
 }
 
 func recoverLinks(paths userPaths, names []string, apply bool) error {
+	if err := nix.CheckInstallRecord(); err != nil {
+		return err
+	}
 	if apply {
-		if err := nix.CheckInstallRecord(); err != nil {
-			return err
-		}
 		unlock, err := lockUser(paths)
 		if err != nil {
 			return err
@@ -179,18 +179,14 @@ func recoverRecord(paths userPaths, spec packageSpec, g survivingLinks) (package
 	if err != nil || !storePathPattern.MatchString(output) {
 		return r, errors.New("missing or invalid Nix root. Restore a trusted backup")
 	}
-	if spec.source != "" || g.revision == storeID(output) {
-		source := spec.source
-		if source == "" {
-			source = output
-		}
-		r, err = resolveCustomRecord(context.Background(), source, true)
+	if spec.source != "" {
+		r, err = resolveCustomRecord(context.Background(), spec.source, true)
 		if err != nil || r.Output != output || r.Revision != g.revision {
 			return r, errors.New("custom source does not match this Nix output offline")
 		}
 	} else {
 		if !nix.ValidRevision(g.revision) {
-			return r, errors.New("unknown revision")
+			return r, errors.New("restore the store or flake declaration in config.toml to verify a custom output")
 		}
 		for _, attr := range candidateAttributes(spec.Condition) {
 			ref := "github:NixOS/nixpkgs/" + g.revision + "#" + legacyAarch64DarwinPackageSet + "." + attr
