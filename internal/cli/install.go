@@ -92,7 +92,9 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		ref := spec.channel
 		build := !exists || replace
 		if build && pin == nil && spec.source == "" && revisions[ref] == "" && failures[ref] == nil {
+			stop := console.WaitNotice("Checking available packages…")
 			revisions[ref], failures[ref] = nix.LatestRevisionForRef(ref)
+			stop()
 			if failures[ref] != nil {
 				console.Error("Cannot check for packages", failures[ref])
 			}

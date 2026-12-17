@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 // Verbose applies to one invocation of the CLI. Keep extra diagnostics off
@@ -14,6 +15,32 @@ var Verbose bool
 func Debugf(format string, args ...any) {
 	if Verbose {
 		fmt.Fprintf(os.Stderr, format, args...)
+	}
+}
+
+// WaitNotice prints one message for a slow interactive operation. Call
+// the returned function before printing the result.
+func WaitNotice(message string) func() {
+	if Verbose {
+		return func() {}
+	}
+	for _, f := range []*os.File{os.Stdout, os.Stderr} {
+		if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			return func() {}
+		}
+	}
+	stderr := os.Stderr
+	done := make(chan struct{})
+	timer := time.AfterFunc(2*time.Second, func() {
+		fmt.Fprintln(stderr, message)
+		close(done)
+	})
+	return func() {
+		if timer.Stop() {
+			close(done)
+		} else {
+			<-done
+		}
 	}
 }
 

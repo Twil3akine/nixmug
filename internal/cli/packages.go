@@ -67,8 +67,8 @@ func runNixBuild(cmd *exec.Cmd, attribute string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("cannot start nix build: %w", err)
 	}
+	defer console.WaitNotice("Preparing " + attribute + "…")()
 	reader := bufio.NewReader(stderr)
-	started := false
 	problem := "could not prepare the package."
 	missing, suggestion := false, ""
 	for {
@@ -83,9 +83,6 @@ func runNixBuild(cmd *exec.Cmd, attribute string) error {
 			problem = "not enough free disk space."
 		case strings.Contains(line, "network unavailable"), strings.Contains(line, "Could not resolve host"), strings.Contains(line, "unable to download"):
 			problem = "download failed or network unavailable. Check your connection and retry."
-		case !console.Verbose && !started && (strings.HasPrefix(line, "copying ") || strings.HasPrefix(line, "building ") || strings.Contains(line, "will be fetched")):
-			fmt.Fprintf(os.Stderr, "Preparing %s…\n", attribute)
-			started = true
 		}
 		if err != nil {
 			break

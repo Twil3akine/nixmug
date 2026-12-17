@@ -59,11 +59,13 @@ func searchPackages(args []string) int {
 		console.Debugf("Searching %s\n", ref)
 		return nix.Command("eval", "--json", ref, "--apply", fmt.Sprintf(searchExpression, query)).Output()
 	}
+	stop := console.WaitNotice("Searching packages…")
 	out, err := eval(channel)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		rev, fallbackErr := nix.RetryWithGit(channel, string(exit.Stderr))
 		if fallbackErr != nil {
+			stop()
 			console.Error("Cannot search packages", fallbackErr)
 			return 1
 		}
@@ -71,6 +73,7 @@ func searchPackages(args []string) int {
 			out, err = eval(rev)
 		}
 	}
+	stop()
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			console.Error("Nix was not found. Run mug setup first.", nil)

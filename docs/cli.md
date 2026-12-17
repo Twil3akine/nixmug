@@ -103,6 +103,8 @@ After `mug run NAME`, flags belong to the program. For example, `mug run rg -v` 
 
 Invalid options stop the whole request before package changes. A missing target also stops a batch removal or upgrade. Use `mug list NAME` to inspect a target. **Check `mug version` before using removal options.** On v0.3.0 or earlier an option passed alongside a name can cause actual deletion. v0.3.1 rejects unsupported flags. Version 0.4.0 adds `mug remove NAME --dry-run`.
 
+In an interactive terminal, a search, catalog check or package build that takes more than two seconds shows a short status message. These messages stay out of pipes and verbose logs.
+
 `mug search node` searches top-level package names on your configured Nix channel and shows up to 20 results with versions. It needs Nix and may fetch package metadata. If GitHub limits API requests, search and installation can use Git to look up the channel revision and retry. A match does not guarantee that the package provides a command. For a typo, `mug add` shows Nix's suggested spelling when available.
 
 Run `mug doctor` for one local report, or `mug doctor --json` for structured counts and findings. `Fix` indicates a problem and a nonzero exit code. `Review` includes session-specific PATH differences, app updates and ownership questions. Counts describe records and installation paths. One product can provide a CLI, an app and an installer. If you have saved backups, run `mug backup verify` for a deeper integrity check.
