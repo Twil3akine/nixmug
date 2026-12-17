@@ -36,6 +36,8 @@ The same app or command can have multiple records. A matching name, store path, 
 
 ### CLI packages
 
+- Search package names on the configured channel. Show installed versions and published commands. Accept either a package or its unambiguous executable for subsequent actions.
+- Make help and removal previews non-mutating. Reject invalid flags and unknown or ambiguous removal targets before acting on a batch. Offer local fish completions without invoking any provider.
 - A command installed in one directory is available in other directories and new terminals with the same user `PATH`. Running it directly requires no wrapper.
 - Keep the requested package name, version condition, actual version when known, alias, and selected executable distinguishable. Report unknown values honestly.
 - Install `nodejs@22 --as node22` alongside `nodejs@22.1.0 --as node2210`. Update the first within its major series and skip the exact pin. Removing one alias preserves the other alias and the normal `node`, `npm`, and `npx`.
@@ -61,6 +63,7 @@ The same app or command can have multiple records. A matching name, store path, 
 - Verify supported sources, bundles, hashes, and signatures before use. Keep Cask scripts out of the NixMug app installer. Refuse unsupported update metadata or mismatching app contents.
 - Keep imported apps in place. A missing managed copy can be recreated with `mug app sync`. A changed copy must survive sync. Preserve the previous restore input if adoption fails.
 - Stop conflicting app operations when a restore journal requires attention. App data is outside the rollback boundary.
+- List registered apps, local recovery copies and App Store entries together. Only an explicit removal can move a verified managed app to the Trash. Preserve settings and reject running or ambiguous targets.
 - Preserve existing apps during a snapshot. A Nix-backed copy must reproduce the installed contents from a pinned closure. Only restore a snapshot into a new directory.
 - Allow a matching local PKG to be kept as recovery media. Verify notarization, installer team, app identity and component receipts. For a self-updated app, allow an older receipt only on request after comparing signed code in the single-app payload and the installed app at the recorded location. Only open macOS Installer after explicit confirmation. Never run scripts on import or restore.
 

@@ -37,7 +37,7 @@ One item may represent a package, an app, an executable, or a flake input. Multi
 | Unknown or missing | The source, installed version, or comparison could not be verified. A failed lookup does not establish that the software is current. |
 | Not supported on this system | The published App Store version has a macOS requirement the check could not satisfy. |
 
-To compare running code, the app on disk, and the version available for recovery, use `mug app list`. A suggested DMG source still needs full verification before import.
+To compare running code, the app on disk, and the version available for recovery, use `mug app list -v`. A suggested DMG source still needs full verification before import.
 
 ## Coverage and network requests
 

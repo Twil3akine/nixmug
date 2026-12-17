@@ -8,9 +8,17 @@ Use `mug version` or `nixmug version` to see the version and the first eight cha
 
 ## Install a release
 
-The [v0.3.1 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.3.1) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v0.4.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.4.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
-Follow the [quick start](../README.md#quick-start) with GitHub CLI. If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
+The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
+
+```sh
+mkdir nixmug-v0.4.0 &&
+cd nixmug-v0.4.0 &&
+gh release download v0.4.0 --repo Twil3akine/nixmug
+```
+
+If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
 
 For an offline install, copy `install.sh`, `nixmug-darwin-arm64`, `NOTICES.txt` and `SHA256SUMS` from that same release to the Mac. Review the script and run the following in the directory containing all four files.
 
@@ -19,6 +27,20 @@ shasum -a 256 -c SHA256SUMS &&
 sh install.sh &&
 "$HOME/.local/bin/nixmug" version
 ```
+
+The installer preserves another command named `mug`. Use `nixmug` in that case. If `~/.local/bin` is missing from PATH, run the printed shell command before using the short name. The installer never edits your shell files.
+
+## Fish completions
+
+Run `mug completion fish | source` for the current session. Tab completes subcommands, options and registered tool or app names. Candidates come from local records, so completion works offline. Starship can keep rendering your prompt.
+
+To load completions for both command names in future fish sessions, add this line to `~/.config/fish/config.fish` or your existing fish configuration.
+
+```fish
+nixmug completion fish | source
+```
+
+[Project switching](project-management.md) is a separate opt-in feature.
 
 ## Install from a checkout
 
@@ -49,7 +71,7 @@ The [source installer](../install.sh) builds NixMug itself and links the CLI int
 mug setup
 ```
 
-NixMug looks for the Nix CLI on `PATH` and in standard locations. A working installation is reused. An incomplete installation, an unreadable installation record, or an uncertain state stops setup. The first `mug install` can also start setup.
+NixMug looks for the Nix CLI on `PATH` and in standard locations. A working installation is reused. An incomplete installation, an unreadable installation record, or an uncertain state stops setup. The first `mug add` or `mug install` for a CLI tool can also start setup.
 
 On an Apple Silicon Mac without Nix, NixMug explains the [official multi-user installation](https://nix.dev/manual/nix/2.36/installation/installing-binary.html). It sets up an APFS volume for `/nix`, mount entries in `/etc/synthetic.conf` and `/etc/fstab`, build users and a group, and a launchd daemon. The installer requires administrator authentication. NixMug asks you to type `yes` before downloading it and leaves the installer's own prompts intact.
 
@@ -75,22 +97,25 @@ After an in-app update, use the same app path again or run `mug sync --refresh-a
 
 ## Packages and commands
 
-Use `mug help COMMAND`, `mug COMMAND --help` or `mug COMMAND -h`. After `mug run NAME`, flags belong to the program. Invalid options stop the whole request before package changes. A missing target also stops a batch removal or upgrade. Use `mug list NAME` to inspect a package before removing it. In v0.3.1, `remove` rejects `--dry-run` without making any changes. Upgrade before using flags with `remove` on an earlier version.
+Use `mug help COMMAND`, `mug COMMAND --help` or `mug COMMAND -h`. After `mug run NAME`, flags belong to the program. Invalid options stop the whole request before package changes. A missing target also stops a batch removal or upgrade. Use `mug list NAME` to inspect a target. **Check `mug version` before using removal options.** On v0.3.0 or earlier an option passed alongside a name can cause actual deletion. v0.3.1 rejects unsupported flags. Version 0.4.0 adds `mug remove NAME --dry-run`.
 
-Run `mug doctor` for one local report, or `mug doctor --json` for structured counts and findings. `Fix` indicates a problem and a nonzero exit code. `Review` includes session-specific PATH differences, app updates and ownership questions. Counts describe records and installation paths. One product can provide a CLI, an app and an installer. Run `mug backup verify` for a deeper integrity check.
+`mug search node` searches top-level package names on your configured Nix channel and shows up to 20 results with versions. It needs Nix and may fetch package metadata. A match does not guarantee that the package provides a command. For a typo, `mug add` shows Nix's suggested spelling when available.
 
-The package name is a top-level nixpkgs attribute. The executable can have a different name. For example, `ripgrep` provides `rg`.
+Run `mug doctor` for one local report, or `mug doctor --json` for structured counts and findings. `Fix` indicates a problem and a nonzero exit code. `Review` includes session-specific PATH differences, app updates and ownership questions. Counts describe records and installation paths. One product can provide a CLI, an app and an installer. If you have saved backups, run `mug backup verify` for a deeper integrity check.
+
+`ripgrep` is a package name and `rg` is its command. After installation, use either with `list`, `doctor`, `run`, `upgrade`, `rollback` and `remove`. A command that belongs to a package selects that entire package for removal. If a CLI tool and an app share a name, `mug remove` asks you to choose `--cli` or `--app`.
 
 ```sh
-mug install ripgrep fd
-mug doctor rg
-mug run ripgrep --version
-mug list
+mug add ripgrep fd
+mug doctor ripgrep
+mug run rg --version
+mug list rg
+mug remove rg --dry-run
 ```
 
 Use `mug list` for one row per managed CLI package. The version comes from the record or the Nix output name. A suffix like `+2` counts additional commands. If another executable takes priority or the managed link is missing, the row suggests a `mug doctor` command. Multiple paths to the same managed executable count as one selection.
 
-An unfiltered list also shows each app's restore version, whether it was imported in place, and whether the local copy matches. Use `mug app list` for running versions, sources and recovery details. Provider counts reflect the declarations in your configuration. Check their availability with `mug config check`.
+The Mac app table combines in-place apps, NixMug installations, local copies and App Store records. It shows the recorded restore version when available and a name you can use with `mug remove`. Use `mug app list` for just the apps and `mug app list -v` for detailed archive and running-version checks. [Removing a managed app](apps.md#remove-a-mac-app) moves its bundle to the Trash. Provider counts reflect the declarations in your configuration. Check their availability with `mug config check`.
 
 ```sh
 mug list codex rg
@@ -100,7 +125,7 @@ mug list --verbose
 
 Filter by a package name, alias, or command. For example, `rg` selects its owner, `ripgrep`. The verbose view groups commands that have the same PATH entries, versions, and sources. `Active` marks the executable your shell finds first. `Same as 1` means the entry points to the same file as row 1, while `Other` marks a different executable. Use `mug doctor COMMAND` for full paths and evidence, or [`mug list --all`](updates.md) to include other managers.
 
-`mug run` uses the recorded Nix attribute and revision. Invoking `rg` directly uses your shell's command resolution. `mug doctor rg` examines executable files in `PATH` order without running any candidate. A shell alias, function, or cached path can still affect what you run. Use `type -a rg` in the affected terminal to check those cases.
+`mug run` uses the recorded Nix attribute and revision for a package name. For a specific command like `rg`, it runs that executable from the verified package. Invoking `rg` directly uses your shell's command resolution. `mug doctor rg` examines executable files in `PATH` order without running any candidate. A shell alias, function, or cached path can still affect what you run. Use `type -a rg` in the affected terminal to check those cases.
 
 If an operation on several packages fails partway through, check the per-package messages before retrying. Independent targets can succeed. A nonzero exit code can also indicate cleanup work left after a record was saved.
 
@@ -143,7 +168,7 @@ Only declare flakes you trust. Import first checks the declaration, then evaluat
 
 ## Configuration
 
-Run `mug config init` once to create `~/.config/nixmug/config.toml` from your current CLI and app records. It refuses to replace an existing file. `mug config` or `mug config path` prints the absolute path. You can also create the file yourself.
+`~/.config/nixmug/config.toml` is optional for CLI installs. `mug config init` creates it from your current CLI and app records and refuses to replace an existing file. Saving an app can create it automatically. Use `mug config` or `mug config path` to print the absolute path.
 
 ```toml
 [settings]

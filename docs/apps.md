@@ -15,7 +15,22 @@ NixMug keeps a verified disk image (DMG) or ZIP archive in the Nix store so a su
 | Recover a missing managed copy | `mug app sync NAME` | Recreates only a missing NixMug-installed app. |
 | Return to the previous recorded version | `mug app restore NAME --previous` | Asks before replacing a matching managed copy. For imports it prints a verified archive path. |
 
-An app's settings, documents, keychain entries, and other user data are outside this recovery process. Keep a separate backup of those files. There is no general app uninstall command.
+An app's settings, documents, keychain entries, and other user data are outside this recovery process. Keep a separate backup of those files. `mug list` and `mug app list` include local copies and App Store registrations. Use the name in the last column. For a local copy, `mug app restore example --to "$HOME/Recovered Example"` restores into a new directory without replacing the live app.
+
+## Remove a Mac app
+
+Use the same command as for a CLI tool. Check the target first if you are unsure. These examples require v0.4.0 or later.
+
+```sh
+mug list example
+mug remove example --dry-run
+```
+
+To uninstall, quit the app and run `mug remove example`. This moves the verified bundle to the macOS Trash, removes its NixMug registration and releases the associated archive roots. For a local copy, the saved backup remains in `mug backup list`. The app's settings and documents stay in place. This also applies to apps you originally imported in place.
+
+You can use the display name in quotes, a unique first word, the short name from the list, or the bundle ID. A conflict between app and CLI names requires `--app` or `--cli`. If several apps match, choose a bundle ID. An app discovered only by `mug list --all` is outside this operation.
+
+NixMug checks the recorded location under `/Applications` or `~/Applications` and refuses to remove a running, ambiguous or changed bundle. Review changed recovery files with `mug sync --refresh-apps --dry-run`. NixMug does not force-quit apps, run vendor uninstallers, remove system extensions or uninstall the contents of a PKG.
 
 ## Install a new app
 
@@ -184,7 +199,7 @@ Import saves bundle IDs and display names under `[app_store]` in `config.toml`. 
 
 ## After an in-app update
 
-`mug app list` shows the count of managed apps separately from the personal catalog. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
+`mug app list` shows managed apps separately from the personal catalog. Add `-v` for archive checks. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
 
 Compare installed versions and build numbers with the recovery records. Previewing this list only reads local files. To refresh the records of newer apps, add `--apply`. Each app is verified independently. If a release cannot be verified, its current recovery copy stays in place.
 

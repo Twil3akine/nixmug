@@ -96,7 +96,7 @@ Use the Git tag `vMAJOR.MINOR.PATCH` and the title `NixMug vMAJOR.MINOR.PATCH` f
 
 Use [GitHub Releases](https://github.com/Twil3akine/nixmug/releases) for shipped versions. Early milestones grouped features by development order. For example, [milestone v0.4](https://github.com/Twil3akine/nixmug/milestone/4) covered version selection and aliases, which shipped in [v0.2.0](https://github.com/Twil3akine/nixmug/blob/v0.2.0/docs/cli.md#versions-and-aliases).
 
-Update the README release badge, quick start and release links when you change `sourceVersion`. After publishing, download the assets with the exact README command. Check the reported build against the tag and refresh the example output in the README and CLI guide.
+Update the README release badge and the pinned download in the CLI guide when you change `sourceVersion`. The public Quick start always uses the latest release. For private releases, verify the assets using the authenticated download in the CLI guide. Check the reported build against the tag and refresh the example output in the README and CLI guide.
 
 Write release notes in English. Use these level-two headings in order for every release.
 
@@ -119,7 +119,7 @@ Write release notes in English. Use these level-two headings in order for every 
 
 ## Verify public downloads
 
-Once release assets are publicly accessible, test the shortcut below without GitHub credentials in a fresh home. Confirm the installer and the binary both download successfully before adding this command to the README.
+Once release assets are publicly accessible, test the README shortcut without credentials in a fresh home. Confirm that the installer and binary both download successfully. To check the exit status and reject an empty response before running the script, also test the command below.
 
 ```sh
 sh -c 'script=$(curl -qfsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) && test -n "$script" && sh -c "$script"'
