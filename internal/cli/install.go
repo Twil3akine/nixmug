@@ -33,10 +33,12 @@ func install(names []string) int {
 	}
 	defer unlock()
 
-	return installRequests(paths, state, requests, failed)
+	code = installRequests(paths, state, requests, false)
+	return exitCode(failed || code != 0)
 }
 
-func installRequests(paths userPaths, state lockState, requests []installRequest, failed bool) int {
+func installRequests(paths userPaths, state lockState, requests []installRequest, syncing bool) int {
+	failed := false
 	retryNames := make([]string, 0)
 	revisions := map[string]string{}
 	failures := map[string]error{}
@@ -49,14 +51,15 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		}
 		old, exists := state.Packages[name]
 		spec := paths.config.requested(request)
-		if spec.installRequest != request || (exists && paths.config.checkRecord(name, old) != nil) {
+		replace := syncing && exists && spec.canReplace(fromRecord(name, old))
+		if spec.installRequest != request || (exists && !replace && paths.config.checkRecord(name, old) != nil) {
 			fmt.Fprintf(os.Stderr, "%s conflicts with config.toml. Review mug sync --dry-run before installing.\n", name)
 			failed = true
 			continue
 		}
 		if exists {
-			if old.VersionSpec != condition.Requested || old.Alias != request.Alias || (request.Alias != "" && old.PackageName != condition.Name) {
-				console.Error(name+" is already managed with different options and was not installed", errors.New("The requested options differ from the existing NixMug record. Remove the current package and try again."))
+			if !replace && (old.VersionSpec != condition.Requested || old.Alias != request.Alias || (request.Alias != "" && old.PackageName != condition.Name)) {
+				console.Error(name+" is already managed with different options and was not installed", errors.New("Edit its version in config.toml and review mug sync --dry-run"))
 				failed = true
 				retryNames = append(retryNames, retry)
 				continue
@@ -69,20 +72,21 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 			}
 		}
 		ref := spec.channel
-		if !exists && spec.source == "" && revisions[ref] == "" && failures[ref] == nil {
+		build := !exists || replace
+		if build && spec.source == "" && revisions[ref] == "" && failures[ref] == nil {
 			revisions[ref], failures[ref] = nix.LatestRevisionForRef(ref)
 			if failures[ref] != nil {
 				console.Error("Could not fetch the latest nixpkgs revision", failures[ref])
 			}
 		}
 		latest := revisions[ref]
-		if !exists && failures[ref] != nil {
+		if build && failures[ref] != nil {
 			failed = true
 			retryNames = append(retryNames, retry)
 			continue
 		}
 		newRecord := old
-		if exists {
+		if !build {
 			rootPath := packageRootForRecord(paths, old)
 			if _, err := os.Lstat(rootPath); errors.Is(err, os.ErrNotExist) {
 				newRecord, err = rebuildRecordedPackage(paths, name, old)
@@ -104,6 +108,12 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 				newRecord, buildErr = customRecord(context.Background(), spec.source)
 				if buildErr == nil {
 					newRecord, buildErr = buildCustom(paths, name, newRecord)
+				}
+			} else if condition.Kind == versionConditionNone && replace {
+				var root string
+				root, buildErr = uniqueRootName(paths, name, latest)
+				if buildErr == nil {
+					newRecord, buildErr = buildPackageAt(paths, name, latest, root, "")
 				}
 			} else if condition.Kind == versionConditionNone {
 				newRecord, buildErr = buildPackage(paths, name, latest)
@@ -136,15 +146,24 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 				continue
 			}
 		}
-		if !exists && ref != defaultChannel {
+		if build && ref != defaultChannel {
 			newRecord.NixpkgsRef = ref
+		}
+		if replace {
+			newRecord.Previous = versionRecordFrom(old)
 		}
 		if exists && old.Migration != nil {
 			newRecord.Migration = old.Migration
 		}
 		commands := newRecord.Commands
-		if !exists {
-			if err := checkPackageConflicts(paths, name, commands, state); err != nil {
+		if build {
+			var err error
+			if old.Migration != nil {
+				err = checkMigratedPackageUpgrade(paths, name, old, commands, state)
+			} else {
+				err = checkPackageConflicts(paths, name, commands, state)
+			}
+			if err != nil {
 				console.Error(name+" was not registered", err)
 				printMigrationHints(paths, state, name, commands)
 				failed = true
@@ -182,13 +201,26 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		}
 		state = updated
 		rev := newRecord.Revision
-		if exists {
+		if replace {
+			fmt.Printf("%s changed (%s). Restore with mug rollback %s.\n", name, shortRevision(rev), name)
+			if old.Previous != nil {
+				obsolete := packageRecordFromVersion(old, *old.Previous)
+				if err := forgetRoot(paths, obsolete.Root, obsolete.Output); err != nil {
+					reportRootCleanupFailure(paths, name, obsolete, err)
+					failed = true
+				}
+			}
+		} else if exists {
 			fmt.Printf("%s is already installed (%s)\n", name, shortRevision(rev))
 		} else {
 			fmt.Printf("%s added (%s)\n", name, shortRevision(rev))
 		}
 	}
-	reportRetry("install", retryNames)
+	if syncing && len(retryNames) > 0 {
+		reportRetry("sync", nil)
+	} else {
+		reportRetry("install", retryNames)
+	}
 	return exitCode(failed)
 }
 

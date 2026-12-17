@@ -151,6 +151,7 @@ func (cfg *userConfig) edit(section, name, line string) (*userConfig, error) {
 	if _, err := toml.Decode(string(cfg.raw), &expected); err != nil {
 		return nil, err
 	}
+	_, replacing := expected[section][name]
 	if line == "" {
 		delete(expected[section], name)
 	} else {
@@ -174,15 +175,23 @@ func (cfg *userConfig) edit(section, name, line string) (*userConfig, error) {
 		if strings.HasPrefix(stmt, "[") {
 			header, _, _ := strings.Cut(stmt, "#")
 			inTable = strings.TrimSpace(header) == "["+section+"]"
-			if inTable && line != "" {
+			if inTable && line != "" && !replacing {
 				lines[i] += newline + line
 				found = true
 				break
 			}
-		} else if inTable && line == "" {
+		} else if inTable && (line == "" || replacing) {
 			key, _, ok := strings.Cut(stmt, "=")
-			if ok && strings.TrimSpace(key) == (toml.Key{name}).String() {
-				lines = append(lines[:i], lines[i+1:]...)
+			key = strings.TrimSpace(key)
+			if ok && (key == (toml.Key{name}).String() || key == fmt.Sprintf("%q", name) || key == "'"+name+"'") {
+				if line == "" {
+					lines = append(lines[:i], lines[i+1:]...)
+				} else {
+					lines[i] = s[:len(s)-len(strings.TrimLeft(s, " \t"))] + line
+					if _, comment, ok := strings.Cut(s, "#"); ok {
+						lines[i] += " #" + comment
+					}
+				}
 				found = true
 				break
 			}
@@ -231,7 +240,21 @@ func savePackageChange(paths userPaths, state lockState, name string) error {
 	if err != nil {
 		return err
 	}
+	return saveConfigAndState(paths, state, next)
+}
+
+func saveConfigAndState(paths userPaths, state lockState, next *userConfig) error {
+	cfg := paths.config
 	if next == cfg {
+		if cfg != nil {
+			actual, err := readConfigFile(paths)
+			if err != nil {
+				return err
+			}
+			if actual == nil || !bytes.Equal(cfg.raw, actual) {
+				return errors.New("config.toml changed while NixMug was running. Review it and try again")
+			}
+		}
 		return saveState(paths, state)
 	}
 	if err := writeConfig(paths, cfg.raw, next.raw); err != nil {

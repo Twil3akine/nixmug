@@ -105,7 +105,7 @@ func TestConfigRejectsAmbiguityAndConcurrentWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := configPath(paths)
-	modified := strings.Replace(string(cfg.raw), "ripgrep = \"*\"", "ripgrep = \"14\"", 1)
+	modified := strings.Replace(string(cfg.raw), "ripgrep = \"*\"", "ripgrep = { store = \"/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-other\" }", 1)
 	if err := os.WriteFile(path, []byte(modified), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestConfigRejectsAmbiguityAndConcurrentWrites(t *testing.T) {
 		t.Fatal("overwrote an intervening edit")
 	}
 	if code, _, _ := h.invoke(t, dir, "sync"); code == 0 {
-		t.Fatal("accepted incompatible lock")
+		t.Fatal("changed the package source in place")
 	}
 	if err := os.WriteFile(path, []byte("[packages]\nripgrep =\n"), 0600); err != nil {
 		t.Fatal(err)

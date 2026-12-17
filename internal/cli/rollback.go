@@ -51,6 +51,11 @@ func rollbackPackage(name string) int {
 		return 1
 	}
 	previous := packageRecordFromVersion(current, *current.Previous)
+	nextConfig, err := rollbackConfig(paths.config, name, current, previous)
+	if err != nil {
+		console.Error("Restore canceled for "+name, err)
+		return 1
+	}
 	rootPath := packageRootForRecord(paths, previous)
 	createdRoot := false
 	if _, err := os.Lstat(rootPath); errors.Is(err, os.ErrNotExist) {
@@ -104,7 +109,7 @@ func rollbackPackage(name string) int {
 	}
 	updated := cloneState(state)
 	updated.Packages[name] = previous
-	if err := saveState(paths, updated); err != nil {
+	if err := saveConfigAndState(paths, updated, nextConfig); err != nil {
 		if rollbackErr := rollback(); rollbackErr != nil {
 			console.Error("Failed to roll back command links", rollbackErr)
 		}
@@ -119,4 +124,23 @@ func rollbackPackage(name string) int {
 		fmt.Fprintln(os.Stderr, err)
 	}
 	return 0
+}
+
+func rollbackConfig(cfg *userConfig, name string, current, previous packageRecord) (*userConfig, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	declared, ok := cfg.packages[name]
+	before, after := fromRecord(name, current), fromRecord(name, previous)
+	if !ok || declared == after || before == after {
+		return cfg, nil
+	}
+	if declared != before || !after.canReplace(before) {
+		return nil, errors.New("review the pending declaration in config.toml before rolling back")
+	}
+	section := "packages"
+	if after.Alias != "" {
+		section = "aliases"
+	}
+	return cfg.edit(section, name, after.line(cfg.channel))
 }

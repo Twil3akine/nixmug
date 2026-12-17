@@ -55,38 +55,54 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 	cfg := paths.config
 	fmt.Println(configPath(paths))
 	var missing []installRequest
+	var changes []installRequest
 	var repair []string
 	planned := cloneState(state)
 	failed := false
 	for _, name := range sortedKeys(cfg.packages) {
 		spec := cfg.packages[name]
 		rec, exists := state.Packages[name]
-		if !exists {
+		old := fromRecord(name, rec)
+		if !exists || spec.canReplace(old) {
 			commands, err := localCommands(spec)
 			if err == nil && len(commands) != 0 {
-				err = checkPackageConflicts(paths, name, commands, planned)
+				if rec.Migration != nil {
+					err = checkMigratedPackageUpgrade(paths, name, rec, commands, planned)
+				} else {
+					err = checkPackageConflicts(paths, name, commands, planned)
+				}
 			}
 			if err != nil {
 				console.Error("Cannot install "+name, err)
 				failed = true
 				continue
 			}
-			planned.Packages[name] = packageRecord{Commands: commands}
-			fmt.Printf("  Install  %s (%s)\n", spec.line(defaultChannel), spec.channel)
+			planned.Packages[name] = packageRecord{Commands: append(append([]string{}, rec.Commands...), commands...)}
+			if !exists {
+				fmt.Printf("  Install  %s (%s)\n", spec.line(defaultChannel), spec.channel)
+				missing = append(missing, spec.installRequest)
+			} else {
+				fmt.Printf("  Change   %s -> %s (keep the current release for rollback)\n", old.line(defaultChannel), spec.line(defaultChannel))
+				changes = append(changes, spec.installRequest)
+			}
 			if len(commands) == 0 {
 				fmt.Println("    No local command list. NixMug will check conflicts after building, before publishing links.")
 			}
-			missing = append(missing, spec.installRequest)
-			continue
-		}
-		if err := cfg.checkRecord(name, rec); err != nil {
-			console.Error("Conflict", err)
-			failed = true
-			continue
+			if !exists {
+				continue
+			}
 		}
 		needs, err := needsRepair(paths, name, rec)
 		if err != nil {
 			console.Error("Cannot sync "+name, err)
+			failed = true
+			continue
+		}
+		if spec.canReplace(old) {
+			continue
+		}
+		if spec != old {
+			fmt.Fprintf(os.Stderr, "%s changes package identity or source. Restore its declaration or import it under a new name.\n", name)
 			failed = true
 			continue
 		}
@@ -138,7 +154,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		fmt.Printf("  Install app  %s (%s)\n", name, want)
 		addApps = append(addApps, name)
 	}
-	fmt.Printf("Configured: %d CLI packages, %d app archives. Pending: %d installs, %d repairs.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair))
+	fmt.Printf("Configured: %d CLI packages, %d app archives. Pending: %d installs, %d repairs, %d changes.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair), len(changes))
 	if len(cfg.services) > 0 {
 		fmt.Printf("  LaunchAgents  %d declarations. Inspect with mug service list.\n", len(cfg.services))
 		for _, it := range serviceInventory(paths, cfg) {
@@ -219,7 +235,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 	if len(repair) > 0 && rebuildPackages(paths, &state, repair) != 0 {
 		failed = true
 	}
-	if len(missing) > 0 && installRequests(paths, state, missing, false) != 0 {
+	if requests := append(changes, missing...); len(requests) > 0 && installRequests(paths, state, requests, true) != 0 {
 		failed = true
 	}
 	for _, name := range addApps {

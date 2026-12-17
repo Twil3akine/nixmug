@@ -151,8 +151,10 @@ rectangle = "cask"
 A star follows the selected channel. Quote version numbers and dotted package names. A nested nixpkgs attribute such as `python3Packages.huggingface-hub` supports channel tracking only. Use `mug install python3Packages.huggingface-hub` to install it directly. An alias can specify its own channel with `node22 = { package = "nodejs@22", channel = "master" }`. Supported channels are `nixpkgs-unstable` and `master`.
 
 1. Edit the file and run `mug sync --dry-run` or `mug config check`. This compares the declarations and local records without contacting providers.
-2. Run `mug setup` if Nix is missing. Run `mug sync` to install missing entries and repair broken CLI links. Existing CLI tools keep their locked revisions. On a new Mac, an unpinned request resolves from the current channel.
-3. Use `mug upgrade` to fetch newer CLI versions. Removing a line never uninstalls a package. Use `mug remove NAME` to retire it. If you edited a channel or version, sync stops at the conflict. To replace that tool explicitly, remove the old package and sync again. The edited declaration stays in the file.
+2. Run `mug setup` if Nix is missing. Run `mug sync` to install missing entries, repair broken links and apply version or channel edits. Unchanged requests keep their locked revisions. On a new Mac, an unpinned request resolves from the current channel.
+3. Use `mug upgrade` to fetch newer CLI versions. Removing a line never uninstalls a package. Use `mug remove NAME` to retire it.
+
+For example, change `nodejs = "22"` to `nodejs = "24"` and run `mug sync --dry-run`. Each change builds separately. The old command stays usable if the new build fails. Explicit edits can select an earlier release. `mug rollback nodejs` restores the previous request and output, including the channel. Each replacement uses the single rollback slot. Changes to the underlying package, alias identity or custom source require separate review.
 
 With a config file, successful CLI installs, npm migrations, removals and new app registrations also update the corresponding entries. Use one assignment per line under a named section for automatic edits. NixMug checks that edits leave unrelated values intact. If the file changes during an edit, review it before retrying. Keep the file in a user-owned directory and avoid symlinks. Without a config file, the original lock-only workflow still works.
 

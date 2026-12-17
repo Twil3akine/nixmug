@@ -296,9 +296,16 @@ func (cfg *userConfig) checkRecord(name string, record packageRecord) error {
 		return nil
 	}
 	if spec, ok := cfg.packages[name]; ok && spec != fromRecord(name, record) {
-		return fmt.Errorf("%s differs from its locked request. The installed version was kept. Restore the declaration or run mug remove %s followed by mug sync to replace it", name, name)
+		return fmt.Errorf("%s differs from its locked request. Review mug sync --dry-run before changing it", name)
 	}
 	return nil
+}
+
+// History stores changes to versions and channels, while the package
+// identity, custom source and public alias belong to the whole record.
+func (spec packageSpec) canReplace(old packageSpec) bool {
+	return spec != old && spec.source == "" && old.source == "" &&
+		spec.Condition.Name == old.Condition.Name && spec.Alias == old.Alias
 }
 
 func readConfig(paths userPaths) (*userConfig, error) {
