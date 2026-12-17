@@ -10,8 +10,8 @@ mkdir -m 700 "$1"
 out=$(CDPATH='' cd "$1" && pwd -P)
 cd "$root"
 asset=nixmug-darwin-arm64
-CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 GOWORK=off go build -trimpath \
-  -ldflags "-X nixmug/internal/cli.releaseVersion=$version" -o "$out/$asset" .
+# Keep VCS metadata so a test build between tags still reports "untagged".
+CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 GOWORK=off go build -trimpath -o "$out/$asset" .
 codesign --verify "$out/$asset"
 case $("$out/$asset" version) in
   "NixMug $version"|"NixMug $version ("*) ;;
