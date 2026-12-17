@@ -132,8 +132,30 @@ func inspectSignedDMG(path string, candidate cask.Candidate, dmgSHA256 string, d
 	if appPath == "" || (candidate.BundleName != "" && filepath.Base(appPath) != candidate.BundleName) {
 		return result, errors.New("the single .app in the DMG does not match the signed Cask metadata")
 	}
+	result, err = inspectSignedBundle(appPath, candidate, placement)
+	if err != nil {
+		return Record{}, err
+	}
+	result.DMGSHA256, result.DMGSize = dmgSHA256, dmgSize
+	if err := closeMedia(); err != nil {
+		return Record{}, errors.New("could not safely detach the DMG after verification")
+	}
+	return result, nil
+}
+
+// InspectRecoveryBundle applies the same platform and Developer ID checks
+// to an expanded transfer copy as to an app from a distribution archive.
+func InspectRecoveryBundle(path string) (Record, error) {
+	if _, err := os.Lstat(filepath.Join(path, "Contents/_MASReceipt/receipt")); !os.IsNotExist(err) {
+		return Record{}, errors.New("use mug store for App Store software")
+	}
+	return inspectSignedBundle(path, cask.Candidate{}, "")
+}
+
+func inspectSignedBundle(appPath string, candidate cask.Candidate, placement string) (Record, error) {
+	var result Record
 	if err := rejectEscapingSymlinks(appPath); err != nil {
-		return result, errors.New("the bundle contains a symlink that escapes the DMG")
+		return result, errors.New("the bundle contains an unsafe symlink")
 	}
 	identity, err := diskBundleIdentity(appPath)
 	if err != nil {
@@ -155,7 +177,7 @@ func inspectSignedDMG(path string, candidate cask.Candidate, dmgSHA256 string, d
 	}
 	current, ok := cask.ParseVersion(currentVersion)
 	if !ok || (placement != "external" && !cask.VersionAtLeast(current, minimum)) {
-		return result, errors.New("this macOS version does not meet the bundle minimum OS version")
+		return result, fmt.Errorf("%w: this macOS version does not meet the bundle minimum OS version", ErrIncompatibleApp)
 	}
 	if !reverseDNS.MatchString(identity.ID) {
 		return result, errors.New("bundle ID is not a safe reverse-DNS name")
@@ -182,7 +204,7 @@ func inspectSignedDMG(path string, candidate cask.Candidate, dmgSHA256 string, d
 	if version == "" {
 		version = identity.Version
 	}
-	result = Record{Name: name, BundleName: filepath.Base(appPath), SourceURL: candidate.URL, Version: version, BundleVersion: identity.Version, BundleID: identity.ID, BundleBuild: identity.Build, TeamID: fields["TeamIdentifier"], SignatureSubject: parseCodeSignatureSubject(identityOutput), MinimumOS: identity.MinimumOS, Architectures: archs, DMGSHA256: dmgSHA256, DMGSize: dmgSize}
+	result = Record{Name: name, BundleName: filepath.Base(appPath), SourceURL: candidate.URL, Version: version, BundleVersion: identity.Version, BundleID: identity.ID, BundleBuild: identity.Build, TeamID: fields["TeamIdentifier"], SignatureSubject: parseCodeSignatureSubject(identityOutput), MinimumOS: identity.MinimumOS, Architectures: archs}
 	result.Placement = placement
 	if err := verifyAppBundle(appPath, result); err != nil {
 		return Record{}, fmt.Errorf("Developer ID bundle verification failed: %w", err)
@@ -194,9 +216,6 @@ func inspectSignedDMG(path string, candidate cask.Candidate, dmgSHA256 string, d
 	result.BundleDigest, err = appBundleDigest(appPath)
 	if err != nil {
 		return Record{}, err
-	}
-	if err := closeMedia(); err != nil {
-		return Record{}, errors.New("could not safely detach the DMG after verification")
 	}
 	return result, nil
 }
@@ -316,7 +335,7 @@ func installCaskApp(token string) int {
 		fmt.Fprintln(os.Stderr, "confirmation was not received. The app record, Nix root, and install location are unchanged")
 		return 1
 	}
-	cachePath := filepath.Join(dir, "downloads", rec.DMGSHA256+".dmg")
+	cachePath := candidateCachePath(dir, path, rec.DMGSHA256)
 	_, cacheStatErr := os.Lstat(cachePath)
 	cacheExisted := cacheStatErr == nil
 	if err := cacheVerifiedCandidate(dir, path, rec.DMGSHA256); err != nil {

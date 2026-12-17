@@ -273,11 +273,10 @@ func (s Store) Save(name string, inputs []Input) (string, error) {
 		}
 		g.Items = append(g.Items, in.Item)
 	}
-	data, err := json.MarshalIndent(g, "", "  ")
-	if err != nil || len(data) > 4<<20 {
-		return "", errors.New("invalid recovery manifest size")
+	data, id, err := g.Encode()
+	if err != nil {
+		return "", err
 	}
-	id := fmt.Sprintf("%x", sha256.Sum256(data))
 	path := s.manifest(name, id)
 	if _, err := os.Lstat(path); err == nil {
 		_, err := s.Load(name, id)
@@ -298,6 +297,15 @@ func (s Store) Save(name string, inputs []Input) (string, error) {
 		return "", err
 	}
 	return id, nil
+}
+
+// Encode returns the exact manifest and ID used by Save, including in previews.
+func (g Generation) Encode() ([]byte, string, error) {
+	data, err := json.MarshalIndent(g, "", "  ")
+	if err != nil || len(data) > 4<<20 {
+		return nil, "", errors.New("invalid recovery manifest size")
+	}
+	return data, fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
 func (s Store) manifest(name, id string) string {

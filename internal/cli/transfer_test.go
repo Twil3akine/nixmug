@@ -115,3 +115,29 @@ func TestTransferChecksMediaAndRejectsRedirects(t *testing.T) {
 		t.Fatal("accepted traversal")
 	}
 }
+
+func TestTransferAppSelectionExcludesInstallersAndLooseFiles(t *testing.T) {
+	archive := func(name string) transferArchive {
+		return transferArchive{File: name, Hash: strings.Repeat("a", 64), Bytes: 1}
+	}
+	media := transferMedia{
+		Archives: []transferArchive{archive("first.dmg"), archive("second.zip"), archive("third.pkg")},
+		Copies: []backup.Generation{{Name: "local", Items: []backup.Item{
+			{Kind: "bundle", Path: "Home/Applications/Local.app"}, {Kind: "link", Path: ".local/bin/helper"},
+		}}},
+	}
+	apps, err := media.applications("/private/recovery")
+	if err != nil || len(apps) != 3 || apps["first"].archive == nil || apps["second"].archive == nil ||
+		apps["local"].source != "/private/recovery/local/Home/Applications/Local.app" {
+		t.Fatalf("unexpected selection: %v %v", apps, err)
+	}
+	media.Copies[0].Name = "second"
+	if _, err := media.applications("/private/recovery"); err == nil {
+		t.Fatal("accepted an ambiguous selection")
+	}
+	media.Copies[0].Name = "local"
+	media.Copies[0].Items[0].Path = "Applications/../Other/Local.app"
+	if _, err := media.applications("/private/recovery"); err == nil {
+		t.Fatal("accepted a redirected app")
+	}
+}

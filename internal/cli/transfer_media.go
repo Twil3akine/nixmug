@@ -180,7 +180,8 @@ func (a transferArchive) valid() bool {
 
 func (m transferMedia) instructions(root string) error {
 	var b strings.Builder
-	b.WriteString("Review these files before using them. Nothing here has been installed.\n\n")
+	b.WriteString("Review these files before using them. Staging alone installs no apps.\n")
+	b.WriteString("After restoring with --verify, preview eligible apps with mug sync --restore-apps --dry-run.\n\n")
 	if len(m.Archives) > 0 {
 		b.WriteString("Use mug add with a DMG or ZIP to review an app. Inspect a PKG with mug pkg install before confirming.\n")
 		for _, a := range m.Archives {

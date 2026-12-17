@@ -113,7 +113,7 @@ mug export --dry-run
 mug export "$HOME/Mug Transfer"
 ```
 
-A full export includes exact CLI tools, their dependencies and current app recovery files. Keep the printed digest separately. On a fresh Mac, use [the transfer guide](docs/transfer.md) to verify the copy, review command conflicts and restore. Apps and installers stay in a review folder.
+A full export includes exact CLI tools, their dependencies and current app recovery files. Keep the printed digest separately. On a fresh Mac, follow [the transfer guide](docs/transfer.md) to verify the copy and restore the CLI tools. Then run `mug sync --restore-apps --dry-run` to see which apps can be restored without replacing anything.
 
 ## When your terminal runs the wrong version
 

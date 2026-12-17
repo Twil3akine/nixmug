@@ -22,11 +22,13 @@ const transferHelp = `Usage:
   mug export --dry-run [--lock-only]
   mug export NEW_DIRECTORY [--lock-only]
   mug sync --from DIRECTORY [--dry-run] [--verify SHA256] [--allow-shadow]
+  mug sync --restore-apps [--dry-run] [NAME...]
 
 A full export saves the current CLI closure, active app recovery files and a
 manual checklist. --lock-only saves exact CLI requests and outputs without
 their bytes. Keep the directory private. Use only exports you trust.
-Restore requires an empty NixMug setup. It never activates apps or services.`
+--from requires an empty NixMug setup. Use --verify for optional app recovery.
+--restore-apps installs missing verified apps without launching them or services.`
 
 const transferVersion = 1
 

@@ -40,6 +40,22 @@ mug doctor
 
 The preview checks file integrity and local conflicts. Nix checks signatures and availability on import. NixMug prepares all CLI outputs before publishing commands. A failed import may leave unused objects in the Nix store. It does not run a system rebuild or garbage collection.
 
+## Restore missing apps
+
+After a full transfer with `--verify`, keep `~/NixMug Recovery` in place. You can disconnect the source disk. Preview the apps, then restore all eligible entries or choose names from the preview.
+
+```sh
+mug sync --restore-apps --dry-run
+mug sync --restore-apps
+mug doctor
+```
+
+For a smaller selection, use `mug sync --restore-apps NAME OTHER_NAME`. The preview checks saved contents, signatures, compatibility and local conflicts. The actual installation also requires writable storage and, for archives, a working Nix store.
+
+NixMug checks the staged files against the verified manifest in private state. Only compatible Developer ID apps go into `~/Applications/NixMug`. It preserves existing apps and registrations and skips running apps. Repeating the command keeps completed entries. If a file fails verification, review the error and the original transfer before retrying. No app opens and no installer runs.
+
+Review the remaining items in `~/NixMug Recovery/NEXT-STEPS.txt`. Intel-only apps, ad-hoc signatures, installer scripts, logins and services require separate attention. Check the apps before removing the recovery folder.
+
 ## What moves automatically?
 
 | Source | Result |
@@ -47,8 +63,9 @@ The preview checks file integrity and local conflicts. Nix checks signatures and
 | Current CLI packages and aliases | Exact outputs and command names, with new per-user links. Channel and version requests are preserved. |
 | Local flakes | Pinned to their current output. Your local checkout and absolute source path are omitted. Reconnect the source separately before following updates. |
 | App Store | Tracked bundle IDs and names in the full transfer. Sign in with Apple and review `mug store sync --all`. |
-| DMGs, ZIPs and signed PKGs | Verified files under `~/NixMug Recovery`. Run `mug add` with an archive to review an app or `mug pkg install` to review an installer. |
-| Local and Nix-backed app copies, fonts, completions and links | Independent files in the recovery folder. Review `NEXT-STEPS.txt`, restore the items you need and use `mug add` with the final app path. |
+| DMGs and ZIPs | Staged in `~/NixMug Recovery`. The optional app step pins verified archives in Nix and registers them as local media. Original download URLs are omitted. |
+| Local and Nix-backed app copies | The optional app step restores eligible bundles and saves new, independent local recovery records. |
+| PKGs, fonts, completions and links | Staged for manual review. Use `mug pkg install` to review an installer. Check paths before restoring links. |
 | External providers and user services | A checklist for manual review. No service starts, provider updates or login changes. |
 
 The generated `config.toml` describes the portable requests. It omits comments, provider permissions, local app registrations and raw machine paths. Rollback history, previous media, npm migration backups, credentials, app data, system settings and your Nix configuration are outside the transfer. Keep your original Mac and [private backups](cli.md#private-backups) until you have verified the result.

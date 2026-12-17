@@ -15,6 +15,8 @@ import (
 
 func runAppTool(name string, args ...string) (string, error) { return appToolRunner(name, args...) }
 
+var ErrIncompatibleApp = errors.New("incompatible app")
+
 func materializeApp(rec Record, roots, dest string) (resultErr error) {
 	return materializeAppAt(rec, roots, dest, filepath.Join(dest, rec.BundleName))
 }
@@ -173,7 +175,7 @@ func verifyAppBundle(appPath string, rec Record) error {
 		return fmt.Errorf("architecture mismatch: expected=%v actual=%v", expectedArchs, actualArchs)
 	}
 	if !slices.Contains(actualArchs, appArch) && !intelRecovery(rec) {
-		return fmt.Errorf("required architecture %s is missing", appArch)
+		return fmt.Errorf("%w: required architecture %s is missing", ErrIncompatibleApp, appArch)
 	}
 	if _, err := runAppTool("codesign", "--verify", "--deep", "--strict", appPath); err != nil {
 		return fmt.Errorf("cannot verify code signature: %w", err)

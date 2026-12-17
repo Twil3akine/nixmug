@@ -505,3 +505,34 @@ func TestParseCodeSignatureSubject(t *testing.T) {
 		t.Fatalf("signature subject = %q", got)
 	}
 }
+
+func TestRecoveryZIPChecksHashBeforeInspectionAndKeepsExtension(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	payload := []byte("test zip bytes")
+	src := filepath.Join(home, "bundle.zip")
+	if err := os.WriteFile(src, payload, 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := appDirectInspector
+	t.Cleanup(func() { appDirectInspector = old })
+	appDirectInspector = func(string, cask.Candidate, string, int64, string) (Record, error) {
+		t.Fatal("inspected unexpected archive bytes")
+		return Record{}, nil
+	}
+	if err := RestoreArchive(src, "example", strings.Repeat("0", 64), nil); err == nil || !strings.Contains(err.Error(), "checksum") {
+		t.Fatalf("changed archive: %v", err)
+	}
+	sum := sha256.Sum256(payload)
+	hash := hex.EncodeToString(sum[:])
+	if err := cacheVerifiedCandidate(home, src, hash); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(home, "downloads", hash+".zip"))
+	if err != nil || string(b) != string(payload) {
+		t.Fatalf("ZIP recovery cache: %v", err)
+	}
+}

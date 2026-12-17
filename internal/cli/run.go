@@ -96,6 +96,9 @@ func Run(args []string) int {
 		if len(args) > 1 && args[1] == "--from" {
 			return restoreTransferCommand(args[2:])
 		}
+		if len(args) > 1 && args[1] == "--restore-apps" {
+			return restoreAppsCommand(args[2:])
+		}
 		if len(args) > 1 && args[1] == "--recover" {
 			return recoverCommand(args[2:])
 		}

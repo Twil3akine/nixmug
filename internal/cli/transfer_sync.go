@@ -50,8 +50,9 @@ func restoreTransferCommand(args []string) int {
 
 type transfer struct {
 	transferManifest
-	state  lockState
-	config []byte
+	state         lockState
+	config        []byte
+	verifiedMedia []byte
 }
 
 // A portable lock contains only current outputs, never a user's old links,
@@ -116,6 +117,11 @@ func (t *transfer) load(dir, expectedDigest string) error {
 	if t.Compact && t.Media.present() {
 		return errors.New("unexpected recovery files in lock-only transfer")
 	}
+	if expectedDigest != "" && t.Media.present() {
+		// Keep the verified manifest in private state, separate from the
+		// recovery files. Never infer permission from a loose .app or DMG.
+		t.verifiedMedia = raw
+	}
 	if !t.Compact && len(t.state.Packages) > 0 {
 		sum, err := cacheDigest(dir)
 		if err != nil {
@@ -131,7 +137,7 @@ func (t *transfer) load(dir, expectedDigest string) error {
 }
 
 func (t transfer) preflight(paths userPaths, shadow, report bool) error {
-	for _, path := range []string{paths.LockFile, configPath(paths)} {
+	for _, path := range []string{paths.LockFile, configPath(paths), filepath.Join(paths.StateDir, verifiedTransfer)} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			return fmt.Errorf("restore requires a fresh NixMug setup. Keeping %s", path)
 		}
@@ -250,6 +256,9 @@ func restoreTransfer(paths userPaths, dir string, preview, shadow bool, verify s
 	fmt.Printf("Restored %d CLI packages. Run mug doctor in a new terminal.\n", len(t.state.Packages))
 	if stage != "" {
 		fmt.Printf("Review ~/%s/NEXT-STEPS.txt before installing any apps.\n", recoveryFolder)
+		if t.verifiedMedia != nil {
+			fmt.Println("Preview app restoration with mug sync --restore-apps --dry-run.")
+		}
 	}
 	return nil
 }
@@ -297,23 +306,34 @@ func (t transfer) publish(paths userPaths, stage string, shadow bool) (err error
 		return err
 	}
 	lock = append(lock, '\n')
-	tmp, err := os.CreateTemp(paths.StateDir, ".transfer-lock-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(lock)
-	if err = errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
-		return err
-	}
-	if err := os.Link(tmp.Name(), paths.LockFile); err != nil {
+	if err := publishTransferFile(paths.LockFile, lock); err != nil {
 		return err
 	}
 	undo = append(undo, func() error { return removeNewFile(paths.LockFile, lock) })
+	if t.verifiedMedia != nil {
+		path := filepath.Join(paths.StateDir, verifiedTransfer)
+		if err := publishTransferFile(path, t.verifiedMedia); err != nil {
+			return err
+		}
+		undo = append(undo, func() error { return removeNewFile(path, t.verifiedMedia) })
+	}
 	if stage != "" {
 		return macos.PublishNoReplace(stage, filepath.Join(paths.Home, recoveryFolder))
 	}
 	return nil
+}
+
+func publishTransferFile(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".transfer-lock-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if err = errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
+		return err
+	}
+	return os.Link(tmp.Name(), path)
 }
 
 func removeNewFile(path string, expected []byte) error {

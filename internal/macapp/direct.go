@@ -67,6 +67,10 @@ func validateLocalDMGOrigin(raw string) error {
 // and signed app identity. It does not alter app records, GC roots, or install
 // destinations, so callers such as a future review flow can reuse it safely.
 func prepareDirectAppSource(source, placement string) (Record, string, func(), error) {
+	return prepareCheckedSource(source, placement, "")
+}
+
+func prepareCheckedSource(source, placement, expectedHash string) (Record, string, func(), error) {
 	var rec Record
 	tempDir, err := os.MkdirTemp("", "nixmug-direct-dmg-")
 	if err != nil {
@@ -119,6 +123,10 @@ func prepareDirectAppSource(source, placement string) (Record, string, func(), e
 		return rec, "", nil, errors.New("cannot compute DMG SHA-256")
 	}
 	sha := hex.EncodeToString(h.Sum(nil))
+	if expectedHash != "" && expectedHash != sha {
+		cleanup()
+		return rec, "", nil, errors.New("recovery archive checksum mismatch")
+	}
 	candidate := cask.Candidate{URL: origin}
 	inspected, err := appDirectInspector(stage, candidate, sha, info.Size(), placement)
 	if err != nil {
@@ -211,6 +219,38 @@ func installDirectApp(source string) int {
 		fmt.Fprintln(os.Stderr, "app management is available only on Apple Silicon macOS")
 		return 1
 	}
+	rec, stage, cleanup, err := prepareDirectAppSource(source, "")
+	if err != nil {
+		console.Error("cannot verify specified DMG", err)
+		return 1
+	}
+	defer cleanup()
+	return installPreparedApp(rec, stage, appDirectConfirmer)
+}
+
+// RestoreArchive checks the exact bytes before mounting or extracting them.
+// The caller reviews the inspected identity and decides whether to publish.
+func RestoreArchive(path, name, hash string, review func(Record) (bool, error)) error {
+	if !filepath.IsAbs(path) || !validAppName(name) || !sha256Hex.MatchString(hash) {
+		return errors.New("invalid recovery archive")
+	}
+	rec, stage, cleanup, err := prepareCheckedSource(path, "", hash)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	rec.Name = name
+	apply, err := review(rec)
+	if err != nil || !apply {
+		return err
+	}
+	if installPreparedApp(rec, stage, nil) != 0 {
+		return errors.New("could not install the verified archive")
+	}
+	return nil
+}
+
+func installPreparedApp(rec Record, stage string, confirm func(Record) bool) int {
 	dir, roots, dest, err := appStatePaths()
 	if err != nil {
 		console.Error("cannot inspect the app directories", err)
@@ -232,12 +272,6 @@ func installDirectApp(source string) int {
 		console.Error("cannot verify the app record", err)
 		return 1
 	}
-	rec, stage, cleanup, err := prepareDirectAppSource(source, "")
-	if err != nil {
-		console.Error("cannot verify specified DMG", err)
-		return 1
-	}
-	defer cleanup()
 	rec.InstalledPath = filepath.Join(dest, rec.BundleName)
 	for existingName, existing := range state.Apps {
 		if existingName == rec.Name || existing.BundleID == rec.BundleID || existing.BundleName == rec.BundleName || filepath.Clean(existing.InstalledPath) == filepath.Clean(rec.InstalledPath) {
@@ -261,12 +295,11 @@ func installDirectApp(source string) int {
 		}
 		return 1
 	}
-	rec.InstalledPath = filepath.Join(dest, rec.BundleName)
-	if !appDirectConfirmer(rec) {
+	if confirm != nil && !confirm(rec) {
 		fmt.Fprintln(os.Stderr, "No changes were made to the Nix record, GC root, or install path because consent was not given.")
 		return 1
 	}
-	cachePath := filepath.Join(dir, "downloads", rec.DMGSHA256+mediaExtension(rec.SourceURL))
+	cachePath := candidateCachePath(dir, stage, rec.DMGSHA256)
 	_, cacheStatErr := os.Lstat(cachePath)
 	cacheExisted := cacheStatErr == nil
 	if err := cacheVerifiedCandidate(dir, stage, rec.DMGSHA256); err != nil {

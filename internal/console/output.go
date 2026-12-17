@@ -52,6 +52,7 @@ Manage CLI tools
   mug sync --recover [NAME...]          Verify surviving links, add --apply to recover
   mug export --dry-run | DIRECTORY      Plan or save a private transfer for another Mac
   mug sync --from DIRECTORY [--dry-run] Restore exact CLI tools into a fresh setup
+  mug sync --restore-apps [--dry-run]   Restore missing apps after a verified transfer
   mug run NAME [ARGS...]                Run the recorded package through Nix
   mug remove NAME...                    Remove managed CLI tools
   mug migrate COMMAND                   Preview a switch from global npm to NixMug

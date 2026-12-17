@@ -595,6 +595,10 @@ func hashFileSHA256SHA512(path string) (string, string, error) {
 	return hex.EncodeToString(h.Sum(nil)), hex.EncodeToString(h512.Sum(nil)), nil
 }
 
+func candidateCachePath(dir, source, sha string) string {
+	return filepath.Join(dir, "downloads", sha+mediaExtension(source))
+}
+
 func cacheVerifiedCandidate(dir, source, sha string) error {
 	downloads := filepath.Join(dir, "downloads")
 	if err := userdir.EnsureChain(os.Getenv("HOME"), downloads, 0700); err != nil {
@@ -603,7 +607,7 @@ func cacheVerifiedCandidate(dir, source, sha string) error {
 	if err := userdir.VerifyDirectory(downloads, true); err != nil {
 		return err
 	}
-	target := filepath.Join(downloads, sha+".dmg")
+	target := candidateCachePath(dir, source, sha)
 	if _, err := os.Lstat(target); err == nil {
 		info, statErr := os.Lstat(target)
 		if statErr != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
