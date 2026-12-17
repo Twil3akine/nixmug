@@ -189,7 +189,11 @@ func manageStore(paths userPaths, action string, names []string, apply bool) err
 		} else if action == "upgrade" {
 			status = "unknown"
 		}
-		fmt.Printf("  %-12s %-24s %-14s %s\n", status, terminalText(it.Name), it.Version, it.BundleID)
+		if console.Verbose || it.Status == "conflict" {
+			fmt.Printf("  %-12s %-24s %-14s %s\n", status, terminalText(it.Name), it.Version, it.BundleID)
+		} else {
+			fmt.Printf("  %-12s %-24s %s\n", status, terminalText(it.Name), it.Version)
+		}
 		if action == "list" {
 			continue
 		}
@@ -249,10 +253,13 @@ func runStorePlan(paths userPaths, plan []inventoryItem, action string, apply bo
 	if action == "sync" {
 		args = []string{"install", "--bundle"}
 	}
+	var names []string
 	for _, it := range plan {
 		args = append(args, it.BundleID)
+		names = append(names, terminalText(it.Name))
 	}
-	fmt.Println("  mas", strings.Join(args, " "))
+	fmt.Printf("App Store apps to %s: %s\n", args[0], strings.Join(names, ", "))
+	console.Debugf("  mas %s\n", strings.Join(args, " "))
 	if !apply {
 		fmt.Println("Preview only. Add --apply to confirm.")
 		return nil

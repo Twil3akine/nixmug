@@ -65,6 +65,7 @@ func runProject(paths userPaths, state lockState, args []string) int {
 		name = filepath.Join(paths.BinDir, name)
 	}
 	cmd := exec.Command(name, args[1:]...)
+	console.Debugf("Project: %s\nCommand: %s\n", paths.project.dir, cmd.Path)
 	cmd.Dir = paths.project.dir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	path := paths.BinDir

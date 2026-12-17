@@ -155,8 +155,10 @@ func PrintCatalog() int {
 	fmt.Printf("\nPersonal catalog (%d)\n", len(names))
 	for _, n := range names {
 		d := catalog[n]
-		if d.FeedURL != "" {
+		if d.FeedURL != "" && console.Verbose {
 			fmt.Printf("  %s  latest stable (%s)\n", n, d.FeedKind)
+		} else if d.FeedURL != "" {
+			fmt.Printf("  %s  latest stable\n", n)
 		} else {
 			fmt.Printf("  %s  %s\n", n, d.Version)
 		}

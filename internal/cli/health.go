@@ -51,14 +51,18 @@ func doctorAll(asJSON bool) int {
 	if cfgErr != nil {
 		report.Issues = append(report.Issues, cfgErr.Error())
 	}
-	report.inspectInventory(local.Items, cfg)
+	report.inspectInventory(local.Items, cfg, asJSON || console.Verbose)
 	if asJSON {
 		if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
 			return 1
 		}
 	} else {
 		fmt.Printf("CLI       %d packages, %d commands\n", report.Packages, report.Commands)
-		fmt.Printf("Apps      %d detected, %d recovery records (%d archives, %d local copies, %d Nix outputs)\n", report.Apps, report.Archives+report.Snapshots+report.NixCopies, report.Archives, report.Snapshots, report.NixCopies)
+		fmt.Printf("Apps      %d detected, %d recovery records", report.Apps, report.Archives+report.Snapshots+report.NixCopies)
+		if console.Verbose {
+			fmt.Printf(" (%d archives, %d local copies, %d Nix outputs)", report.Archives, report.Snapshots, report.NixCopies)
+		}
+		fmt.Println()
 		fmt.Printf("Tracked   %d App Store apps, %d installers, %d services\n", report.Store, report.Installers, report.Services)
 		for _, line := range report.Issues {
 			fmt.Println("  Fix     " + line)
@@ -108,7 +112,7 @@ func (r *healthReport) inspectCLI(paths userPaths, state lockState, cfg *userCon
 	}
 }
 
-func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig) {
+func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig, detailed bool) {
 	archives := map[string]bool{}
 	for _, it := range items {
 		if it.Kind == "app" && it.Status != "missing" && it.Path != "" {
@@ -135,7 +139,7 @@ func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig) 
 		case "nixmug":
 			continue // Report command problems once, above.
 		}
-		detail := it.Next
+		name, detail := it.displayName(detailed), it.nextStep(detailed)
 		if detail == "" {
 			detail = strings.Join(it.Notes, ". ")
 		}
@@ -144,18 +148,18 @@ func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig) 
 		}
 		switch {
 		case it.Status == "missing" || it.Status == "conflict" || it.Status == "unknown" && it.Changed:
-			r.Issues = append(r.Issues, it.Name+" · "+detail)
+			r.Issues = append(r.Issues, name+" · "+detail)
 		case it.Changed && it.Kind == "app" && strings.HasPrefix(it.Source, "nixmug-"):
 			live, saved := it.Version, it.Recorded
 			if live == saved {
 				live += " (" + it.Build + ")"
 				saved += " (" + it.RecordedBuild + ")"
 			}
-			r.Review = append(r.Review, fmt.Sprintf("%s · installed %s, recovery %s. Preview with mug sync --refresh-apps --dry-run", it.Name, live, saved))
+			r.Review = append(r.Review, fmt.Sprintf("%s · installed %s, recovery %s. Preview with mug sync --refresh-apps --dry-run", name, live, saved))
 		case it.Duplicate:
-			r.Review = append(r.Review, it.Name+" · multiple sources. Check mug list --all")
+			r.Review = append(r.Review, name+" · multiple sources. Check mug list --all")
 		case it.Changed || it.Status == "unknown":
-			r.Review = append(r.Review, it.Name+" · "+detail)
+			r.Review = append(r.Review, name+" · "+detail)
 		}
 	}
 	if cfg != nil {

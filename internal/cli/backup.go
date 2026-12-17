@@ -17,7 +17,7 @@ import (
 
 const backupHelp = `Private recovery copies
   mug backup create                          Save Nix and NixMug config and records
-  mug backup list                            List generations, newest first
+  mug backup list [-v]                       List backups, newest first. Add -v for IDs
   mug backup verify [NAME]                   Check stored content and local copies
   mug backup restore NAME --to NEW_DIRECTORY [--generation ID]
   mug backup prune --keep COUNT [--apply]    Retain configured and recent copies
@@ -71,7 +71,8 @@ func runBackup(paths userPaths, args []string) error {
 		}
 		id, err := saveConfigBackup(paths)
 		if err == nil {
-			fmt.Println("Saved config", id)
+			fmt.Println("Saved a configuration backup.")
+			console.Debugf("Backup ID: %s\n", id)
 		}
 		return err
 	case "prune":
@@ -92,7 +93,8 @@ func runBackup(paths userPaths, args []string) error {
 			action = "Removed"
 		}
 		for _, v := range removed {
-			fmt.Println(action, v.Name, v.ID)
+			fmt.Println(action, v.Name, v.Time.Format("2006-01-02 15:04:05"))
+			console.Debugf("  Backup ID: %s\n", v.ID)
 		}
 		fmt.Printf("%s %d generations. Configured recovery copies are protected.\n", action, len(removed))
 		return nil
@@ -110,7 +112,10 @@ func runBackup(paths userPaths, args []string) error {
 			if active[v.Name] == v.ID {
 				mark = "  configured"
 			}
-			fmt.Printf("%s  %-22s %s%s\n", v.Time.Format("2006-01-02 15:04:05"), v.Name, v.ID, mark)
+			if console.Verbose {
+				mark = " " + v.ID + mark
+			}
+			fmt.Printf("%s  %-22s%s\n", v.Time.Format("2006-01-02 15:04:05"), v.Name, mark)
 		}
 		if len(versions) == 0 {
 			fmt.Println("No backups yet.")
@@ -118,13 +123,13 @@ func runBackup(paths userPaths, args []string) error {
 		return nil
 	}
 	if args[0] == "verify" && len(args) <= 2 {
-		found := false
+		checked, verified := 0, 0
 		var failures error
 		for _, v := range versions {
 			if len(args) == 2 && v.Name != args[1] {
 				continue
 			}
-			found = true
+			checked++
 			g, e := store.Load(v.Name, v.ID)
 			if e == nil {
 				e = store.Verify(g)
@@ -133,16 +138,18 @@ func runBackup(paths userPaths, args []string) error {
 				failures = errors.Join(failures, fmt.Errorf("%s: stored generation %.12s failed verification: %w", v.Name, v.ID, e))
 				continue
 			}
-			fmt.Printf("Verified %s %s (%d items)\n", v.Name, v.ID[:12], len(g.Items))
+			verified++
+			console.Debugf("Verified %s %s (%d items)\n", v.Name, v.ID[:12], len(g.Items))
 			if active[v.Name] == v.ID {
 				if err := checkLocalRecovery(paths, g, true); err != nil {
 					failures = errors.Join(failures, fmt.Errorf("%s: stored copy verified, live files differ or could not be checked: %w. Review mug doctor", v.Name, err))
 				}
 			}
 		}
-		if !found {
+		if checked == 0 {
 			return errors.New("no matching generation")
 		}
+		fmt.Printf("Stored backups verified: %d of %d.\n", verified, checked)
 		for name, id := range active {
 			if len(args) == 1 || name == args[1] {
 				if _, e := store.Load(name, id); e != nil {

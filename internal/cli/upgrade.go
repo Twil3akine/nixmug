@@ -61,7 +61,8 @@ func upgradeSelected(paths userPaths, state lockState, valid []string, all bool)
 		}
 		known = append(known, name)
 		if record.Source != "" && storePathPattern.MatchString(record.Source) {
-			fmt.Printf("%s is pinned to a Nix store output. Skipping upgrade\n", name)
+			fmt.Printf("%s is pinned. Skipping upgrade.\n", name)
+			console.Debugf("  %s\n", record.Output)
 			continue
 		}
 		condition, err := packageRecordCondition(name, record)
@@ -125,13 +126,13 @@ func upgradeSelected(paths userPaths, state lockState, valid []string, all bool)
 			}
 			latest = custom.Revision
 		} else if !latestOK {
-			console.Error("Could not check the nixpkgs branch for "+name, latestErrors[ref])
+			console.Error("Could not check updates for "+name, latestErrors[ref])
 			failed = true
 			retryNames = append(retryNames, name)
 			continue
 		}
 		if err := verifyPackageRoot(paths, name, old); err != nil {
-			console.Error("Could not verify the GC root for "+name, err)
+			reportRootFailure(name, err)
 			failed = true
 			retryNames = append(retryNames, name)
 			continue
@@ -146,7 +147,11 @@ func upgradeSelected(paths userPaths, state lockState, valid []string, all bool)
 				retryNames = append(retryNames, name)
 				continue
 			}
-			fmt.Printf("%s is up to date (%s)\n", name, shortRevision(old.Revision))
+			if console.Verbose {
+				fmt.Printf("%s is up to date (%s)\n", name, shortRevision(old.Revision))
+			} else {
+				fmt.Printf("%s is up to date  %s\n", name, old.listVersion())
+			}
 			continue
 		}
 		condition, err := packageRecordCondition(name, old)
@@ -264,11 +269,14 @@ func upgradeSelected(paths userPaths, state lockState, valid []string, all bool)
 		}
 		state = updated
 		if old.Output == newRecord.Output {
-			fmt.Printf("%s executable is unchanged. NixMug refreshed the nixpkgs revision (%s)\n", name, shortRevision(latest))
+			fmt.Printf("%s executable is unchanged  %s\n", name, old.listVersion())
 		} else if sameVersion {
-			fmt.Printf("%s switched to a new build of the same version (%s)\n", name, shortRevision(latest))
+			fmt.Printf("%s switched to a new build of the same version  %s\n", name, newRecord.listVersion())
 		} else {
-			fmt.Printf("%s upgraded (%s)\n", name, shortRevision(latest))
+			fmt.Printf("✓ %s upgraded  %s → %s\n", name, old.listVersion(), newRecord.listVersion())
+		}
+		if console.Verbose {
+			fmt.Printf("  Revision  %s → %s\n  %s\n", old.Revision, latest, newRecord.Output)
 		}
 		if sameVersion {
 			if err := forgetRoot(paths, old.Root, old.Output); err != nil {
@@ -284,7 +292,7 @@ func upgradeSelected(paths userPaths, state lockState, valid []string, all bool)
 		}
 	}
 	paths.reportRetry("upgrade", retryNames)
-	if paths.project == nil {
+	if console.Verbose && paths.project == nil {
 		for _, name := range known {
 			printManagedPackagePathStatus(paths, state, name, true)
 		}
@@ -305,7 +313,8 @@ func checkUpgradeVersions(name string, old, next packageRecord) (bool, error) {
 			return "", err
 		}
 		if missing || version == "" {
-			return "", fmt.Errorf("missing package version at nixpkgs %s", shortRevision(record.Revision))
+			console.Debugf("Missing package version at nixpkgs %s\n", record.Revision)
+			return "", errors.New("the package has no version information." + console.DetailHint())
 		}
 		return version, nil
 	}

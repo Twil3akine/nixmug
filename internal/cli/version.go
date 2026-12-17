@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 
+	"nixmug/internal/console"
 	"nixmug/internal/nix"
 	"nixmug/internal/userdir"
 	"nixmug/internal/versions"
@@ -322,7 +323,7 @@ func resolvePackageVersion(ctx context.Context, nixBinary, latestRevision string
 			}, nil
 		}
 	}
-	return resolvedPackageVersion{}, fmt.Errorf("cannot find version %q in an available Nix attribute", condition.Requested)
+	return resolvedPackageVersion{}, fmt.Errorf("cannot find version %q for %s. Check available versions with mug search %s", strings.TrimPrefix(condition.Requested, "@"), condition.Name, condition.Name)
 }
 
 func candidateAttributes(condition packageVersionCondition) []string {
@@ -415,27 +416,33 @@ func evalNixString(ctx context.Context, nixBinary, revision, attribute, field st
 		if isMissingNixAttribute(stderr.String()) {
 			return "", true, nil
 		}
-		return "", false, fmt.Errorf("nix eval %s failed: %w: %s", ref, err, strings.TrimSpace(stderr.String()))
+		console.Debugf("nix eval %s failed: %v: %s\n", ref, err, strings.TrimSpace(stderr.String()))
+		return "", false, fmt.Errorf("could not check the package information for %s. Try again later.%s", attribute, console.DetailHint())
 	}
 	var value *string
 	decoder := json.NewDecoder(bytes.NewReader(output))
 	if err := decoder.Decode(&value); err != nil {
-		return "", false, fmt.Errorf("invalid JSON from nix eval %s: %w", ref, err)
+		return "", false, invalidPackageInfo(ref, err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		if err == nil {
-			return "", false, fmt.Errorf("nix eval %s returned trailing JSON data", ref)
+			return "", false, invalidPackageInfo(ref, errors.New("trailing JSON data"))
 		}
-		return "", false, fmt.Errorf("invalid JSON from nix eval %s: %w", ref, err)
+		return "", false, invalidPackageInfo(ref, err)
 	}
 	if value == nil {
 		if field == "meta.mainProgram" {
 			return "", false, nil
 		}
-		return "", false, fmt.Errorf("nix eval %s did not return a string", ref)
+		return "", false, invalidPackageInfo(ref, errors.New("expected a string"))
 	}
 	return *value, false, nil
+}
+
+func invalidPackageInfo(ref string, err error) error {
+	console.Debugf("nix eval %s: %v\n", ref, err)
+	return errors.New("the package catalog returned unreadable information. Try again later." + console.DetailHint())
 }
 
 func isMissingNixAttribute(message string) bool {

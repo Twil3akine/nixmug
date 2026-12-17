@@ -169,7 +169,7 @@ system files and services. macOS handles authorization and installation.`)
 		failed := false
 		for _, name := range sortedKeys(records) {
 			rec := records[name]
-			if rec.Source != "" {
+			if console.Verbose && rec.Source != "" {
 				fmt.Printf("  Publisher  %s  %s\n", name, rec.Source)
 			}
 			if err := installerStatus(paths, rec); err != nil {
@@ -177,7 +177,9 @@ system files and services. macOS handles authorization and installation.`)
 				failed = true
 				continue
 			}
-			if rec.App != "" {
+			if !console.Verbose {
+				fmt.Printf("%s  %s  Matches\n", name, rec.Receipts[name])
+			} else if rec.App != "" {
 				fmt.Printf("%s  %s  Team %s  Signed app matches (%s)\n", name, rec.Receipts[name], rec.Team, rec.App)
 			} else {
 				fmt.Printf("%s  %s  Team %s  Receipts match (%d)\n", name, rec.Receipts[name], rec.Team, len(rec.Receipts))

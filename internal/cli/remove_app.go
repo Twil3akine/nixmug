@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nixmug/internal/console"
 	"nixmug/internal/macapp"
 	"nixmug/internal/macos"
 	"nixmug/internal/userdir"
@@ -93,13 +94,16 @@ func removeApp(paths userPaths, app managedApp, preview bool, output io.Writer) 
 			return err
 		}
 	}
+	if console.Verbose {
+		fmt.Fprintf(output, "  App  %s  %s\n  Registration  %s\n", app.path, app.bundleID, app.name)
+	}
 	if preview {
 		if app.record != nil {
 			if err := macapp.RemoveRecord(*app.record, nil); err != nil {
 				return err
 			}
 		}
-		fmt.Fprintf(output, "  Would move to Trash  %s\n  Would remove the NixMug registration for %s. Settings and user data stay in place.\n", app.path, app.title)
+		fmt.Fprintf(output, "  Would move %s to Trash and stop managing it. Settings and data stay in place.\n", app.title)
 		for _, link := range sortedKeys(links) {
 			fmt.Fprintln(output, "  Would remove link ", link)
 		}
@@ -134,7 +138,7 @@ func removeApp(paths userPaths, app managedApp, preview bool, output io.Writer) 
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Moved %s to Trash. Settings and user data were kept.\n", app.path)
+	fmt.Printf("Moved %s to Trash. Settings and user data were kept.\n", app.title)
 	for _, path := range sortedKeys(links) {
 		if err := removeOwnedLink(path, links[path]); err != nil {
 			return fmt.Errorf("app removed, check %s: %w", path, err)

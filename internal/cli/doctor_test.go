@@ -33,7 +33,7 @@ func TestMugDoctorShowsAllCandidatesReadOnlyWithoutState(t *testing.T) {
 	}
 	h.setenv(t, "PATH", strings.Join([]string{first, second, third}, string(os.PathListSeparator)))
 
-	code, stdout, stderr := h.invoke(t, t.TempDir(), "doctor", "codex")
+	code, stdout, stderr := h.invoke(t, t.TempDir(), "doctor", "codex", "-v")
 	if code != 0 {
 		t.Fatalf("doctor failed (%d): %s", code, stderr)
 	}
@@ -113,7 +113,7 @@ func TestMugDoctorReportsExternalVersionAgainstNixMugRecord(t *testing.T) {
 	}
 	h.setenv(t, "PATH", strings.Join([]string{globalBin, paths.BinDir}, string(os.PathListSeparator)))
 
-	code, stdout, stderr := h.invoke(t, t.TempDir(), "doctor", "codex")
+	code, stdout, stderr := h.invoke(t, t.TempDir(), "doctor", "codex", "-v")
 	if code != 0 {
 		t.Fatalf("doctor failed (%d): %s", code, stderr)
 	}
@@ -153,10 +153,26 @@ func TestDoctorSeparatesAppUpdatesFromRecoveryFailures(t *testing.T) {
 		{Kind: "app", Path: "/Apps/B.app", Name: "B", Source: "nixmug-output", Changed: true, Status: "missing"},
 		{Kind: "font", Source: "nixmug-local"},
 		{Kind: "app", Path: "/Apps/C.app", Name: "C", Source: "app-store", Managed: true},
-	}, nil)
+	}, nil, false)
 	if r.Apps != 2 || r.Snapshots != 1 || r.NixCopies != 1 || r.Store != 1 ||
 		len(r.Issues) != 1 || !strings.Contains(r.Issues[0], "B") ||
 		len(r.Review) != 1 || !strings.Contains(r.Review[0], "installed 2, recovery 1") {
 		t.Fatalf("mixed up installed apps, records or live changes: %+v", r)
+	}
+}
+
+func TestDoctorProvidesShortActionableResults(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	code, out, err := h.invoke(t, dir, "doctor", "rg")
+	if code != 0 || err != "" || !strings.Contains(out, "mug add ripgrep") || strings.Contains(out, "$PATH") {
+		t.Fatalf("missing: %d %q %q", code, out, err)
+	}
+	installRipgrep(t, h, dir)
+	h.setenv(t, "PATH", h.publicBin)
+	code, out, err = h.invoke(t, dir, "doctor", "ripgrep")
+	if code != 0 || err != "" || !strings.Contains(out, "rg") || !strings.Contains(out, "NixMug") ||
+		strings.Contains(out, "candidate") || strings.Contains(out, revOne) || strings.Contains(out, h.home) {
+		t.Fatalf("summary: %d %q %q", code, out, err)
 	}
 }

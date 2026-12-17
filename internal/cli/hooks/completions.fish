@@ -3,6 +3,7 @@ functions -q __nixmug_candidates; and return
 function __nixmug_candidates
     set -l words (commandline -opc)
     set -e words[1]
+    set -q words[1]; and set words (string match -rv -- '^(-v|--verbose)$' $words)
     set -l project
     set -l commands add remove list update upgrade rollback sync doctor run
     if test "$words[1]" = --project
@@ -71,7 +72,7 @@ for name in mug nixmug
     complete -c $name -n '__fish_seen_subcommand_from add export' -F
     complete -c $name -n '__fish_seen_subcommand_from add remove' -l app -d 'Select a Mac app'
     complete -c $name -n '__fish_seen_subcommand_from remove' -l cli -d 'Select a CLI tool'
-    complete -c $name -n '__fish_seen_subcommand_from list' -s v -l verbose -d 'Show details'
+    complete -c $name -n 'not __fish_seen_subcommand_from run; and not __fish_seen_argument -s v -l verbose' -s v -l verbose -d 'Show details'
     complete -c $name -n '__fish_seen_subcommand_from list update upgrade' -l all -d 'Include all targets'
     complete -c $name -n '__fish_seen_subcommand_from list; and contains -- --all (commandline -opc); or __fish_seen_subcommand_from update doctor' -l json -d 'Print JSON'
     complete -c $name -n '__fish_seen_subcommand_from update' -l registries -d 'Check external registries'

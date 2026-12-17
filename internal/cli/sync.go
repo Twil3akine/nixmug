@@ -10,9 +10,13 @@ import (
 )
 
 func syncPackages() int {
-	fmt.Println("Managed app state (read-only, sync preserves installed apps):")
-	macapp.Audit()
-	fmt.Println("Nix CLI package sync:")
+	if console.Verbose {
+		fmt.Println("Managed app state (read-only, sync preserves installed apps):")
+		macapp.Audit()
+		fmt.Println("Nix CLI package sync:")
+	} else {
+		macapp.AuditSummary()
+	}
 	if err := nix.Require(); err != nil {
 		console.Error("Nix is required. No changes were made.", err)
 		return 1
@@ -40,7 +44,7 @@ func rebuildPackages(paths userPaths, current *lockState, targets []string) int 
 	for _, name := range targets {
 		record := state.Packages[name]
 		if err := verifyPackageRoot(paths, name, record); err != nil {
-			console.Error("Could not verify the GC root for "+name, err)
+			reportRootFailure(name, err)
 			failed = true
 			failedPackages = true
 			continue
@@ -77,7 +81,8 @@ func rebuildPackages(paths userPaths, current *lockState, targets []string) int 
 		}
 		state = updated
 		*current = state
-		fmt.Printf("%s rebuilt (%s)\n", name, shortRevision(record.Revision))
+		fmt.Printf("✓ %s rebuilt  %s\n", name, newRecord.listVersion())
+		console.Debugf("  Revision  %s\n  %s\n", newRecord.Revision, newRecord.Output)
 		if err := forgetRoot(paths, record.Root, record.Output); err != nil {
 			reportRootCleanupFailure(paths, name, record, err)
 			failed = true

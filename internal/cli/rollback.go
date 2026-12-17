@@ -54,7 +54,7 @@ func rollbackSelected(paths userPaths, state lockState, name string) int {
 		return 1
 	}
 	if err := verifyPackageRoot(paths, name, current); err != nil {
-		console.Error("Could not verify the current version's GC root for "+name, err)
+		reportRootFailure(name, err)
 		return 1
 	}
 	previous := packageRecordFromVersion(current, *current.Previous)
@@ -78,10 +78,10 @@ func rollbackSelected(paths userPaths, state lockState, name string) int {
 		previous = built
 		createdRoot = true
 	} else if err != nil {
-		console.Error("Could not verify the previous version's GC root for "+name, err)
+		reportRootFailure("the previous version of "+name, err)
 		return 1
 	} else if err := verifyPackageRoot(paths, name, previous); err != nil {
-		console.Error("Could not verify the previous version's GC root for "+name, err)
+		reportRootFailure("the previous version of "+name, err)
 		return 1
 	}
 	commands, err := packageCommands(packageRootForRecord(paths, previous))
@@ -126,7 +126,8 @@ func rollbackSelected(paths userPaths, state lockState, name string) int {
 		}
 		return 1
 	}
-	fmt.Printf("%s restored to the previous version (%s)\n", name, shortRevision(previous.Revision))
+	fmt.Printf("✓ %s restored  %s → %s\n", name, current.listVersion(), previous.listVersion())
+	console.Debugf("  Revision  %s → %s\n  %s\n", current.Revision, previous.Revision, previous.Output)
 	if err := diagnosePath(paths, previous.Commands); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}

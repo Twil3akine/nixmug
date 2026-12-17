@@ -275,6 +275,27 @@ func terminalText(s string) string {
 	}, s)
 }
 
+func (it inventoryItem) displayName(detailed bool) string {
+	if !detailed && it.Kind == "app" && strings.HasSuffix(it.Path, ".app") {
+		return terminalText(strings.TrimSuffix(filepath.Base(it.Path), ".app"))
+	}
+	return it.Name
+}
+
+func (it inventoryItem) nextStep(detailed bool) string {
+	if !detailed && it.Changed {
+		switch it.Kind {
+		case "flake":
+			return "System changes pending. Compare with mug update --offline -v " + it.Name
+		case "app":
+			if it.Recorded != "" && (it.Source == "nixmug-local" || it.Source == "nixmug-output") {
+				return "Preview recovery updates with mug sync --refresh-apps --dry-run"
+			}
+		}
+	}
+	return it.Next
+}
+
 func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 	updates, changed, duplicates, unknown, references, blocked := 0, 0, 0, 0, 0, 0
 	for _, it := range report.Items {
@@ -308,6 +329,14 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 		}
 		if last != it.Source {
 			label := inventorySources[it.Source]
+			if !console.Verbose {
+				switch it.Source {
+				case "flake":
+					label = "System configuration"
+				case "launchd":
+					label = "Services"
+				}
+			}
 			if label == "" {
 				label = it.Source
 			}
@@ -315,36 +344,44 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			last = it.Source
 		}
 		v, recorded := it.Version, it.Recorded
-		if it.Kind == "flake" {
-			v, recorded = shortRevision(v), shortRevision(recorded)
-		}
-		if v == "" {
+		line := it.displayName(console.Verbose)
+		if it.Kind == "flake" && !console.Verbose {
+			v, recorded = "", ""
+		} else if v == "" {
 			v = "version unknown"
 		}
-		if it.Build != "" && it.LatestBuild != "" && it.LatestBuild != it.Build {
+		showLatestBuild := it.LatestBuild != "" && it.LatestBuild != it.Build && (console.Verbose || it.Version == it.Latest)
+		showRecordedBuild := it.RecordedBuild != "" && it.Changed && (console.Verbose || it.Version == it.Recorded)
+		if it.Build != "" && (showLatestBuild || showRecordedBuild) {
 			v += " (" + it.Build + ")"
 		}
-		line := it.Name + "  " + v
-		if it.Latest != "" && it.Status != "current" {
+		if v != "" {
+			line += "  " + v
+		}
+		showLatest := it.Latest != "" && it.Status != "current" &&
+			(console.Verbose || it.Kind != "flake" && (it.Latest != it.Version || showLatestBuild))
+		if showLatest {
 			if it.Status == "available" {
 				line += " → " + it.Latest
 			} else {
 				line += "  Published " + it.Latest
 			}
-			if it.LatestBuild != "" && it.LatestBuild != it.Build {
+			if showLatestBuild {
 				line += " (" + it.LatestBuild + ")"
 			}
 		}
-		if it.Status != "unchecked" {
-			line += "  " + inventoryStatus[it.Status]
+		status := inventoryStatus[it.Status]
+		if status != "" && it.Status != "unchecked" && (it.Status != "unknown" || it.Version != "") &&
+			(console.Verbose || it.Status != "available" || !showLatest) {
+			line += "  " + status
 		}
-		if it.Via != "" {
+		if console.Verbose && it.Via != "" {
 			line += " [" + it.Via + "]"
 		}
 		if it.Duplicate {
 			line += "  possible duplicate"
 		}
-		if len(it.Selected) > 0 {
+		if console.Verbose && len(it.Selected) > 0 {
 			line += "  first in PATH: " + strings.Join(it.Selected, ", ")
 		}
 		if it.Changed {
@@ -353,21 +390,23 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			}
 			if recorded != "" {
 				line += " (recorded " + recorded
-				if it.RecordedBuild != "" {
+				if showRecordedBuild {
 					line += " / " + it.RecordedBuild
 				}
 				line += ")"
 			}
 		}
 		fmt.Fprintln(out, " ", terminalText(line))
-		for _, note := range it.Notes {
-			fmt.Fprintln(out, "   ", terminalText(note))
+		if console.Verbose || it.Changed || it.Duplicate || it.Status != "unchecked" && it.Status != "current" {
+			for _, note := range it.Notes {
+				fmt.Fprintln(out, "   ", terminalText(note))
+			}
 		}
-		if showAll && it.ImportSource != "" {
+		if console.Verbose && showAll && it.ImportSource != "" {
 			fmt.Fprintln(out, "    Restore DMG match candidate:", terminalText(it.ImportSource), "(unverified)")
 		}
-		if it.Next != "" && (it.Changed || it.Status == "missing" || showAll && (it.Duplicate || it.Status == "available" || it.Status == "unknown" || it.Status == "reference")) {
-			fmt.Fprintln(out, "   ", terminalText(it.Next))
+		if it.Next != "" && (it.Changed || it.Status == "missing" || showAll && (it.Duplicate || it.Status == "available" || it.Status == "unknown" || it.Status == "reference" && console.Verbose)) {
+			fmt.Fprintln(out, "   ", terminalText(it.nextStep(console.Verbose)))
 		}
 	}
 	for _, w := range report.Warnings {

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"nixmug/internal/console"
 	"nixmug/internal/macapp"
 	"nixmug/internal/testfixture"
 )
@@ -480,6 +481,34 @@ func TestInventoryLocalDoesNotCreateStateOrContactCatalog(t *testing.T) {
 		if _, err := os.Lstat(paths.StateDir); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("state directory created: %v", err)
 		}
+	}
+}
+
+func TestInventoryDefaultShowsProductsAndKeepsWarnings(t *testing.T) {
+	report := inventoryReport{Items: []inventoryItem{
+		{Kind: "app", Name: "direct-4911", Source: "local", Path: "/Applications/Example.app", Version: "1", Status: "unknown", Notes: []string{"Cannot verify app identity"}},
+		{Kind: "app", Name: "Build", Version: "2", Recorded: "2", Build: "102", RecordedBuild: "101", Changed: true, Latest: "2", Source: "local", Status: "reference"},
+		{Kind: "cli", Name: "tool", Version: "1", Latest: "2", Source: "local", Status: "available"},
+		{Kind: "flake", Name: "nix-darwin", Source: "flake", Version: "123abcd", Changed: true, Status: "changed", Next: "Inspect flake.lock"},
+	}}
+	var buf bytes.Buffer
+	printInventory(&buf, report, true)
+	plain := buf.String()
+	for _, want := range []string{"Example  1", "Cannot verify app identity", "Build  2 (102)", "recorded 2 / 101", "mug update --offline -v nix-darwin"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("missing %q: %s", want, plain)
+		}
+	}
+	if strings.Contains(plain, "direct-4911") || strings.Contains(plain, "123abcd") || strings.Contains(plain, "Published 2") || !strings.Contains(plain, "tool  1 → 2\n") {
+		t.Fatal(plain)
+	}
+	buf.Reset()
+	old := console.Verbose
+	console.Verbose = true
+	defer func() { console.Verbose = old }()
+	printInventory(&buf, report, true)
+	if !strings.Contains(buf.String(), "direct-4911") || !strings.Contains(buf.String(), "123abcd") {
+		t.Fatal(buf.String())
 	}
 }
 

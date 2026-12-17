@@ -20,6 +20,13 @@ func Run(args []string) int {
 		fmt.Print(console.Overview)
 		return 0
 	}
+	args, verbose, err := verbosityOptions(args)
+	if err != nil {
+		return console.UsageError(err.Error())
+	}
+	previous := console.Verbose
+	console.Verbose = verbose
+	defer func() { console.Verbose = previous }()
 	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		if len(args) > 1 {
 			return commandHelp(args[1])
@@ -186,6 +193,7 @@ func runPackageCLI(args []string) int {
 	}
 	name = targets[0]
 	record := state.Packages[name]
+	console.Debugf("Package: %s  %s\nOutput: %s\n", name, record.listVersion(), record.Output)
 	if args[0] != name && slices.Contains(record.Commands, args[0]) {
 		// A package can publish several tools. Run exactly the one requested.
 		if err = verifyPackageRoot(paths, name, record); err == nil {

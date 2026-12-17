@@ -43,7 +43,7 @@ func TestListSummaryAndFocusedDetails(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "node22") || !strings.Contains(err, "absent") {
 		t.Fatalf("partial match: %d %q %q", code, out, err)
 	}
-	for _, args := range [][]string{{"list", "--bad"}, {"list", "-v", "--all"}, {"list", "bad/name"}} {
+	for _, args := range [][]string{{"list", "--bad"}, {"list", "-v", "--verbose"}, {"list", "bad/name"}} {
 		if code, _, err := h.invoke(t, dir, args...); code != 2 || err == "" {
 			t.Fatalf("invalid arguments accepted: %v", args)
 		}
@@ -67,7 +67,7 @@ func TestListOnlyWarnsWhenTheManagedExecutableIsNotSelected(t *testing.T) {
 		if code != 0 || err != "" || strings.Contains(out, "mug doctor rg") != warn || strings.Contains(out, "PATH mismatch") != warn {
 			t.Fatalf("want warning %v, got %d %q %q", warn, code, out, err)
 		}
-		for _, args := range [][]string{{"list", "-v", "rg"}, {"doctor", "rg"}} {
+		for _, args := range [][]string{{"list", "-v", "rg"}, {"doctor", "rg", "-v"}} {
 			code, out, err := h.invoke(t, dir, args...)
 			if code != 0 || err != "" || strings.Contains(strings.ToLower(out), "mismatch") != warn {
 				t.Fatalf("%v: want warning %v, got %d %q %q", args, warn, code, out, err)

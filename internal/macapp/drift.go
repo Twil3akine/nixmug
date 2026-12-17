@@ -11,6 +11,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"nixmug/internal/console"
 	"nixmug/internal/macos"
 )
 
@@ -140,7 +141,7 @@ func auditManagedApps(showCount bool, table *tabwriter.Writer) int {
 	}
 	if table != nil && len(state.Apps) != 0 {
 		fmt.Fprintln(table, "\nAPP\tRESTORE VERSION\tLOCATION\tSTATUS")
-		defer fmt.Fprintln(table, "\nDetails: mug app list")
+		defer fmt.Fprintln(table, "\nDetails: mug app list -v")
 	}
 	for _, name := range sortedAppNames(state.Apps) {
 		rec := state.Apps[name]
@@ -189,7 +190,7 @@ func auditManagedApps(showCount bool, table *tabwriter.Writer) int {
 			case run.Found:
 				status = "Matches, running"
 			}
-			fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", strings.TrimSuffix(rec.BundleName, ".app"), rec.BundleVersion, location, status)
+			fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", rec.displayName(), rec.BundleVersion, location, status)
 			continue
 		}
 		placement := "NixMug install"
@@ -211,6 +212,13 @@ func auditManagedApps(showCount bool, table *tabwriter.Writer) int {
 		}
 	}
 	return code
+}
+
+func (rec Record) displayName() string {
+	if console.Verbose || rec.BundleName == "" {
+		return rec.Name
+	}
+	return strings.TrimSuffix(rec.BundleName, ".app")
 }
 
 func sortedAppNames(apps map[string]Record) []string {

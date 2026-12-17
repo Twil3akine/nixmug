@@ -50,7 +50,7 @@ func checkProject(paths userPaths, state lockState) error {
 func syncProject(paths userPaths, state lockState, preview bool) error {
 	p := paths.project
 	if p.configData == nil {
-		return errors.New("no nixmug.toml. Add a project package first")
+		return missingProject(paths, state)
 	}
 	staged := cloneState(state)
 	p.staged = &staged
@@ -96,12 +96,17 @@ func syncProject(paths userPaths, state lockState, preview bool) error {
 				continue
 			}
 		}
-		source := "resolve from " + spec.channel
+		source := ""
 		if pin != nil {
-			source = "locked " + pin.listVersion() + " (" + shortRevision(pin.Revision) + ")"
+			source = "  " + pin.listVersion()
+			if console.Verbose {
+				source += " (" + shortRevision(pin.Revision) + ")"
+			}
 			planned.Packages[name] = *pin
+		} else if console.Verbose {
+			source = "  resolve from " + spec.channel
 		}
-		fmt.Printf("  %-8s %s  %s\n", action, spec.line(paths.config.channel), source)
+		fmt.Printf("  %-8s %s%s\n", action, spec.summary(paths.config.channel), source)
 		requests = append(requests, spec.installRequest)
 		changed = append(changed, name)
 	}
@@ -117,7 +122,7 @@ func syncProject(paths userPaths, state lockState, preview bool) error {
 	}
 	fmt.Printf("Project packages %d, changes %d, removals %d, environment variables %d.\n", len(paths.config.packages), len(requests), removed, len(paths.config.env))
 	if preview {
-		fmt.Println("Preview only. New outputs and command lists are checked when built.")
+		fmt.Println("Preview only. No changes made.")
 		return nil
 	}
 	if len(requests) > 0 {
@@ -193,7 +198,18 @@ func releaseProjectRoots(paths userPaths, retired, kept lockState) error {
 	return result
 }
 
+func missingProject(paths userPaths, state lockState) error {
+	if len(state.Packages) > 0 {
+		return errors.New("missing nixmug.toml. Restore the project's configuration before syncing")
+	}
+	return fmt.Errorf("no nixmug.toml yet. Start with %s add ripgrep", paths.mug())
+}
+
 func projectReady(paths userPaths, state lockState) bool {
+	if paths.project.configData == nil {
+		console.Error("Project is not ready", missingProject(paths, state))
+		return false
+	}
 	if err := checkProject(paths, state); err != nil {
 		console.Error("Project is not ready", err)
 		fmt.Fprintf(os.Stderr, "Review %s sync --dry-run, then run %s sync.\n", paths.mug(), paths.mug())

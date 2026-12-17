@@ -36,7 +36,7 @@ func install(names []string) int {
 }
 
 func installRequests(paths userPaths, state lockState, requests []installRequest, syncing bool) int {
-	config := "config.toml"
+	config := configPath(paths)
 	if paths.project != nil {
 		config = projectConfig
 	}
@@ -62,20 +62,28 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		if pin != nil && exists && !sameProjectRecord(old, *pin) {
 			replace = true
 		}
-		if spec.installRequest != request || (exists && !replace && paths.config.checkRecord(name, old) != nil) {
+		if spec.installRequest != request {
+			fmt.Fprintf(os.Stderr, "%s is already configured. Edit %s and preview with %s sync --dry-run.\n", name, config, paths.mug())
+			failed = true
+			continue
+		}
+		if exists && !replace && paths.config.checkRecord(name, old) != nil {
 			fmt.Fprintf(os.Stderr, "%s conflicts with %s. Review %s sync --dry-run before installing.\n", name, config, paths.mug())
 			failed = true
 			continue
 		}
 		if exists {
 			if !replace && (old.VersionSpec != condition.Requested || old.Alias != request.Alias || (request.Alias != "" && old.PackageName != condition.Name)) {
-				console.Error(name+" is already managed with different options and was not installed", fmt.Errorf("Edit its version in %s and review %s sync --dry-run", config, paths.mug()))
+				fmt.Fprintf(os.Stderr, "%s is already installed with different options. ", name)
+				if paths.project == nil && paths.config == nil {
+					fmt.Fprint(os.Stderr, "Run mug config init first. ")
+				}
+				fmt.Fprintf(os.Stderr, "Edit %s and preview with %s sync --dry-run.\n", config, paths.mug())
 				failed = true
-				retryNames = append(retryNames, retry)
 				continue
 			}
 			if err := verifyPackageRoot(paths, name, old); err != nil {
-				console.Error("Could not verify the GC root for "+name, err)
+				reportRootFailure(name, err)
 				failed = true
 				retryNames = append(retryNames, retry)
 				continue
@@ -86,7 +94,7 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		if build && pin == nil && spec.source == "" && revisions[ref] == "" && failures[ref] == nil {
 			revisions[ref], failures[ref] = nix.LatestRevisionForRef(ref)
 			if failures[ref] != nil {
-				console.Error("Could not fetch the latest nixpkgs revision", failures[ref])
+				console.Error("Cannot check for packages", failures[ref])
 			}
 		}
 		latest := revisions[ref]
@@ -107,7 +115,7 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 					continue
 				}
 			} else if err != nil {
-				console.Error("Could not verify the GC root for "+name, err)
+				reportRootFailure(name, err)
 				failed = true
 				retryNames = append(retryNames, retry)
 				continue
@@ -221,6 +229,9 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		}
 		state = updated
 		detail := fmt.Sprintf("%s  %s  →  %s", packageRecordPackageName(name, newRecord), newRecord.listVersion(), commandSummary(name, newRecord))
+		if console.Verbose {
+			fmt.Printf("  %s  %s\n  %s\n", name, newRecord.Revision, newRecord.Output)
+		}
 		if replace {
 			fmt.Printf("✓ %s  ·  Restore with %s rollback %s\n", detail, paths.mug(), name)
 			if old.Previous != nil {
@@ -248,9 +259,9 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 			if len(r.Commands) == 1 {
 				cmd := r.Commands[0]
 				if paths.project != nil {
-					fmt.Printf("  %s run %s\n", paths.mug(), cmd)
+					fmt.Printf("  Try %s run %s --version\n", paths.mug(), cmd)
 				} else if inPath, other := pathStatus(paths, cmd); inPath && other == "" {
-					fmt.Printf("  Run %s\n", cmd)
+					fmt.Printf("  Try %s --version\n", cmd)
 				} else {
 					fmt.Printf("  Check with mug doctor %s\n", cmd)
 				}

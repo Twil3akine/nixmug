@@ -137,7 +137,8 @@ func addExistingApp(path, from string, apply bool) error {
 			return errors.New("cannot verify the registered app identity and version")
 		}
 		if ch.oldVersion == meta.Version && ch.oldBuild == meta.Build {
-			fmt.Printf("%s already has a recovery record for %s (%s).\n", ch.name, meta.Version, meta.Build)
+			fmt.Printf("%s already has a recovery record for %s.\n", ch.displayName(), meta.Version)
+			console.Debugf("Build: %s\n", meta.Build)
 			return nil
 		}
 		if versions.UpdateStatus(ch.oldVersion, ch.oldBuild, meta.Version, meta.Build) != "available" {
@@ -146,7 +147,7 @@ func addExistingApp(path, from string, apply bool) error {
 		if from != "" && ch.record == nil {
 			return errors.New("cannot switch a local record to a publisher archive implicitly")
 		}
-		fmt.Printf("Refresh %s recovery: %s (%s) -> %s (%s)\n", ch.name, ch.oldVersion, ch.oldBuild, meta.Version, meta.Build)
+		fmt.Printf("Refresh %s recovery: %s\n", ch.displayName(), ch.versionChange(meta.Version, meta.Build))
 		if !apply {
 			fmt.Println("Preview only. Add --apply to verify and record the release.")
 			return nil

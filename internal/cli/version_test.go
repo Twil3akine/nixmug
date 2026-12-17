@@ -431,7 +431,7 @@ func TestDoctorUnaliasedVersion(t *testing.T) {
 	if code, _, err := h.invoke(t, dir, "install", "nodejs@22"); code != 0 {
 		t.Fatal(err)
 	}
-	code, out, err := h.invoke(t, dir, "doctor", "node")
+	code, out, err := h.invoke(t, dir, "doctor", "-v", "node")
 	if code != 0 || err != "" || strings.Count(out, "alias: none") != 2 {
 		t.Fatalf("unexpected alias status: %d %s %s", code, out, err)
 	}
@@ -649,7 +649,7 @@ func TestAliasesSyncUpgradeRunAndRemoveIndependently(t *testing.T) {
 	if code != 0 || stdout != "node 22.1.0\n" || stderr != "" {
 		t.Fatalf("run fixed alias = (%d, %q, %q)", code, stdout, stderr)
 	}
-	code, stdout, stderr = h.invoke(t, project, "doctor", "node2210")
+	code, stdout, stderr = h.invoke(t, project, "doctor", "node2210", "--verbose")
 	if code != 0 || !strings.Contains(stdout, "Source: NixMug / package: nodejs / alias: node2210 / version: 22.1.0") || stderr != "" {
 		t.Fatalf("doctor alias = (%d, %q, %q)", code, stdout, stderr)
 	}

@@ -7,6 +7,24 @@ import (
 	"strings"
 )
 
+// Verbose applies to one invocation of the CLI. Keep extra diagnostics off
+// stdout so JSON, shell code, and commands run by the user stay pipeable.
+var Verbose bool
+
+func Debugf(format string, args ...any) {
+	if Verbose {
+		fmt.Fprintf(os.Stderr, format, args...)
+	}
+}
+
+// DetailHint avoids suggesting an option the caller already used.
+func DetailHint() string {
+	if Verbose {
+		return ""
+	}
+	return " Use -v for details."
+}
+
 // Overview keeps the common commands together. Help retains the full reference.
 const Overview = `NixMug · CLI tools and Mac apps
 
@@ -20,12 +38,14 @@ const Overview = `NixMug · CLI tools and Mac apps
   mug doctor             Check this terminal, installed apps and recovery records
 
 Try mug add ripgrep fd or mug doctor rg.
-Run mug help for all commands, including setup, migration and export.
+Use -v for details or mug help for all commands.
 `
 
 // Usage is the full reference shown for both executable names.
 const Usage = `NixMug manages CLI tools with Nix and checks for updates across your Mac.
 Use mug or nixmug. Both commands use the same per-user package records.
+Add -v or --verbose for details, for example mug remove fd --dry-run -v.
+After mug run NAME, all options go to NAME.
 
 Inspect software
   mug search QUERY                      Find packages in your Nix channel

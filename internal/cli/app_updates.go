@@ -82,6 +82,20 @@ func snapshotMetadata(ctx context.Context, path string) (inventoryPlist, error) 
 	return readInventoryPlist(ctx, path)
 }
 
+func (ch appChange) displayName() string {
+	if console.Verbose || !strings.HasSuffix(ch.path, ".app") {
+		return ch.name
+	}
+	return terminalText(strings.TrimSuffix(filepath.Base(ch.path), ".app"))
+}
+
+func (ch appChange) versionChange(version, build string) string {
+	if console.Verbose || ch.oldVersion == version {
+		return fmt.Sprintf("%s (%s) → %s (%s)", ch.oldVersion, ch.oldBuild, version, build)
+	}
+	return ch.oldVersion + " → " + version
+}
+
 func appAdoptAll(args []string) int {
 	apply := len(args) == 1 && args[0] == "--apply"
 	if len(args) != 0 && !apply {
@@ -105,7 +119,7 @@ func appAdoptAll(args []string) int {
 		ch := changes[key]
 		meta, err := readInventoryPlist(context.Background(), ch.path)
 		if err != nil || meta.Version == "" || (meta.Build == "" && ch.oldBuild != "") || ch.bundleID != meta.ID {
-			fmt.Fprintf(os.Stderr, "  Check %s: missing or unrecognized app\n", ch.name)
+			fmt.Fprintf(os.Stderr, "  Check %s: missing or unrecognized app\n", ch.displayName())
 			failed++
 			continue
 		}
@@ -113,7 +127,7 @@ func appAdoptAll(args []string) int {
 			continue
 		}
 		changed++
-		fmt.Printf("  %s  %s (%s) -> %s (%s)\n", ch.name, ch.oldVersion, ch.oldBuild, meta.Version, meta.Build)
+		fmt.Printf("  %s  %s\n", ch.displayName(), ch.versionChange(meta.Version, meta.Build))
 		if versions.UpdateStatus(ch.oldVersion, ch.oldBuild, meta.Version, meta.Build) != "available" {
 			fmt.Println("    Kept the existing record. No comparable upgrade.")
 			failed++
@@ -325,6 +339,7 @@ func saveLocalApp(paths userPaths, name, path, output string, apply, batch bool)
 	if err := writeConfig(paths, cfg.raw, next.raw); err != nil {
 		return err
 	}
-	fmt.Printf("Saved %s (local generation %.12s).\n", name, id)
+	fmt.Printf("Saved a local recovery copy for %s.\n", name)
+	console.Debugf("Backup ID: %s\n", id)
 	return nil
 }

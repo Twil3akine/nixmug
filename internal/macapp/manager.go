@@ -113,7 +113,7 @@ func syncAppRecords(name, dir, roots, dest string, state appState) int {
 			failed = true
 			continue
 		}
-		if source := appSourceSummary(record); source != "" {
+		if source := appSourceSummary(record); console.Verbose && source != "" {
 			fmt.Printf("%s: distribution source: %s\n", n, source)
 		}
 		if record.Placement == "external" {
@@ -121,7 +121,8 @@ func syncAppRecords(name, dir, roots, dest string, state appState) int {
 				_, status := appDiskInspector(record.InstalledPath, record)
 				running, runErr := appRunningCode(record.BundleID)
 				if strings.HasPrefix(status, "matches Nix record") && runErr == nil && (!running.Found || runningMatchesRecord(running, record)) {
-					fmt.Printf("%s: external .app matches Nix record. Install path is unchanged\n", n)
+					fmt.Printf("%s  %s  Matches the recovery copy. Kept in place.\n", record.displayName(), record.BundleVersion)
+					console.Debugf("  Installed at %s\n", record.InstalledPath)
 				} else {
 					fmt.Fprintf(os.Stderr, "%s: external .app is unchanged (%s). Restore DMG: %s\n", n, status, record.StorePath)
 					failed = true
@@ -140,7 +141,7 @@ func syncAppRecords(name, dir, roots, dest string, state appState) int {
 			running, runErr := appRunningCode(record.BundleID)
 			switch {
 			case strings.HasPrefix(diskStatus, "matches Nix record") && runErr == nil && (!running.Found || runningMatchesRecord(running, record)):
-				fmt.Printf("%s: on disk matches the pinned restore version. No changes were made.\n", n)
+				fmt.Printf("%s  %s  Matches the recovery copy.\n", record.displayName(), record.BundleVersion)
 			case runErr != nil:
 				fmt.Fprintf(os.Stderr, "%s: kept existing app because running state is unknown: %v\n", n, runErr)
 				failed = true
@@ -203,7 +204,8 @@ func syncAppRecords(name, dir, roots, dest string, state appState) int {
 				failed = true
 				continue
 			}
-			fmt.Printf("%s: restored from the pinned DMG\n", n)
+			fmt.Printf("Restored %s  %s\n", record.displayName(), record.BundleVersion)
+			console.Debugf("  Archive: %s\n", record.StorePath)
 		}
 	}
 	if failed {

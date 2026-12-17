@@ -3,9 +3,23 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestVerbosityLeavesRunArgumentsAlone(t *testing.T) {
+	for _, args := range [][]string{
+		{"run", "tool", "-v", "--verbose"},
+		{"--project", ".", "run", "tool", "--verbose", "-v"},
+		{"run", "tool", "--", "-v"},
+	} {
+		got, verbose, err := verbosityOptions(append([]string{"-v"}, args...))
+		if !verbose || err != nil || !slices.Equal(got, args) {
+			t.Fatalf("argument forwarding: %v, %v, %v", got, verbose, err)
+		}
+	}
+}
 
 func TestInvalidArgumentsNeverApplyValidSubset(t *testing.T) {
 	h := newMugHarness(t)
@@ -27,7 +41,8 @@ func TestInvalidArgumentsNeverApplyValidSubset(t *testing.T) {
 	lock, config, calls := data(h.stateFile), data(cfg), data(h.logFile)
 	for _, args := range [][]string{
 		{"remove", "--dry-run", "ripgrep", "--dry-run"},
-		{"remove", "ripgrep", "--bad"}, {"remove", "../bad", "ripgrep"},
+		{"remove", "ripgrep", "-v", "--bad"}, {"remove", "ripgrep", "-v", "--verbose"},
+		{"add", "fd", "--as", "-v", "new"}, {"remove", "ripgrep", "--bad"}, {"remove", "../bad", "ripgrep"},
 		{"remove", "ripgrep", "missing"}, {"upgrade", "ripgrep", "missing"},
 		{"upgrade", "ripgrep", "-x"}, {"install", "fd", "--bad"},
 		{"upgrade", "--all", "ripgrep"}, {"upgrade", "ripgrep", "--all"},
@@ -82,7 +97,7 @@ func TestPackageAndCommandTargetTheSameRecord(t *testing.T) {
 		}
 		return out
 	}
-	if out := run("add", "ripgrep", "nodejs"); !strings.Contains(out, "→  rg") || strings.Contains(out, revOne[:7]) {
+	if out := run("add", "ripgrep", "nodejs"); !strings.Contains(out, "→  rg") || !strings.Contains(out, "rg --version") || strings.Contains(out, revOne[:7]) {
 		t.Fatal(out)
 	}
 	if out := run("completion", "--targets", "cli"); !strings.Contains(out, "rg\tripgrep\n") {
@@ -93,6 +108,9 @@ func TestPackageAndCommandTargetTheSameRecord(t *testing.T) {
 	}
 	if out := run("run", "rg", "--version"); !strings.Contains(out, "ripgrep 14.1.0") {
 		t.Fatal(out)
+	}
+	if code, out, details := h.invoke(t, dir, "-v", "run", "rg", "--version"); code != 0 || !strings.Contains(details, "Package: ripgrep") || !strings.HasPrefix(out, "ripgrep 14.1.0") {
+		t.Fatalf("run mixed diagnostics with command output: %d %q %q", code, out, details)
 	}
 	if out := run("run", "npm", "-h"); !strings.HasPrefix(out, "npm ") {
 		t.Fatal(out)
@@ -106,7 +124,10 @@ func TestPackageAndCommandTargetTheSameRecord(t *testing.T) {
 	if h.lock(t)["ripgrep"] != revOne {
 		t.Fatal("wrong rollback target")
 	}
-	if out := run("remove", "rg", "--dry-run"); !strings.Contains(out, "Would remove ripgrep") || h.lock(t)["ripgrep"] != revOne {
+	if out := run("remove", "rg", "--dry-run", "-v"); !strings.Contains(out, "Nix root") {
+		t.Fatal(out)
+	}
+	if out := run("remove", "rg", "--dry-run"); !strings.Contains(out, "Would remove ripgrep") || strings.Contains(out, "root") || strings.Contains(out, h.home) || h.lock(t)["ripgrep"] != revOne {
 		t.Fatal(out)
 	}
 	run("remove", "rg", "ripgrep")

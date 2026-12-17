@@ -199,9 +199,13 @@ func previewMigration(paths userPaths, state lockState, command, fromPath, nixAt
 	}
 
 	fmt.Printf("Migration preview for the global npm command %s\n", command)
-	fmt.Printf("Nix attribute: %s\n", nixAttribute)
-	fmt.Printf("New command path: %s\n", filepath.Join(paths.BinDir, command))
-	fmt.Println("This preview reads files and records without running npm or the command.")
+	if console.Verbose {
+		fmt.Printf("Nix attribute: %s\n", nixAttribute)
+		fmt.Printf("New command path: %s\n", filepath.Join(paths.BinDir, command))
+		fmt.Println("This preview reads files and records without running npm or the command.")
+	} else {
+		fmt.Printf("New package: %s\n", nixAttribute)
+	}
 	fmt.Println("NixMug will keep the npm package and its settings and switch only the selected command link.")
 	if len(npmCandidates) == 0 {
 		fmt.Println("Global npm candidates: none found on PATH")
@@ -231,9 +235,13 @@ func previewMigration(paths userPaths, state lockState, command, fromPath, nixAt
 		if i == selected {
 			label = "selected"
 		}
-		prefix := filepath.Dir(filepath.Dir(candidate.path))
-		fmt.Printf("npm candidate #%d (%s): %s\n", i+1, label, candidate.path)
-		fmt.Printf("  prefix: %s / package: %s / version: %s\n", prefix, candidate.metadata.Package, candidate.metadata.Version)
+		if console.Verbose {
+			prefix := filepath.Dir(filepath.Dir(candidate.path))
+			fmt.Printf("npm candidate #%d (%s): %s\n", i+1, label, candidate.path)
+			fmt.Printf("  prefix: %s / package: %s / version: %s\n", prefix, candidate.metadata.Package, candidate.metadata.Version)
+		} else {
+			fmt.Printf("  %s  %s  %s  %s\n", label, candidate.metadata.Package, candidate.metadata.Version, candidate.path)
+		}
 	}
 	if selected < 0 {
 		fmt.Println("Migration source: none selected. Choose one with --from.")
@@ -254,12 +262,16 @@ func previewMigration(paths userPaths, state lockState, command, fromPath, nixAt
 		future = "unknown"
 		explanation = "Cannot inspect the NixMug destination"
 	}
-	fmt.Printf("Migration source: %s\n", chosen.path)
-	fmt.Printf("Expected first match on PATH: %s\n", future)
-	fmt.Printf("PATH check: %s\n", explanation)
-	fmt.Println("Before switching, recheck PATH order, the Nix build output, and the source link.")
-	fmt.Println("If the switch fails, NixMug will try to restore the npm link and remove its own link and temporary GC root.")
-	fmt.Println("If interrupted after saving state, use mug sync to rebuild NixMug links or mug remove to restore the original npm link.")
+	if console.Verbose {
+		fmt.Printf("Migration source: %s\n", chosen.path)
+		fmt.Printf("Expected first match on PATH: %s\n", future)
+		fmt.Printf("PATH check: %s\n", explanation)
+		fmt.Println("Before switching, recheck PATH order, the Nix build output, and the source link.")
+		fmt.Println("If the switch fails, NixMug will try to restore the npm link and remove its own link and temporary GC root.")
+		fmt.Println("If interrupted after saving state, use mug sync to rebuild NixMug links or mug remove to restore the original npm link.")
+	} else if future != destination {
+		fmt.Printf("Check before switching: %s (%s).\n", explanation, future)
+	}
 	if destinationBlocked {
 		fmt.Println("Inspect the destination and resolve any conflict before running the preview again.")
 	} else {
@@ -424,7 +436,8 @@ func applyMigration(command, fromPath, nixAttribute string, confirmation *bufio.
 		fmt.Fprintln(os.Stderr, "NixMug was not first on PATH after the switch. Changes were rolled back.")
 		return 1
 	}
-	fmt.Printf("Switched %s to NixMug (%s), from npm %s to Nix %s. The npm package and settings are unchanged.\n", command, shortRevision(revision), migrationVersionLabel(backup.Version), migrationVersionLabel(nixVersion))
+	fmt.Printf("Switched %s to NixMug. npm %s → NixMug %s. The npm package and settings are unchanged.\n", command, migrationVersionLabel(backup.Version), migrationVersionLabel(nixVersion))
+	console.Debugf("Nixpkgs revision: %s\n", revision)
 	fmt.Printf("To undo, run mug remove %s. NixMug can restore the original npm link if its path is free and ownership can be verified.\n", console.ShellQuote(nixAttribute))
 	return 0
 }

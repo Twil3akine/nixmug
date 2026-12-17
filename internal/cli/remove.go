@@ -163,8 +163,14 @@ func checkRemoval(paths userPaths, state lockState, name string, preview bool) e
 		if err != nil {
 			return err
 		}
-		if preview && next != paths.config {
-			fmt.Printf("  Remove declaration  %s\n", name)
+		if console.Verbose && next != paths.config {
+			fmt.Printf("  Config entry  %s\n", name)
+		}
+	}
+	if console.Verbose {
+		fmt.Printf("  Nix root  %s\n", packageRootForRecord(paths, old))
+		if old.Previous != nil {
+			fmt.Printf("  Previous root  %s\n", filepath.Join(paths.StateDir, old.Previous.Root))
 		}
 	}
 	if preview {
@@ -178,10 +184,11 @@ func checkRemoval(paths userPaths, state lockState, name string, preview bool) e
 				fmt.Printf("  Keep external file  %s\n", path)
 			}
 		}
-		fmt.Printf("  Would remove %s (%s) and release its Nix roots.\n", name, old.listVersion())
-		if len(links) > 0 {
-			fmt.Println("  Remove commands  " + strings.Join(links, ", "))
+		fmt.Printf("  Would remove %s  %s", name, old.listVersion())
+		if len(links) > 1 || len(links) == 1 && links[0] != name {
+			fmt.Printf("  →  %s", strings.Join(links, ", "))
 		}
+		fmt.Println()
 	}
 	return nil
 }
@@ -208,7 +215,7 @@ func removeSelected(paths userPaths, state lockState, targets []string, preview 
 	for _, name := range valid {
 		old := state.Packages[name]
 		if err := verifyPackageRoot(paths, name, old); err != nil {
-			console.Error("Could not verify the GC root for "+name, err)
+			reportRootFailure(name, err)
 			failed = true
 			retryNames = append(retryNames, name)
 			continue

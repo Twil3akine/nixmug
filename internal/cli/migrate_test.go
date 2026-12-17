@@ -62,7 +62,7 @@ func TestMigratePreviewSelectsOneNPMPrefixWithoutChanges(t *testing.T) {
 	}
 	h.setenv(t, "PATH", strings.Join([]string{h.publicBin, filepath.Dir(first), filepath.Dir(first), firstAlias, filepath.Dir(second), h.fakeBin}, string(os.PathListSeparator)))
 
-	code, stdout, stderr := h.invoke(t, t.TempDir(), "migrate", "codex", "--from", first)
+	code, stdout, stderr := h.invoke(t, t.TempDir(), "migrate", "codex", "--from", first, "-v")
 	if code != 0 {
 		t.Fatalf("migrate preview failed (%d): %s", code, stderr)
 	}
@@ -118,7 +118,7 @@ func TestMigratePreviewCanonicalizesNPMBinParentSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout, "npm candidate #1 (selected): "+canonicalBin) || strings.Count(stdout, "npm candidate #") != 1 {
+	if !strings.Contains(stdout, "selected  hello  1.2.3  "+canonicalBin) || strings.Count(stdout, "  selected  ") != 1 {
 		t.Fatalf("preview did not canonicalize the parent symlink:\n%s", stdout)
 	}
 }
@@ -156,7 +156,7 @@ func TestMigratePreviewInfersNPMAttributeAndShowsPathShadow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stdout, "Nix attribute: hello") || !strings.Contains(stdout, "Expected first match on PATH: "+canonicalShadow) {
+	if !strings.Contains(stdout, "New package: hello") || !strings.Contains(stdout, canonicalShadow) || strings.Contains(stdout, "prefix:") || strings.Contains(stdout, "GC root") {
 		t.Fatalf("preview did not infer the attribute and PATH winner:\n%s", stdout)
 	}
 }

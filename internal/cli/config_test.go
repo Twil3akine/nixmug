@@ -131,3 +131,26 @@ func TestConfigRejectsAmbiguityAndConcurrentWrites(t *testing.T) {
 		t.Fatal("followed a configuration symlink")
 	}
 }
+
+func TestFirstRunGuidanceMatchesConfigurationState(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	code, _, msg := h.invoke(t, dir, "--project", ".", "doctor")
+	if code == 0 || !strings.Contains(msg, "add ripgrep") || strings.Contains(msg, "sync --dry-run") {
+		t.Fatalf("empty project: %d %q", code, msg)
+	}
+	if code, _, msg = h.invoke(t, dir, "add", "nodejs@22", "--as", "node22"); code != 0 {
+		t.Fatal(msg)
+	}
+	code, _, msg = h.invoke(t, dir, "add", "nodejs@22.1.0", "--as", "node22")
+	if code == 0 || !strings.Contains(msg, "mug config init") || strings.Contains(msg, "Retry:") {
+		t.Fatalf("no configuration: %d %q", code, msg)
+	}
+	if code, _, msg = h.invoke(t, dir, "config", "init"); code != 0 {
+		t.Fatal(msg)
+	}
+	if code, _, msg = h.invoke(t, dir, "config", "init"); code == 0 || !strings.Contains(msg, "already exists") ||
+		!strings.Contains(msg, "config.toml") || strings.Contains(msg, ".config-") {
+		t.Fatalf("already configured: %d %q", code, msg)
+	}
+}

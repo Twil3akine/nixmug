@@ -176,7 +176,8 @@ func confirmManagedRestore(name string, current, selected Record, previous bool)
 		return 1
 	}
 	if !previous {
-		fmt.Printf("%s: on-disk version matches the restore version in the Nix record, %s (%s build %s). No changes were made.\n", name, current.Version, current.BundleVersion, current.BundleBuild)
+		fmt.Printf("%s  %s  Matches the recovery copy. No changes were made.\n", current.displayName(), current.BundleVersion)
+		console.Debugf("  Release: %s  Build: %s\n", current.Version, current.BundleBuild)
 		return 0
 	}
 
@@ -432,7 +433,8 @@ func restoreApp(name string, previous bool) int {
 		fmt.Fprintf(os.Stderr, "%s: version switch completed, but the journal could not be removed. Inspect it manually: %v\n", name, err)
 		return 1
 	}
-	fmt.Printf("%s: explicitly switched to %s (%s build %s). The previous version is available in the Nix record.\n", name, after.Version, after.BundleVersion, after.BundleBuild)
+	fmt.Printf("Restored %s  %s. The previous version is still available.\n", after.displayName(), after.BundleVersion)
+	console.Debugf("  Release: %s  Build: %s\n", after.Version, after.BundleBuild)
 	return 0
 }
 

@@ -452,6 +452,7 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 		fmt.Fprintf(os.Stderr, "cannot save import record (record: %v, root cleanup: %v)\n", err, cleanupErr)
 		return 1
 	}
-	fmt.Printf("verified %s %s (%s build %s) at the existing path and registered its restore archive with Nix: %s\n", pinned.Name, pinned.Version, pinned.BundleVersion, pinned.BundleBuild, path)
+	fmt.Printf("Saved a verified recovery archive for %s  %s. Kept the app in place.\n", pinned.displayName(), pinned.BundleVersion)
+	console.Debugf("  Release: %s  Build: %s  App: %s  Archive: %s\n", pinned.Version, pinned.BundleBuild, path, pinned.StorePath)
 	return 0
 }

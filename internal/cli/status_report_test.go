@@ -19,7 +19,7 @@ func TestUpgradeReportsWhenOnlyTheNixpkgsRevisionChanges(t *testing.T) {
 	// Both revisions provide the same Node.js version and the same store output.
 	script := strings.Replace(fakeNixScript, "    root=", "    rev="+revOne+"\n    root=", 1)
 	testfixture.WriteExecutable(t, filepath.Join(h.fakeBin, "nix"), script)
-	code, stdout, stderr := h.invoke(t, dir, "upgrade", "nodejs")
+	code, stdout, stderr := h.invoke(t, dir, "upgrade", "nodejs", "-v")
 	if code != 0 || h.lock(t)["nodejs"] != revTwo {
 		t.Fatalf("upgrade did not record the new revision: %s", stderr)
 	}
@@ -89,6 +89,11 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 	checkMismatch(stdout)
 
 	code, stdout, stderr = h.invoke(t, workDir, "upgrade", "ripgrep")
+	if code != 0 || !strings.Contains(stderr, "mug doctor rg -v") || strings.Contains(stdout+stderr, npmBin) || strings.Contains(stdout, revOne[:7]) {
+		t.Fatalf("expected a short conflict warning, got %d: %s %s", code, stdout, stderr)
+	}
+
+	code, stdout, stderr = h.invoke(t, workDir, "upgrade", "-v", "ripgrep")
 	if code != 0 || !strings.Contains(stdout, "ripgrep is up to date ("+shortRevision(revOne)+")") {
 		t.Fatalf("no-op upgrade failed (%d): %s %s", code, stdout, stderr)
 	}
@@ -98,7 +103,7 @@ func TestListAndUpgradeReportSelectedVersionAndRecordedDifference(t *testing.T) 
 	}
 
 	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
-	code, stdout, stderr = h.invoke(t, workDir, "upgrade", "ripgrep")
+	code, stdout, stderr = h.invoke(t, workDir, "upgrade", "-v", "ripgrep")
 	if code != 0 {
 		t.Fatalf("upgrade failed (%d): %s", code, stderr)
 	}

@@ -41,7 +41,7 @@ func printPackageDetails(paths userPaths, state lockState, names []string) {
 		if cmds := state.Packages[names[0]].Commands; len(names) == 1 && len(cmds) > 0 {
 			command = cmds[0]
 		}
-		fmt.Printf("\nFull paths  mug doctor %s\n", command)
+		fmt.Printf("\nFull paths  mug doctor %s -v\n", command)
 	}
 }
 

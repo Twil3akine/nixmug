@@ -8,6 +8,42 @@ import (
 	"nixmug/internal/macapp"
 )
 
+// Parse only NixMug's own options. In particular, never consume a program's
+// arguments or turn a missing option value into a different operation.
+func verbosityOptions(args []string) ([]string, bool, error) {
+	var result []string
+	verbose := false
+	for i, arg := range args {
+		if arg == "--" {
+			result = append(result, args[i:]...)
+			break
+		}
+		if arg == "-v" || arg == "--verbose" {
+			if verbose {
+				return nil, false, fmt.Errorf("use -v or --verbose only once")
+			}
+			if i > 0 {
+				switch args[i-1] {
+				case "--project", "--from", "--to", "--as", "--host", "--flake", "--store", "--generation", "--keep", "--prefix", "--verify", "--targets":
+					return nil, false, fmt.Errorf("%s needs a value before %s", args[i-1], arg)
+				}
+			}
+			verbose = true
+			continue
+		}
+		if (len(result) == 1 && result[0] == "run") ||
+			(len(result) == 3 && result[0] == "--project" && result[2] == "run") {
+			result = append(result, args[i:]...)
+			break
+		}
+		result = append(result, arg)
+	}
+	if len(result) == 0 {
+		return nil, false, fmt.Errorf("choose a command with -v, for example mug list -v")
+	}
+	return result, verbose, nil
+}
+
 func wantsHelp(args []string) bool {
 	// After a run target, all remaining arguments belong to the program.
 	for i, arg := range args {

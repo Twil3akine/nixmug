@@ -14,10 +14,7 @@ import (
 func listPackages(args []string) int { return listManaged(args, false) }
 
 func listManaged(args []string, appsOnly bool) int {
-	verbose := len(args) > 0 && (args[0] == "--verbose" || args[0] == "-v")
-	if verbose {
-		args = args[1:]
-	}
+	verbose := console.Verbose
 	for _, name := range args {
 		if !validAppFilter(name) {
 			return console.UsageError("use list [--verbose] [NAME...] or list --all [--json] [NAME...]")
@@ -152,6 +149,62 @@ func doctorCommand(command string) int {
 }
 
 func doctorExecutable(paths userPaths, state lockState, command string) int {
+	recordedPackage, recorded := findCommandOwner(state, command)
+	record := state.Packages[recordedPackage]
+	candidates := pathCandidates(command)
+	if console.Verbose {
+		printDoctorDetails(paths, state, command, candidates)
+	}
+	selected := slices.IndexFunc(candidates, func(c pathCandidate) bool { return c.selected })
+	if selected < 0 {
+		switch {
+		case recorded:
+			if inPath, _ := pathStatus(paths, command); !inPath {
+				fmt.Printf("%s is installed. Add %s to PATH in this terminal.\n", command, paths.BinDir)
+			} else {
+				fmt.Printf("%s is missing. Preview a repair with mug sync --dry-run.\n", command)
+			}
+		case len(candidates) > 0:
+			fmt.Printf("%s exists but cannot run. Check its permissions.%s\n", command, console.DetailHint())
+		default:
+			fmt.Printf("%s was not found. Use mug add PACKAGE to install the tool that provides it.\n", command)
+			fmt.Println("Example: mug add ripgrep installs rg.")
+		}
+		return 0
+	}
+	if console.Verbose {
+		return 0
+	}
+	managed := recorded && managedCommandSelected(paths, state, recordedPackage, command, candidates)
+	if managed {
+		fmt.Printf("✓ %s  %s  ·  NixMug", command, record.listVersion())
+		if recordedPackage != command {
+			fmt.Printf(" (%s)", recordedPackage)
+		}
+	} else {
+		meta := inspectPathCandidate(paths, state, candidates[selected])
+		source := meta.Owner
+		if source == ownerUnknown {
+			source = "outside NixMug"
+		}
+		fmt.Printf("%s  ·  %s", strings.TrimSpace(command+"  "+meta.Version), source)
+	}
+	count := 0
+	for _, c := range candidates {
+		if c.state == pathCandidateExecutable && c.sameAs < 0 {
+			count++
+		}
+	}
+	if recorded && !managed {
+		fmt.Printf("\n  This terminal selects a different copy. Check mug doctor %s -v.", command)
+	} else if count > 1 {
+		fmt.Printf("\n  %d copies found. Check mug doctor %s -v.", count, command)
+	}
+	fmt.Println()
+	return 0
+}
+
+func printDoctorDetails(paths userPaths, state lockState, command string, candidates []pathCandidate) {
 	fmt.Printf("%s diagnostics\n", command)
 	recordedPackage, recorded := findCommandOwner(state, command)
 	record := state.Packages[recordedPackage]
@@ -173,15 +226,12 @@ func doctorExecutable(paths userPaths, state lockState, command string) int {
 		fmt.Println("NixMug record: none (command is not registered)")
 	}
 
-	candidates := pathCandidates(command)
 	if len(candidates) == 0 {
 		fmt.Println("PATH candidates: none")
-		fmt.Printf("Next step: printf '%%s\\n' \"$PATH\"\n")
 		if recorded {
 			fmt.Printf("Mismatch: no PATH candidate corresponds to NixMug record %s\n", recordedPackage)
-			fmt.Printf("Next step: printf '%%s\\n' \"$PATH\" to check the order, and adjust your shell PATH if needed\n")
 		}
-		return 0
+		return
 	}
 
 	distinctExecutables := 0
@@ -231,7 +281,6 @@ func doctorExecutable(paths userPaths, state lockState, command string) int {
 		fmt.Printf("Mismatch: NixMug record %s does not match the selected PATH candidate\n", recordedPackage)
 		fmt.Printf("Next step: printf '%%s\\n' \"$PATH\" to check the order, and adjust your shell PATH if needed\n")
 	}
-	return 0
 }
 
 func candidateCheckCommand(metadata candidateMetadata, candidate pathCandidate) string {

@@ -52,9 +52,32 @@ func previewSync(requireFile bool) int {
 	return syncConfigured(paths, state, true)
 }
 
+// A plan names the requested tool. Only include internal attributes and the
+// serialized declaration when the user asks for details.
+func (spec packageSpec) summary(channel string) string {
+	if console.Verbose {
+		return spec.line(channel)
+	}
+	name := spec.Condition.Name + spec.Condition.Requested
+	if spec.Alias != "" {
+		name += " as " + spec.Alias
+	}
+	if spec.source != "" {
+		return name + " (custom source)"
+	}
+	if spec.channel != channel {
+		name += " (" + spec.channel + ")"
+	}
+	return name
+}
+
 func syncConfigured(paths userPaths, state lockState, preview bool) int {
 	cfg := paths.config
-	fmt.Println("User  " + configPath(paths))
+	if console.Verbose {
+		fmt.Println("User  " + configPath(paths))
+	} else {
+		fmt.Println("User configuration")
+	}
 	var missing []installRequest
 	var changes []installRequest
 	var repair []string
@@ -80,14 +103,14 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			}
 			planned.Packages[name] = packageRecord{Commands: append(append([]string{}, rec.Commands...), commands...)}
 			if !exists {
-				fmt.Printf("  Install  %s (%s)\n", spec.line(defaultChannel), spec.channel)
+				fmt.Printf("  Install  %s\n", spec.summary(cfg.channel))
 				missing = append(missing, spec.installRequest)
 			} else {
-				fmt.Printf("  Change   %s -> %s (keep the current release for rollback)\n", old.line(defaultChannel), spec.line(defaultChannel))
+				fmt.Printf("  Change   %s -> %s (keep the current release for rollback)\n", old.summary(cfg.channel), spec.summary(cfg.channel))
 				changes = append(changes, spec.installRequest)
 			}
 			if len(commands) == 0 {
-				fmt.Println("    No local command list. NixMug will check conflicts after building, before publishing links.")
+				fmt.Println("    Commands will be checked for conflicts before installation.")
 			}
 			if !exists {
 				continue
@@ -164,10 +187,12 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 	}
 	fmt.Printf("Configured: %d CLI packages, %d app archives. Pending: %d installs, %d repairs, %d changes.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair), len(changes))
 	if len(cfg.services) > 0 {
-		fmt.Printf("  LaunchAgents  %d declarations. Inspect with mug service list.\n", len(cfg.services))
+		if console.Verbose {
+			fmt.Printf("  LaunchAgents  %d declarations. Inspect with mug service list.\n", len(cfg.services))
+		}
 		for _, it := range serviceInventory(paths, cfg) {
 			if it.Changed {
-				fmt.Printf("    %s  %s\n", it.Name, it.Next)
+				fmt.Printf("  Service  %s  %s\n", it.Name, it.Next)
 				incomplete = true
 			}
 		}
@@ -178,10 +203,12 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			console.Error("Check App Store apps", err)
 			incomplete = true
 		}
-		fmt.Printf("  App Store  %d declarations. Preview missing apps with mug store sync --all.\n", len(cfg.storeApps))
+		if console.Verbose {
+			fmt.Printf("  App Store  %d declarations. Preview missing apps with mug store sync --all.\n", len(cfg.storeApps))
+		}
 		for _, it := range apps {
 			if it.Managed && it.Status != "" {
-				fmt.Printf("    %s  %s\n", it.Status, it.BundleID)
+				fmt.Printf("  App Store  %s  %s  ·  mug store list\n", it.Name, it.Status)
 				incomplete = true
 			}
 		}
@@ -190,6 +217,8 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		if err := installerStatus(paths, cfg.installers[name]); err != nil {
 			console.Error("Check installer "+name, err)
 			incomplete = true
+		} else if !console.Verbose {
+			continue
 		} else if rec := cfg.installers[name]; rec.App != "" {
 			fmt.Printf("  PKG  %s  signed app matches (%s)\n", name, rec.App)
 		} else {
@@ -218,7 +247,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			}
 		}
 	}
-	if checked > 0 {
+	if checked > 0 && console.Verbose {
 		fmt.Printf("  Recovery  %d local app copies, %d Nix app outputs, %d groups checked. Check installed versions with mug doctor.\n", copies, outputs, checked)
 	}
 	if len(cfg.providers) > 0 {
@@ -227,15 +256,20 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			fmt.Fprintln(os.Stderr, w)
 			incomplete = true
 		}
-		fmt.Printf("Via existing providers: %d. Preview with mug upgrade --external --dry-run.\n", len(cfg.providers))
+		if console.Verbose {
+			fmt.Printf("Via existing providers: %d. Preview with mug upgrade --external --dry-run.\n", len(cfg.providers))
+		}
 		for _, key := range sortedKeys(cfg.providers) {
 			if _, err := cfg.providers[key].command(paths, items, false); skipCask(err) {
-				fmt.Printf("  Keep %s: %s.\n", key, err)
+				fmt.Printf("  Keep %s (%s): %s.\n", key, cfg.providers[key].kind, err)
 			} else if err != nil {
-				console.Error("  Check "+key, err)
+				console.Error("  Check "+key+" ("+cfg.providers[key].kind+")", err)
 				incomplete = true
 			}
 		}
+	}
+	if preview {
+		fmt.Println("Preview only. No changes made.")
 	}
 	if preview || failed {
 		return exitCode(failed || incomplete)

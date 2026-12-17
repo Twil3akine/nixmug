@@ -149,7 +149,8 @@ func recoverLinks(paths userPaths, names []string, apply bool) error {
 			return err
 		}
 		state.Packages[name] = r
-		fmt.Printf("  Recover  %s  %s  (%d commands)\n", fromRecord(name, r).line(defaultChannel), r.Output, len(r.Commands))
+		fmt.Printf("  Recover  %s  %s  →  %s\n", name, r.listVersion(), commandSummary(name, r))
+		console.Debugf("  %s  %s\n", fromRecord(name, r).line(defaultChannel), r.Output)
 		delete(groups, name)
 	}
 	if err := validateState(state); err != nil {

@@ -62,6 +62,11 @@ func configCommand(args []string) int {
 	if err == nil {
 		defer unlock()
 		err = initConfig(paths)
+		if errors.Is(err, os.ErrExist) {
+			fmt.Fprintf(os.Stderr, "Configuration already exists. Nothing was overwritten.\nEdit %s and preview with mug sync --dry-run.\n", configPath(paths))
+			console.Debugf("%v\n", err)
+			return 1
+		}
 	}
 	if err != nil {
 		console.Error("Could not initialize config.toml", err)

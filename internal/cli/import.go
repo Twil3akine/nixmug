@@ -86,7 +86,8 @@ func importOutput(paths userPaths, state lockState, name string, record packageR
 		return err
 	}
 	if !apply {
-		fmt.Printf("  Import  %s (%d commands)  %s\n", name, len(commands), output)
+		fmt.Printf("  Import  %s  %s (%d commands)\n", name, record.listVersion(), len(commands))
+		console.Debugf("  %s\n", output)
 		state.Packages[name] = packageRecord{Commands: commands}
 		return nil
 	}

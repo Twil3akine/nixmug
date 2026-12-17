@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"nixmug/internal/console"
 )
 
 func diagnosePath(paths userPaths, commands []string) error {
@@ -16,9 +18,13 @@ func diagnosePath(paths userPaths, commands []string) error {
 	for _, command := range commands {
 		inPath, other := pathStatus(paths, command)
 		if other != "" {
-			messages = append(messages, fmt.Sprintf("%s: another command is selected first on PATH (%s). Check PATH order", command, other))
+			if console.Verbose {
+				messages = append(messages, fmt.Sprintf("%s: another command is selected first on PATH (%s). Check PATH order", command, other))
+			} else {
+				messages = append(messages, fmt.Sprintf("%s: this terminal selects a different copy. Check mug doctor %s -v.", command, command))
+			}
 		} else if !inPath {
-			messages = append(messages, fmt.Sprintf("%s: %s is not on PATH. Add it to PATH to use it in a new shell", command, paths.BinDir))
+			messages = append(messages, fmt.Sprintf("%s: add %s to PATH to use this command.", command, paths.BinDir))
 		}
 	}
 	if len(messages) == 0 {

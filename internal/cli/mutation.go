@@ -75,6 +75,9 @@ func validateNames(names []string, validName func(string) bool) ([]string, bool)
 
 func (paths userPaths) mug() string {
 	if paths.project != nil {
+		if cwd, err := os.Getwd(); !console.Verbose && err == nil && cwd == paths.project.dir {
+			return "mug --project ."
+		}
 		return "mug --project " + console.ShellQuote(paths.project.dir)
 	}
 	return "mug"
@@ -95,9 +98,15 @@ func (paths userPaths) reportRetry(command string, names []string) {
 	fmt.Fprintf(os.Stderr, "Retry: %s %s %s\n", prefix, command, strings.Join(names, " "))
 }
 
+func reportRootFailure(name string, err error) {
+	console.Error("Could not verify the saved copy of "+name+"."+console.DetailHint(), nil)
+	console.Debugf("Nix root: %v\n", err)
+}
+
 func reportRootCleanupFailure(paths userPaths, name string, record packageRecord, err error) {
 	root := packageRootForRecord(paths, record)
-	console.Error("GC root remains: "+root, err)
+	console.Error("Cleanup incomplete for "+name+". The old copy is still protected at "+root, nil)
+	console.Debugf("Nix root: %v\n", err)
 	fmt.Fprintf(os.Stderr, "Check Nix references: nix-store --query --roots %s\n", console.ShellQuote(record.Output))
 	fmt.Fprintf(os.Stderr, "After checking the references and link target, remove only this managed link: rm %s\n", console.ShellQuote(root))
 }
@@ -106,5 +115,8 @@ func (paths userPaths) scope() string {
 	if paths.project != nil {
 		return "Project  " + paths.project.dir
 	}
-	return "User  " + paths.BinDir
+	if console.Verbose {
+		return "User  " + paths.BinDir
+	}
+	return "User tools"
 }

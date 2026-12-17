@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"nixmug/internal/console"
 	"nixmug/internal/nix"
 )
 
@@ -53,10 +54,12 @@ func buildPackageAt(paths userPaths, name, rev, rootName, expectedOutput string)
 	return buildPackageAtAttribute(paths, name, name, rev, rootName, expectedOutput)
 }
 
-// Keep normal download and build progress visible while translating just
-// the missing-package diagnostic from Nix.
+// Keep a short progress indicator in normal mode. Stream the complete build
+// log in verbose mode without buffering a potentially large build.
 func runNixBuild(cmd *exec.Cmd, attribute string) error {
-	cmd.Stdout = os.Stdout
+	if console.Verbose {
+		cmd.Stdout = os.Stdout
+	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return err
@@ -65,16 +68,24 @@ func runNixBuild(cmd *exec.Cmd, attribute string) error {
 		return fmt.Errorf("cannot start nix build: %w", err)
 	}
 	reader := bufio.NewReader(stderr)
+	started := false
+	problem := "could not prepare the package."
 	missing, suggestion := false, ""
 	for {
 		line, err := reader.ReadString('\n')
+		console.Debugf("%s", line)
 		switch {
 		case strings.Contains(line, "error: flake ") && strings.Contains(line, "does not provide attribute"):
 			missing = true
 		case missing && strings.HasPrefix(strings.TrimSpace(line), "Did you mean "):
 			suggestion = strings.TrimSpace(line)
-		default:
-			fmt.Fprint(os.Stderr, line)
+		case strings.Contains(line, "No space left on device"):
+			problem = "not enough free disk space."
+		case strings.Contains(line, "network unavailable"), strings.Contains(line, "Could not resolve host"), strings.Contains(line, "unable to download"):
+			problem = "download failed or network unavailable. Check your connection and retry."
+		case !console.Verbose && !started && (strings.HasPrefix(line, "copying ") || strings.HasPrefix(line, "building ") || strings.Contains(line, "will be fetched")):
+			fmt.Fprintf(os.Stderr, "Preparing %s…\n", attribute)
+			started = true
 		}
 		if err != nil {
 			break
@@ -84,7 +95,8 @@ func runNixBuild(cmd *exec.Cmd, attribute string) error {
 		if missing {
 			return missingPackage(attribute, suggestion)
 		}
-		return fmt.Errorf("nix build failed: %w", err)
+		console.Debugf("nix build failed: %v\n", err)
+		return errors.New(problem + console.DetailHint())
 	}
 	return nil
 }
