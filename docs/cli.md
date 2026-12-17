@@ -63,6 +63,8 @@ After an in-app update, use the same app path again or run `mug sync --refresh-a
 
 ## Packages and commands
 
+Run `mug doctor` for one local report, or `mug doctor --json` for structured counts and findings. `Fix` indicates a problem and a nonzero exit code. `Review` includes session-specific PATH differences, app updates and ownership questions. Counts describe records and installation paths. One product can provide a CLI, an app and an installer. Run `mug backup verify` for a deeper integrity check.
+
 The package name is a top-level nixpkgs attribute. The executable can have a different name. For example, `ripgrep` provides `rg`.
 
 ```sh
@@ -254,10 +256,12 @@ NixMug switches only the selected npm link. The npm package, settings, and other
 
 ## State and recovery
 
+To move to another Mac, start with [`mug export --dry-run`](transfer.md). A full transfer includes the current CLI closure and saved app recovery files. A configuration alone describes requests without the exact package bytes.
+
 | Location | Purpose |
 | --- | --- |
 | `~/.config/nixmug/config.toml` | Optional editable package requests, aliases and app sources |
-| `~/.local/share/nixmug/cli/nixmug` | NixMug executable built by `install.sh` |
+| `~/.local/share/nixmug/cli/nixmug` | NixMug executable installed by `install.sh` |
 | `~/.local/share/nixmug/nixmug.lock` | CLI revisions, outputs, commands, and recovery history |
 | `~/.local/share/nixmug/` | [Garbage collector roots](https://nix.dev/manual/nix/stable/command-ref/nix-store/realise) that keep selected Nix outputs available |
 | `~/.local/bin/` | Command links alongside any unrelated local tools |

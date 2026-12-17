@@ -7,7 +7,23 @@ import (
 	"strings"
 )
 
-// Usage is the top-level help shown for both executable names.
+// Overview keeps the common commands together. Help retains the full reference.
+const Overview = `NixMug · CLI tools and Mac apps
+
+  mug add NAME...        Install CLI tools or preview recovery for an app path
+  mug remove NAME...     Remove managed CLI tools
+  mug list               Show managed packages, versions and commands
+  mug update             Check for updates without changing anything
+  mug upgrade [NAME...]  Update selected or all managed CLI tools except pins
+  mug rollback NAME      Restore a previous version and its request
+  mug sync --dry-run     Preview changes from config.toml
+  mug doctor             Check this terminal, installed apps and recovery records
+
+Try mug add ripgrep fd or mug doctor codex.
+Run mug help for all commands, including setup, migration and export.
+`
+
+// Usage is the full reference shown for both executable names.
 const Usage = `NixMug manages CLI tools with Nix and checks for updates across your Mac.
 Use mug or nixmug. Both commands use the same per-user package records.
 
@@ -59,7 +75,7 @@ Manage macOS apps
 Examples
   mug doctor codex
   mug update codex rg
-  mug install nodejs@22 --as node22
+  mug add nodejs@22 --as node22
   mug upgrade ripgrep fd
 
 Run mug help to show this page.
@@ -74,9 +90,9 @@ func Error(message string, err error) {
 	}
 }
 
-// UsageError prints the error and usage text and returns exit code 2.
+// UsageError keeps the command-specific hint visible on a small terminal.
 func UsageError(message string) int {
-	fmt.Fprintf(os.Stderr, "%s\n\n%s", message, Usage)
+	fmt.Fprintf(os.Stderr, "%s\nRun mug help for all commands.\n", message)
 	return 2
 }
 

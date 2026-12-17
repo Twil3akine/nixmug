@@ -15,7 +15,11 @@ import (
 
 // Run dispatches arguments after the executable name and returns the process exit code.
 func Run(args []string) int {
-	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+	if len(args) == 0 {
+		fmt.Print(console.Overview)
+		return 0
+	}
+	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		if len(args) > 1 {
 			return console.UsageError("help takes no arguments")
 		}

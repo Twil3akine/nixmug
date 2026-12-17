@@ -148,7 +148,7 @@ func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig) 
 				live += " (" + it.Build + ")"
 				saved += " (" + it.RecordedBuild + ")"
 			}
-			r.Review = append(r.Review, fmt.Sprintf("%s · installed %s, recovery %s. Preview with mug app adopt --all", it.Name, live, saved))
+			r.Review = append(r.Review, fmt.Sprintf("%s · installed %s, recovery %s. Preview with mug sync --refresh-apps --dry-run", it.Name, live, saved))
 		case it.Duplicate:
 			r.Review = append(r.Review, it.Name+" · multiple sources. Check mug list --all")
 		case it.Changed || it.Status == "unknown":

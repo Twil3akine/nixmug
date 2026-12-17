@@ -24,6 +24,8 @@ The same app or command can have multiple records. A matching name, store path, 
 
 ### Initial setup
 
+- Provide a release installer for Apple Silicon Macs that verifies the prebuilt binary before installation without requiring Git, Go or an existing Nix installation.
+- Route `mug add` by input. Preview existing app and PKG registrations before saving them. Keep the specialized commands available.
 - Reuse an existing Nix CLI. Check standard paths even when the shell cannot find it.
 - For a missing Nix installation, explain the system changes and administrator authentication before downloading the installer. Require explicit consent and verify the pinned installer hash.
 - Preserve the system on refusal. Stop on an interrupted or ambiguous installation and provide recovery instructions.
@@ -39,10 +41,13 @@ The same app or command can have multiple records. A matching name, store path, 
 - Fail safely if a version cannot be verified, a name is reserved, or an existing executable would be overwritten. Keep unrelated commands and records intact.
 - If an upgrade of one target fails, continue with independent targets. Preserve the failed package's working version when possible, report partial failure with a nonzero exit code, and explain how to retry. Distinguish cleanup failures after a successful save.
 - Check `PATH` after upgrades, including when the package is already current. A refreshed nixpkgs revision with the same output must not be reported as a changed executable.
-- Retain one previous distinct version per managed name. Rollback uses that version without querying the latest branch. Sync reconstructs the recorded versions and preserves unrelated files.
+- Retain one previous distinct version per managed name across upgrades. When sync applies a version or channel change, keep the previous request and output in that slot. Rollback restores both without querying the latest branch.
 
 ### Diagnosis and migration
 
+- `mug doctor` summarizes local findings, separates problems from items to review and keeps CLI, app, service and recovery counts distinct.
+- Detect orphaned command links in preview and execution. `mug sync --recover` can save the current records after offline verification and explicit approval.
+- [Transfer current outputs](docs/transfer.md) to a fresh user setup. Verify saved media and reject conflicting files. Stage app recovery files without activating apps or services.
 - `mug doctor COMMAND` inspects ownership, links, versions, and selection order without executing the target.
 - `mug migrate COMMAND` previews the npm source, package, version, unselected copies, and predicted path. Switching requires an explicit absolute source path, `--apply`, and confirmation. A known downgrade needs another confirmation.
 - Reject an unsafe owner, a changed symlink, an occupied destination, or a Nix output that does not provide exactly the requested command. On failure, restore what can be safely restored and retain recovery information when needed.
