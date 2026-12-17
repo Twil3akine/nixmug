@@ -201,7 +201,7 @@ Import saves bundle IDs and display names under `[app_store]` in `config.toml`. 
 
 ## After an in-app update
 
-`mug app list` shows managed apps separately from the personal catalog. Add `-v` for archive checks. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
+`mug app list` shows managed apps separately from the personal catalog. With `-v`, the total includes local copies and App Store registrations. The separate `Archive checks` section only covers apps with a recorded DMG or ZIP. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
 
 Compare installed versions and build numbers with the recovery records. Previewing this list only reads local files. To refresh the records of newer apps, add `--apply`. Each app is verified independently. If a release cannot be verified, its current recovery copy stays in place.
 

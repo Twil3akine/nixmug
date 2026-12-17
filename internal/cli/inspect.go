@@ -68,12 +68,15 @@ func listManaged(args []string, appsOnly bool) int {
 			printPackageSummary(os.Stdout, paths, state, names)
 		}
 	}
+	if appsOnly && verbose && len(args) == 0 && appErr == nil {
+		fmt.Printf("Managed apps (%d)\n", len(apps))
+	}
 	if showApps {
 		listApplications(apps, args, verbose)
 	}
 	if appsOnly && len(args) == 0 {
 		if verbose {
-			return macapp.Run([]string{"list"})
+			return exitCode(macapp.Run([]string{"list"}) != 0 || missing)
 		}
 		if len(apps) == 0 && appErr == nil {
 			fmt.Println("No managed Mac apps.")

@@ -42,7 +42,7 @@ func TestAppListSeparatesManagedRecordsFromCatalog(t *testing.T) {
 	}
 	code, out := run()
 	records, catalog, ok := strings.Cut(out, "Personal catalog (")
-	if code != 0 || !ok || strings.TrimSpace(records) != "Managed apps (0)" || !strings.Contains(catalog, "notes") {
+	if code != 0 || !ok || strings.TrimSpace(records) != "" || !strings.Contains(catalog, "notes") {
 		t.Fatalf("catalog was mixed with installed apps: %d %q", code, out)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
@@ -54,7 +54,7 @@ func TestAppListSeparatesManagedRecordsFromCatalog(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "apps.json"), []byte("incomplete"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := run(); code != 1 || strings.Contains(out, "Managed apps (0)") || !strings.Contains(out, "Personal catalog") {
+	if code, out := run(); code != 1 || strings.Contains(out, "Archive checks (") || !strings.Contains(out, "Personal catalog") {
 		t.Fatalf("unreadable records reported as empty: %d %q", code, out)
 	}
 }
@@ -181,13 +181,16 @@ func TestAuditManagedAppsReportsRunningAndDiskVersionsWithoutChangingRecord(t *t
 		t.Fatal(err)
 	}
 	os.Stdout = wr
-	Audit()
+	auditManagedApps(true, nil)
 	AuditSummary()
 	_ = wr.Close()
 	os.Stdout = oldOut
 	var out bytes.Buffer
 	_, _ = io.Copy(&out, rd)
 	_ = rd.Close()
+	if !strings.Contains(out.String(), "Archive checks (1)") || strings.Contains(out.String(), "Managed apps (") {
+		t.Fatalf("archive count mislabeled as total: %s", out.String())
+	}
 	if !strings.Contains(out.String(), "running=matches Nix record") || !strings.Contains(out.String(), "on disk=unverified changes") || !strings.Contains(out.String(), "Nix record=1.0 build 10") {
 		t.Fatalf("audit output: %s", out.String())
 	}

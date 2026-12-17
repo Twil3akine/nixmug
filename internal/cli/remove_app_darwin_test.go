@@ -62,6 +62,9 @@ func TestAppByDisplayNameAndLocalRestore(t *testing.T) {
 			t.Fatal(out)
 		}
 	}
+	if out := run(true, "app", "list", "-v"); !strings.Contains(out, "Managed apps (1)") || !strings.Contains(out, "Local copy") || strings.Contains(out, "Archive checks (") {
+		t.Fatalf("local app counted incorrectly: %s", out)
+	}
 	dest := filepath.Join(dir, "restored")
 	run(true, "app", "restore", "fixturedemo", "--to", dest)
 	run(false, "app", "restore", "fixturedemo", "--to", dest)

@@ -136,8 +136,8 @@ func auditManagedApps(showCount bool, table *tabwriter.Writer) int {
 		fmt.Fprintf(os.Stderr, "Managed app state: unknown (%v)\n", err)
 		return 1
 	}
-	if showCount {
-		fmt.Printf("Managed apps (%d)\n", len(state.Apps))
+	if showCount && len(state.Apps) != 0 {
+		fmt.Printf("\nArchive checks (%d)\n", len(state.Apps))
 	}
 	if table != nil && len(state.Apps) != 0 {
 		fmt.Fprintln(table, "\nAPP\tRESTORE VERSION\tLOCATION\tSTATUS")
