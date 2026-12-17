@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"nixmug/internal/console"
 	"nixmug/internal/testfixture"
 )
 
@@ -73,6 +74,9 @@ func shellQuoteForTest(value string) string {
 
 func captureLatestRevision(t *testing.T) (string, error, string) {
 	t.Helper()
+	previousMode := console.Verbose
+	console.Verbose = true
+	defer func() { console.Verbose = previousMode }()
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +213,7 @@ func TestLatestRevisionGitFallbackHasTimeout(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Fatalf("fallback timeout took too long: %s", elapsed)
 	}
-	if err == nil || !strings.Contains(err.Error(), "1s") || !strings.Contains(stderr, apiRateLimitMarker) {
+	if err == nil || !strings.Contains(stderr, "1s") || !strings.Contains(stderr, apiRateLimitMarker) {
 		t.Fatalf("fallback timeout not enforced: %v, stderr %q", err, stderr)
 	}
 	pidBytes, err := os.ReadFile(childPIDPath)

@@ -54,12 +54,32 @@ func searchPackages(args []string) int {
 		return 1
 	}
 	query := strings.ToLower(args[0])
-	ref := "github:NixOS/nixpkgs/" + channel + "#" + legacyAarch64DarwinPackageSet
-	out, err := nix.Command("eval", "--json", ref, "--apply", fmt.Sprintf(searchExpression, query)).Output()
+	eval := func(revision string) ([]byte, error) {
+		ref := "github:NixOS/nixpkgs/" + revision + "#" + legacyAarch64DarwinPackageSet
+		console.Debugf("Searching %s\n", ref)
+		return nix.Command("eval", "--json", ref, "--apply", fmt.Sprintf(searchExpression, query)).Output()
+	}
+	out, err := eval(channel)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		rev, fallbackErr := nix.RetryWithGit(channel, string(exit.Stderr))
+		if fallbackErr != nil {
+			console.Error("Cannot search packages", fallbackErr)
+			return 1
+		}
+		if rev != "" {
+			out, err = eval(rev)
+		}
+	}
 	if err != nil {
-		console.Error("Cannot search "+channel+". Check your connection and Nix setup", err)
-		if exit, ok := err.(*exec.ExitError); ok {
-			_, _ = os.Stderr.Write(exit.Stderr)
+		if errors.Is(err, exec.ErrNotFound) {
+			console.Error("Nix was not found. Run mug setup first.", nil)
+			return 1
+		}
+		console.Error("Cannot load search results. Check your connection and try again."+console.DetailHint(), nil)
+		console.Debugf("%v\n", err)
+		if errors.As(err, &exit) {
+			console.Debugf("%s\n", exit.Stderr)
 		}
 		return 1
 	}

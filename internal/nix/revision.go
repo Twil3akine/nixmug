@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
 	"syscall"
 	"time"
+
+	"nixmug/internal/console"
 )
 
 const (
@@ -45,19 +46,13 @@ func LatestRevisionForRef(ref string) (string, error) {
 		if errors.Is(err, exec.ErrNotFound) {
 			return "", fmt.Errorf("nix command not found: %w", err)
 		}
-		if isGitHubRateLimit(stderr.String()) {
-			rev, fallbackErr := latestRevisionFromGitForRef(ref)
-			if fallbackErr == nil {
-				fmt.Fprintf(os.Stderr, "GitHub API rate limit reached. Fetched the %s revision with git ls-remote\n", ref)
-				return rev, nil
-			}
-			_, _ = io.WriteString(os.Stderr, stderr.String())
-			return "", fmt.Errorf("nix flake metadata failed: %w. Git fallback also failed: %v", err, fallbackErr)
+		if rev, fallbackErr := RetryWithGit(ref, stderr.String()); rev != "" || fallbackErr != nil {
+			return rev, fallbackErr
 		}
-		_, _ = io.WriteString(os.Stderr, stderr.String())
-		return "", fmt.Errorf("could not fetch latest nixpkgs %s: %w", ref, err)
+		console.Debugf("nix flake metadata %s: %v\n%s", ref, err, stderr.String())
+		return "", errors.New("cannot load the package catalog. Check your connection and try again." + console.DetailHint())
 	}
-	_, _ = io.WriteString(os.Stderr, stderr.String())
+	console.Debugf("%s", stderr.String())
 	var metadata struct {
 		Locked struct {
 			Rev string `json:"rev"`
@@ -70,6 +65,21 @@ func LatestRevisionForRef(ref string) (string, error) {
 		return "", errors.New("nix flake metadata did not return a valid revision")
 	}
 	return metadata.Locked.Rev, nil
+}
+
+// RetryWithGit resolves the same branch only on a GitHub API rate limit.
+// An empty revision and nil error leave other failures to the caller.
+func RetryWithGit(ref, diagnostic string) (string, error) {
+	if !isGitHubRateLimit(diagnostic) {
+		return "", nil
+	}
+	console.Debugf("%s\nGitHub API rate limit reached. Trying git ls-remote for %s.\n", diagnostic, ref)
+	rev, err := latestRevisionFromGitForRef(ref)
+	if err != nil {
+		console.Debugf("Git fallback failed: %v\n", err)
+		return "", errors.New("GitHub's request limit was reached and Git could not check the package list. Try again later." + console.DetailHint())
+	}
+	return rev, nil
 }
 
 func isGitHubRateLimit(diagnostic string) bool {
