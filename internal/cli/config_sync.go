@@ -122,6 +122,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		return 1
 	}
 	var addApps []string
+	var catalog map[string]macapp.Distribution
 	// On a new Mac, local restore records and native tools may still be
 	// missing. Report them without blocking unrelated Nix installations.
 	incomplete := false
@@ -139,13 +140,14 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			incomplete = true
 			continue
 		}
-		catalog, err := macapp.LoadCatalog()
-		entry, inCatalog := catalog[name]
-		if err != nil {
-			console.Error("Cannot read personal catalog", err)
-			failed = true
-			continue
+		if catalog == nil {
+			catalog, err = macapp.LoadCatalog()
+			if err != nil {
+				console.Error("Cannot read personal catalog", err)
+				return 1
+			}
 		}
+		entry, inCatalog := catalog[name]
 		if inCatalog != (want == "catalog") {
 			fmt.Fprintf(os.Stderr, "Cannot verify the requested %s source for %s.\n", want, name)
 			failed = true

@@ -111,6 +111,12 @@ func LoadCatalog() (map[string]Distribution, error) {
 	}
 	out := make(map[string]Distribution, len(entries))
 	for _, entry := range entries {
+		if err := appSourceURLValidator(entry.DMGURL); err != nil {
+			return nil, fmt.Errorf("invalid catalog download URL for %q: %w", entry.Name, err)
+		}
+		if !entry.AdHocSignature && !developerIDTeamPattern.MatchString(entry.SignatureTeamID) {
+			return nil, fmt.Errorf("invalid signing team for %q", entry.Name)
+		}
 		if err := entry.validate(); err != nil {
 			return nil, fmt.Errorf("invalid app definition %q: %w", entry.Name, err)
 		}

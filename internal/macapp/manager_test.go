@@ -194,6 +194,7 @@ func copyTree(src, dst string) error {
 func TestCatalogInstallRollsBackOnlyNewRecordAndRoot(t *testing.T) {
 	f := setupRestoreFixture(t)
 	rec := setupImportFixture(t).record
+	rec.SourceURL = "https://downloads.example.org/Example.dmg"
 	payload := []byte("cached dmg")
 	hash := sha256.Sum256(payload)
 	rec.DMGSHA256, rec.DMGSize = hex.EncodeToString(hash[:]), int64(len(payload))
