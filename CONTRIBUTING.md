@@ -90,6 +90,8 @@ This check runs the test binaries for every package with tests. Real Nix resolut
 
 ## Release format
 
+On an Apple Silicon Mac, use `sh scripts/package-release.sh /path/to/new-directory` from a clean tagged checkout. Confirm the tag matches `sourceVersion`. Verify the executable with `mug version` in a test home. Package and review `install.sh`, `nixmug-darwin-arm64` and `SHA256SUMS` together. The generated script pins the exact release URL and digest. If you sign the executable separately, regenerate the digest and installer for the final bytes. The packaging script makes no changes on GitHub.
+
 Use the Git tag `vMAJOR.MINOR.PATCH` and the title `NixMug vMAJOR.MINOR.PATCH` for every release. Keep work in progress on branches. Set `sourceVersion` in `internal/cli/build.go` to the same version for source archives. Test a clean checkout of the tag in a temporary home and compare `mug version` with the tag and the first eight characters of the commit ID.
 
 Write release notes in English. Use these level-two headings in order for every release.

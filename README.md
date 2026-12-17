@@ -35,27 +35,15 @@ The new `node22` command follows the 22.x series. Your existing `node`, `npm`, a
 
 ## Quick start
 
-NixMug is in early development for **Apple Silicon Macs**. The [installer](install.sh) builds from source with **Git** and **Go 1.22+**. Use a [current Go patch release](https://go.dev/dl/). Mac app management also needs cgo and Apple's command line tools.
+**Apple Silicon Mac** · The [release installer](https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) downloads a prebuilt binary and checks its SHA-256. You can start without Git, Go or Nix.
 
-**Private access** · Sign in with [GitHub CLI](https://cli.github.com/) and make sure Git can clone this repository over HTTPS.
-
-```sh
-/bin/sh -c 'script=$(gh api repos/Twil3akine/nixmug/contents/install.sh -H "Accept: application/vnd.github.raw+json") && test -n "$script" && /bin/sh -c "$script"'
-```
-
-**Public access** · The following command works only when the repository is public.
+> The first binary release is pending. Until it is available, use the [source installation guide](docs/cli.md#install-from-a-checkout).
 
 ```sh
-/bin/sh -c 'script=$(curl -fsSL https://raw.githubusercontent.com/Twil3akine/nixmug/main/install.sh) && test -n "$script" && /bin/sh -c "$script"'
+sh -c 'script=$(curl -qfsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) && test -n "$script" && sh -c "$script"'
 ```
 
-Both commands wait for the download to succeed before running the installer. They build the latest `main` in a temporary checkout and remove it afterwards. To inspect or pin the source first, follow the [manual installation steps](docs/cli.md#install-from-a-checkout).
-
-```sh
-"$HOME/.local/bin/nixmug" version
-```
-
-The installer puts `nixmug` in `~/.local/bin` and adds the shorter `mug` if that name is free. Both commands use the same records. If another tool owns `mug`, use `nixmug` in the examples below.
+Run `mug version` to check the installation. Both `mug` and `nixmug` use the same records in your home directory. If another tool owns `mug`, use `nixmug` instead.
 
 <details>
 <summary><strong>Shell can't find the command?</strong></summary>

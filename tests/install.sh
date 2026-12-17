@@ -40,20 +40,47 @@ test ! -e "$HOME/.local"
 test -z "$(ls -A "$TMPDIR")"
 
 # Test the documented commands, including a partial response that must not run.
+if [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
+  export NIXMUG_TEST_RELEASE="$work/release"
+  GOFLAGS=-buildvcs=false sh "$source_dir/scripts/package-release.sh" "$NIXMUG_TEST_RELEASE"
+fi
 cat > "$work/tools/curl" <<'FETCH'
 #!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    */download/*/nixmug-darwin-arm64)
+      case "${ASSET_MODE:-ok}" in
+        corrupt) echo 'corrupt binary' ;;
+        failed) exit 22 ;;
+        partial) echo 'partial binary'; exit 18 ;;
+        ok) cat "$NIXMUG_TEST_RELEASE/nixmug-darwin-arm64" ;;
+      esac
+      exit $? ;;
+  esac
+done
 case "$FETCH_MODE" in
   failed) exit 22 ;;
   empty) exit 0 ;;
   partial) echo 'touch "$HOME/partial"'; exit 18 ;;
-  success) cat "$NIXMUG_TEST_SOURCE/install.sh" ;;
+  success)
+    if [ "${0##*/}" = curl ] && [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
+      cat "$NIXMUG_TEST_RELEASE/install.sh"
+    else
+      cat "$NIXMUG_TEST_SOURCE/install.sh"
+    fi ;;
   *) exit 1 ;;
 esac
 FETCH
 chmod 700 "$work/tools/curl"
 ln -s curl "$work/tools/gh"
+example_for() {
+  case "$1" in
+    curl) grep -F 'script=$(curl ' "$source_dir/README.md" ;;
+    gh) grep -F 'script=$(gh ' "$source_dir/docs/cli.md" ;;
+  esac
+}
 for tool in curl gh; do
-  example=$(grep -F "script=\$($tool " "$source_dir/README.md")
+  example=$(example_for "$tool")
   for mode in failed empty partial; do
     if FETCH_MODE=$mode /bin/sh -c "$example"; then
       echo "unexpected success after $mode download via $tool" >&2
@@ -71,12 +98,13 @@ test "$(nixmug version)" = "$installed_version"
 test -z "$(ls -A "$TMPDIR")"
 test ! -e "$HOME/.local/share/nixmug/nixmug.lock"
 
-for tool in curl gh; do
-  example=$(grep -F "script=\$($tool " "$source_dir/README.md")
+for tool in gh curl; do
+  example=$(example_for "$tool")
   FETCH_MODE=success /bin/sh -c "$example"
-  test "$(mug version)" = "$installed_version"
+  case "$(mug version)" in "$installed_version"*) ;; *) exit 1 ;; esac
   test -z "$(ls -A "$TMPDIR")"
 done
+installed_version=$(mug version)
 
 # A failed rebuild must leave the previous installation usable.
 printf '#!/bin/sh\nexit 1\n' > "$work/tools/go"
@@ -87,4 +115,22 @@ if /bin/sh < "$source_dir/install.sh" 2>/dev/null; then
 fi
 test "$(mug version)" = "$installed_version"
 test -z "$(ls -A "$TMPDIR")"
+if [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
+  printf '#!/bin/sh\nexit 1\n' > "$work/tools/git"
+  before=$(shasum -a 256 "$HOME/.local/bin/mug")
+  for mode in failed corrupt partial; do
+    if ASSET_MODE=$mode FETCH_MODE=success /bin/sh -c "$example" 2>/dev/null; then
+      echo "unexpected success with $mode binary" >&2
+      exit 1
+    fi
+    test "$(shasum -a 256 "$HOME/.local/bin/mug")" = "$before"
+  done
+  HOME="$work/fresh"
+  mkdir "$HOME"
+  PATH="$work/tools:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  FETCH_MODE=success /bin/sh -c "$example"
+  test "$(mug version)" = "$installed_version"
+  sh "$NIXMUG_TEST_RELEASE/install.sh"
+  test "$(nixmug version)" = "$installed_version"
+fi
 echo 'Installer checks passed.'

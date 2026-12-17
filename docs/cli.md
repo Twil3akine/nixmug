@@ -8,7 +8,9 @@ Use `mug version` or `nixmug version` to see the version and the first eight cha
 
 ## Install from a checkout
 
-The [one-line commands](../README.md#quick-start) run the current installer and build the head of `main`. To review the code before running it, clone the repository yourself. For a specific revision, check it out before reviewing the files.
+The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This catches broken downloads. Both files come from the same publisher. For an offline installation, obtain `install.sh`, `nixmug-darwin-arm64` and `SHA256SUMS` from the same release, review them, then run `shasum -a 256 -c SHA256SUMS && sh install.sh` in their directory.
+
+To build from source, install Git, Go 1.22+ and Apple's command line tools with cgo enabled. Review the checkout first. To select a revision, check it out before building.
 
 ```sh
 git clone https://github.com/Twil3akine/nixmug.git
@@ -19,7 +21,13 @@ less install.sh
 "$HOME/.local/bin/nixmug" version
 ```
 
-The CLI installer needs no administrator access. It leaves Nix and shell settings alone. If Git cannot access a private checkout, confirm that both `gh auth status` and `git ls-remote https://github.com/Twil3akine/nixmug.git HEAD` work. Keep credentials out of command lines and URLs.
+For private development, authenticate with GitHub CLI and configure Git for HTTPS access. This shortcut downloads the source installer and builds the current `main` in a temporary checkout.
+
+```sh
+sh -c 'script=$(gh api repos/Twil3akine/nixmug/contents/install.sh -H "Accept: application/vnd.github.raw+json") && test -n "$script" && sh -c "$script"'
+```
+
+The CLI installer needs no administrator access. It leaves Nix and shell settings alone. Keep credentials out of command lines and URLs.
 
 ## Setting up Nix
 

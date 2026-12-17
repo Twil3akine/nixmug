@@ -3,6 +3,14 @@
 set -eu
 set -f
 
+# Filled by scripts/package-release.sh for the release installer only.
+release_tag=''
+release_sha256=''
+case ${0##*/} in
+  sh|-sh|bash|-bash|dash|zsh|-zsh|ksh) from_shell=1 ;;
+  *) from_shell=0 ;;
+esac
+
 fail() {
   printf 'nixmug install: %s\n' "$*" >&2
   exit 1
@@ -87,12 +95,13 @@ install_from_github() (
   GOWORK=off /bin/sh "$work/source/install.sh" </dev/null
 )
 
-case ${0##*/} in
-  sh|-sh|bash|-bash|dash|zsh|-zsh|ksh)
-    install_from_github
-    exit $?
-    ;;
-esac
+if [ -n "$release_tag" ]; then
+  [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ] || fail 'this release requires macOS on Apple Silicon.'
+  [ "${#release_sha256}" -eq 64 ] || fail 'missing release checksum.'
+elif [ "$from_shell" -eq 1 ]; then
+  install_from_github
+  exit $?
+fi
 
 [ -n "${HOME-}" ] || fail 'HOME is empty; set it to an absolute home directory and retry.'
 case $HOME in
@@ -111,9 +120,13 @@ done
 resolved_home=$(CDPATH='' cd -P "$HOME" 2>/dev/null && pwd -P) || fail 'HOME cannot be resolved as a physical directory.'
 [ "$resolved_home" != / ] || fail 'HOME cannot resolve to the filesystem root.'
 
-SCRIPT_DIR=$(CDPATH='' cd "$(dirname "$0")" 2>/dev/null && pwd -P) || fail 'could not locate the source directory.'
-[ -f "$SCRIPT_DIR/go.mod" ] && [ -f "$SCRIPT_DIR/main.go" ] && [ -f "$SCRIPT_DIR/internal/cli/run.go" ] ||
-  fail 'expected a NixMug source checkout. Run ./install.sh inside the repository or pipe the installer to sh.'
+if [ "$from_shell" -eq 0 ]; then
+  SCRIPT_DIR=$(CDPATH='' cd "$(dirname "$0")" 2>/dev/null && pwd -P) || fail 'could not locate the installer directory.'
+  if [ -z "$release_tag" ]; then
+    [ -f "$SCRIPT_DIR/go.mod" ] && [ -f "$SCRIPT_DIR/main.go" ] && [ -f "$SCRIPT_DIR/internal/cli/run.go" ] ||
+      fail 'expected a NixMug source checkout. Use the installer from a release or run ./install.sh inside the repository.'
+  fi
+fi
 BIN_DIR=$HOME/.local/bin
 SHARE_DIR=$HOME/.local/share
 APP_DIR=$SHARE_DIR/nixmug
@@ -170,7 +183,20 @@ if [ "$owned" -eq 0 ]; then
   printf '%s\n' 'nixmug-development-install-v1' > "$tmp_marker"
 fi
 
-(CDPATH='' cd "$SCRIPT_DIR" && go build -trimpath -o "$tmp_bin" .) || fail 'go build failed.'
+if [ -n "$release_tag" ]; then
+  asset=nixmug-darwin-arm64
+  if [ "$from_shell" -eq 0 ] && [ -f "$SCRIPT_DIR/$asset" ] && [ ! -L "$SCRIPT_DIR/$asset" ]; then
+    cat "$SCRIPT_DIR/$asset" > "$tmp_bin" || fail 'could not read the release file.'
+  else
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 300 \
+      "https://github.com/Twil3akine/nixmug/releases/download/$release_tag/$asset" > "$tmp_bin" ||
+      fail 'download failed. Check the release and your connection.'
+  fi
+  digest=$(shasum -a 256 < "$tmp_bin") || fail 'cannot compute SHA-256.'
+  [ "${digest%% *}" = "$release_sha256" ] || fail 'SHA-256 mismatch. The existing installation is unchanged.'
+else
+  (CDPATH='' cd "$SCRIPT_DIR" && go build -trimpath -o "$tmp_bin" .) || fail 'go build failed.'
+fi
 chmod 755 "$tmp_bin" || fail "could not set executable permissions: $tmp_bin"
 
 if [ "$owned" -eq 0 ]; then
