@@ -45,6 +45,22 @@ The [installer settings](../internal/nix/install.go) pin the [Nix 2.36.0 Apple S
 
 If setup stops after the installer starts, inspect its output and `~/Library/Caches/nixmug/nix-install.json`. An unfinished or unreadable record pauses setup and package changes, even when `nix` is already on your path. Review the [official recovery and uninstall instructions](https://nix.dev/manual/nix/2.36/installation/uninstall.html) for your installation method. Removing Nix affects other tools that use it. Once you have verified that installation or recovery is complete, move the record to a backup location and run `mug setup` again.
 
+## Add a tool or an app
+
+`mug add ripgrep fd` accepts the same versions and aliases as `mug install`. Provide one app or installer at a time.
+
+| Input | What happens |
+| --- | --- |
+| `mug add --app NAME` | Preview a catalog app or a compatible Cask. |
+| `mug add ./Example.dmg`, `./Example.zip` or an HTTPS URL | Review a new installation before confirming. |
+| `mug add /Applications/Example.app` | Check existing coverage, a Mac App Store receipt and exact catalog matches. Otherwise offer a private local copy. |
+| `mug add /Applications/Example.app --from ./Example.dmg` | Verify the existing app against a supplied archive when saving. |
+| `mug add ./Example.pkg --match-app` | Check a signed installer against the installed app and receipts. |
+
+Existing apps and PKGs are previews. Append `--apply` to register them in place. A local copy preserves the installed files without certifying the publisher. A saved PKG does not run the installer. NixMug can initialize configuration when you opt in to saving a record.
+
+After an in-app update, use the same app path again or run `mug sync --refresh-apps --dry-run` to check all recorded apps and tracked PKGs. Omit `--dry-run` to save verified updates, leaving unverified records in place. This mode runs separately from CLI sync. See [app verification and recovery](apps.md#after-an-in-app-update).
+
 ## Packages and commands
 
 The package name is a top-level nixpkgs attribute. The executable can have a different name. For example, `ripgrep` provides `rg`.

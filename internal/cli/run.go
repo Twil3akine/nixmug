@@ -48,6 +48,8 @@ func Run(args []string) int {
 		return setupNix()
 	case "install":
 		return install(args[1:])
+	case "add":
+		return addCommand(args[1:])
 	case "import":
 		return importPackages(args[1:])
 	case "upgrade":
@@ -85,6 +87,15 @@ func Run(args []string) int {
 	case "remove":
 		return removePackages(args[1:])
 	case "sync":
+		if len(args) > 1 && args[1] == "--refresh-apps" {
+			if len(args) == 3 && args[2] == "--dry-run" {
+				return appAdoptAll(nil)
+			}
+			if len(args) != 2 {
+				return console.UsageError("usage: mug sync --refresh-apps [--dry-run]")
+			}
+			return appAdoptAll([]string{"--apply"})
+		}
 		if len(args) > 1 && args[1] == "--external" {
 			return externalChanges(args[2:], true)
 		}

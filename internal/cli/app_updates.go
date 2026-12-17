@@ -179,6 +179,9 @@ func saveLocalApp(paths userPaths, name, path, output string, apply, batch bool)
 	if err != nil {
 		return err
 	}
+	if cfg == nil && !apply {
+		cfg = &userConfig{}
+	}
 	if cfg == nil {
 		return errors.New("run mug config init first")
 	}

@@ -22,6 +22,7 @@ Inspect software
              [--offline | --registries] [--json]
 
 Manage CLI tools
+  mug add NAME... [--as COMMAND]        Install tools. Use mug add --help for Mac apps
   mug config [path | init | check]      Locate, create, or validate config.toml
   mug backup help                       Save, verify, restore or prune private backups
   mug setup                             Check Nix or ask before installing it
@@ -45,6 +46,8 @@ Use configured providers
   Add --dry-run to either command to preview without running providers.
 
 Manage macOS apps
+  mug add PATH [--apply]                Preview recovery for an installed .app or PKG
+  mug sync --refresh-apps [--dry-run]   Record verified in-app updates and matching PKGs
   mug app help                          Install, import, adopt, sync, or restore
   mug pkg help                          Review signed installers and save recovery PKGs
   mug store help                        Track, update or reinstall App Store purchases

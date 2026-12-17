@@ -261,6 +261,25 @@ func prepareSelectedInstaller(action, source string, apply, match bool, expected
 		}
 	}
 	cfg := paths.config
+	if action == "add" {
+		if cfg == nil && apply {
+			if err := initConfig(paths); err != nil {
+				return err
+			}
+			cfg, err = readConfig(paths)
+			if err != nil {
+				return err
+			}
+			paths.config = cfg
+		}
+		action = "import"
+		if cfg != nil && cfg.installers[name].SHA256 != "" {
+			action = "adopt"
+		} else if !apply {
+			fmt.Println("Preview only. Add --apply to keep this verified PKG without running the installer.")
+			return nil
+		}
+	}
 	if cfg == nil {
 		return errors.New("run mug config init before saving a PKG")
 	}

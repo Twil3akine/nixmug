@@ -23,7 +23,7 @@ Try Node.js 22 without changing `node`.
 ```console
 $ node --version
 v24.22.3
-$ mug install nodejs@22 --as node22
+$ mug add nodejs@22 --as node22
 node22 added (898d20e)
 $ node22 --version
 v22.24.0
@@ -80,6 +80,21 @@ Rerun the same installation command or run `./install.sh` from an updated checko
 
 </details>
 
+## Everyday commands
+
+| Command | What it does |
+| --- | --- |
+| `mug add ripgrep fd` | Install tools or [add a Mac app](docs/cli.md#add-a-tool-or-an-app) by path. |
+| `mug remove fd` | Remove a managed CLI tool. |
+| `mug list` | See versions and commands. |
+| `mug update` | Check for updates without applying them. |
+| `mug upgrade` | Update managed CLI tools except exact pins. |
+| `mug rollback ripgrep` | Switch back to the previous recorded version. |
+| `mug sync --dry-run` | Preview changes from your configuration. |
+| `mug doctor` | Check this terminal, installed software and recovery coverage. |
+
+For an existing app, run `mug add "/Applications/Example.app"` to preview how to save it. After apps update themselves, run `mug sync --refresh-apps --dry-run` to see which recovery records need updating. Omit `--dry-run` to verify and save matching releases.
+
 ## Keep your setup in one file
 
 ```sh
@@ -116,7 +131,7 @@ mug update --offline codex
 ## Install a tool and keep a way back
 
 ```sh
-mug install ripgrep fd
+mug add ripgrep fd
 rg --version
 mug upgrade ripgrep fd
 ```
