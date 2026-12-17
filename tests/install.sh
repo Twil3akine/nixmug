@@ -43,6 +43,7 @@ test -z "$(ls -A "$TMPDIR")"
 if [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
   export NIXMUG_TEST_RELEASE="$work/release"
   GOFLAGS=-buildvcs=false sh "$source_dir/scripts/package-release.sh" "$NIXMUG_TEST_RELEASE"
+  grep -Fq 'Copyright 2009 The Go Authors.' "$NIXMUG_TEST_RELEASE/NOTICES.txt"
 fi
 cat > "$work/tools/curl" <<'FETCH'
 #!/bin/sh
