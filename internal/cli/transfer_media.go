@@ -21,6 +21,7 @@ type transferArchive struct {
 	Bytes  int64  `json:"bytes"`
 	HasURL bool   `json:"has_url"`
 	source string
+	label  string
 }
 
 type transferMedia struct {
@@ -30,7 +31,7 @@ type transferMedia struct {
 	localBytes int64
 }
 
-func (m *transferMedia) addArchive(name, path, hash string, hasURL bool) error {
+func (m *transferMedia) addArchive(name, label, path, hash string, hasURL bool) error {
 	st, err := os.Lstat(path)
 	if err != nil || !st.Mode().IsRegular() || !storePathPattern.MatchString(path) || !backup.ValidID(hash) {
 		return fmt.Errorf("missing or invalid recovery archive for %s", name)
@@ -44,7 +45,10 @@ func (m *transferMedia) addArchive(name, path, hash string, hasURL bool) error {
 			return nil
 		}
 	}
-	m.Archives = append(m.Archives, transferArchive{name + ext, hash, st.Size(), hasURL, path})
+	if label == "" {
+		label = name
+	}
+	m.Archives = append(m.Archives, transferArchive{File: name + ext, Hash: hash, Bytes: st.Size(), HasURL: hasURL, source: path, label: terminalText(strings.TrimSuffix(label, ".app"))})
 	return nil
 }
 
@@ -57,7 +61,7 @@ func (m *transferMedia) collect(paths userPaths, cfg *userConfig) error {
 	for _, path := range sortedKeys(records) {
 		r := records[path]
 		covered[r.Name] = true
-		if err := m.addArchive(r.Name, r.StorePath, r.DMGSHA256, strings.HasPrefix(r.SourceURL, "https://")); err != nil {
+		if err := m.addArchive(r.Name, r.BundleName, r.StorePath, r.DMGSHA256, strings.HasPrefix(r.SourceURL, "https://")); err != nil {
 			return err
 		}
 	}
@@ -70,7 +74,7 @@ func (m *transferMedia) collect(paths userPaths, cfg *userConfig) error {
 		if err != nil {
 			return err
 		}
-		if err := m.addArchive(name, path, rec.SHA256, rec.Source != ""); err != nil {
+		if err := m.addArchive(name, rec.App, path, rec.SHA256, rec.Source != ""); err != nil {
 			return err
 		}
 	}
@@ -109,6 +113,7 @@ func (m *transferMedia) collect(paths userPaths, cfg *userConfig) error {
 
 func (m transferMedia) summary() {
 	var archived, localOnly int64
+	var keep []string
 	var known, bundles, nixApps int
 	for _, a := range m.Archives {
 		archived += a.Bytes
@@ -116,6 +121,7 @@ func (m transferMedia) summary() {
 			known++
 		} else {
 			localOnly += a.Bytes
+			keep = append(keep, a.label)
 		}
 	}
 	for _, g := range m.Copies {
@@ -128,7 +134,10 @@ func (m transferMedia) summary() {
 			}
 		}
 	}
-	fmt.Printf("Archives  %d files, %s. %d have a source URL, %s have no URL. All are included.\n", len(m.Archives), byteSize(archived), known, byteSize(localOnly))
+	fmt.Printf("Archives  %d files, %s. %d have a source URL. All are included.\n", len(m.Archives), byteSize(archived), known)
+	if len(keep) > 0 {
+		fmt.Printf("No URL    %s (%s). Keep these files.\n", strings.Join(keep, ", "), byteSize(localOnly))
+	}
 	fmt.Printf("Recovery  %d groups, %d apps (%d from Nix), about %s of local data.\n", len(m.Copies), bundles, nixApps, byteSize(m.localBytes))
 	fmt.Printf("Manual    %d follow-up items. No apps, installers or services will run.\n", len(m.Tasks))
 }

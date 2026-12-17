@@ -136,7 +136,7 @@ func appAdoptAll(args []string) int {
 	}
 	fmt.Printf("Checked %d apps. Changed %d, recorded %d, need attention %d.\n", len(changes), changed, adopted, failed)
 	if !apply && changed > 0 {
-		fmt.Println("Preview only. Run mug app adopt --all --apply to verify matching releases.")
+		fmt.Println("Preview only. Run mug sync --refresh-apps to verify and save matching releases.")
 	}
 	pkgStatus := refreshInstallers(paths, nil, apply)
 	return exitCode(failed != 0 || pkgStatus != 0)
