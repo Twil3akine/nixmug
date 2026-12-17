@@ -26,18 +26,23 @@ func upgrade(names []string) int {
 		}
 	}
 	valid, failed := uniqueValidNames(toValidate)
-	if all {
-		valid = nil
+	if failed {
+		return 1
 	}
 	paths, unlock, state, code := beginMutation()
 	if code != 0 {
 		return code
 	}
 	defer unlock()
-	return upgradeSelected(paths, state, valid, all, failed)
+	return upgradeSelected(paths, state, valid, all)
 }
 
-func upgradeSelected(paths userPaths, state lockState, valid []string, all, failed bool) int {
+func upgradeSelected(paths userPaths, state lockState, valid []string, all bool) int {
+	if err := checkInstalled(state, valid); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	failed := false
 	var retryNames []string
 	targets := valid
 	if all {
@@ -46,12 +51,7 @@ func upgradeSelected(paths userPaths, state lockState, valid []string, all, fail
 	known := make([]string, 0, len(targets))
 	updateTargets := make([]string, 0, len(targets))
 	for _, name := range targets {
-		record, exists := state.Packages[name]
-		if !exists {
-			fmt.Fprintf(os.Stderr, "Package is not installed: %s\n", name)
-			failed = true
-			continue
-		}
+		record := state.Packages[name]
 		if err := paths.config.checkRecord(name, record); err != nil {
 			console.Error("Cannot upgrade "+name, err)
 			failed = true

@@ -75,6 +75,8 @@ After an in-app update, use the same app path again or run `mug sync --refresh-a
 
 ## Packages and commands
 
+Use `mug help COMMAND`, `mug COMMAND --help` or `mug COMMAND -h`. After `mug run NAME`, flags belong to the program. Invalid options stop the whole request before package changes. A missing target also stops a batch removal or upgrade. Use `mug list NAME` to inspect a package before removing it.
+
 Run `mug doctor` for one local report, or `mug doctor --json` for structured counts and findings. `Fix` indicates a problem and a nonzero exit code. `Review` includes session-specific PATH differences, app updates and ownership questions. Counts describe records and installation paths. One product can provide a CLI, an app and an installer. Run `mug backup verify` for a deeper integrity check.
 
 The package name is a top-level nixpkgs attribute. The executable can have a different name. For example, `ripgrep` provides `rg`.

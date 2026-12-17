@@ -21,10 +21,13 @@ func Run(args []string) int {
 	}
 	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
 		if len(args) > 1 {
-			return console.UsageError("help takes no arguments")
+			return commandHelp(args[1])
 		}
 		fmt.Print(console.Usage)
 		return 0
+	}
+	if wantsHelp(args) {
+		return commandHelp(args[0])
 	}
 
 	switch args[0] {
@@ -67,7 +70,10 @@ func Run(args []string) int {
 			return externalChanges(args[2:], false)
 		}
 		for _, arg := range args[1:] {
-			if arg == "--external" || arg == "--dry-run" {
+			if arg == "--dry-run" {
+				return console.UsageError("Use mug update [NAME...] to check for updates without applying them.")
+			}
+			if arg == "--external" {
 				return console.UsageError("use mug upgrade --external --dry-run [NAME...]")
 			}
 		}

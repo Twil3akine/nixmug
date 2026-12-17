@@ -64,6 +64,16 @@ func uniqueValidNames(names []string) ([]string, bool) {
 	return valid, failed
 }
 
+// Check every requested target before changing the first one.
+func checkInstalled(state lockState, names []string) error {
+	for _, name := range names {
+		if _, ok := state.Packages[name]; !ok {
+			return fmt.Errorf("Package is not installed: %s", name)
+		}
+	}
+	return nil
+}
+
 func (paths userPaths) mug() string {
 	if paths.project != nil {
 		return "mug --project " + console.ShellQuote(paths.project.dir)

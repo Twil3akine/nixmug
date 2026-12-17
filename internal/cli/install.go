@@ -15,12 +15,10 @@ func install(names []string) int {
 		return console.UsageError("install requires at least one package name")
 	}
 	requests, parseFailures := parseInstallRequests(names)
-	failed := len(parseFailures) != 0
 	for _, parseErr := range parseFailures {
 		fmt.Fprintf(os.Stderr, "%v\n", parseErr)
 	}
-
-	if len(requests) == 0 {
+	if len(parseFailures) != 0 || len(requests) == 0 {
 		return 1
 	}
 	if _, err := nix.Ensure(); err != nil {
@@ -33,8 +31,7 @@ func install(names []string) int {
 	}
 	defer unlock()
 
-	code = installRequests(paths, state, requests, false)
-	return exitCode(failed || code != 0)
+	return installRequests(paths, state, requests, false)
 }
 
 func installRequests(paths userPaths, state lockState, requests []installRequest, syncing bool) int {

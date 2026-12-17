@@ -12,7 +12,7 @@ func removePackages(names []string) int {
 		return console.UsageError("remove requires at least one package name")
 	}
 	valid, failed := uniqueValidNames(names)
-	if len(valid) == 0 {
+	if failed || len(valid) == 0 {
 		return 1
 	}
 	paths, unlock, state, code := beginMutation()
@@ -20,19 +20,18 @@ func removePackages(names []string) int {
 		return code
 	}
 	defer unlock()
-	return removeSelected(paths, state, valid, failed)
+	return removeSelected(paths, state, valid)
 }
 
-func removeSelected(paths userPaths, state lockState, valid []string, failed bool) int {
+func removeSelected(paths userPaths, state lockState, valid []string) int {
+	if err := checkInstalled(state, valid); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	failed := false
 	var retryNames []string
 	for _, name := range valid {
-		old, exists := state.Packages[name]
-		if !exists {
-			fmt.Fprintf(os.Stderr, "Package is not installed: %s\n", name)
-			failed = true
-			retryNames = append(retryNames, name)
-			continue
-		}
+		old := state.Packages[name]
 		if err := verifyPackageRoot(paths, name, old); err != nil {
 			console.Error("Could not verify the GC root for "+name, err)
 			failed = true

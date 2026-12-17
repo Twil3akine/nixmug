@@ -117,16 +117,16 @@ func projectCommand(args []string) int {
 	case "remove", "upgrade":
 		all := cmd == "upgrade" && (len(rest) == 0 || len(rest) == 1 && rest[0] == "--all")
 		if all {
-			return upgradeSelected(paths, state, nil, true, false)
+			return upgradeSelected(paths, state, nil, true)
 		}
 		valid, failed := uniqueValidNames(rest)
 		if failed || len(valid) == 0 {
 			return console.UsageError(projectHelp)
 		}
 		if cmd == "remove" {
-			return removeSelected(paths, state, valid, false)
+			return removeSelected(paths, state, valid)
 		}
-		return upgradeSelected(paths, state, valid, false, false)
+		return upgradeSelected(paths, state, valid, false)
 	case "rollback":
 		return rollbackSelected(paths, state, rest[0])
 	case "trust":
