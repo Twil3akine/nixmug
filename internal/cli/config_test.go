@@ -135,12 +135,24 @@ func TestConfigRejectsAmbiguityAndConcurrentWrites(t *testing.T) {
 func TestFirstRunGuidanceMatchesConfigurationState(t *testing.T) {
 	h := newMugHarness(t)
 	dir := t.TempDir()
+	if code, out, msg := h.invoke(t, dir, "sync", "--dry-run"); code != 0 || !strings.Contains(out, "mug add ripgrep") || strings.Contains(out, "config init") {
+		t.Fatalf("empty preview: %d %q %q", code, out, msg)
+	}
+	if code, out, msg := h.invoke(t, dir, "sync"); code != 0 || !strings.Contains(out, "mug add ripgrep") {
+		t.Fatalf("empty sync: %d %q %q", code, out, msg)
+	}
+	if code, out, _ := h.invoke(t, dir, "config", "check"); code == 0 || !strings.Contains(out, "mug config init") {
+		t.Fatalf("missing config: %d %q", code, out)
+	}
 	code, _, msg := h.invoke(t, dir, "--project", ".", "doctor")
 	if code == 0 || !strings.Contains(msg, "add ripgrep") || strings.Contains(msg, "sync --dry-run") {
 		t.Fatalf("empty project: %d %q", code, msg)
 	}
 	if code, _, msg = h.invoke(t, dir, "add", "nodejs@22", "--as", "node22"); code != 0 {
 		t.Fatal(msg)
+	}
+	if code, out, _ := h.invoke(t, dir, "sync", "--dry-run"); code != 0 || !strings.Contains(out, "mug config init") || strings.Contains(out, "mug add ripgrep") {
+		t.Fatalf("preview with registered tools: %d %q", code, out)
 	}
 	code, _, msg = h.invoke(t, dir, "add", "nodejs@22.1.0", "--as", "node22")
 	if code == 0 || !strings.Contains(msg, "mug config init") || strings.Contains(msg, "Retry:") {

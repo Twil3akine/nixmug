@@ -89,7 +89,7 @@ func rebuildPackages(paths userPaths, current *lockState, targets []string) int 
 		}
 	}
 	if len(state.Packages) == 0 {
-		fmt.Println("No packages to rebuild")
+		fmt.Println("No CLI tools yet. Start with mug add ripgrep.")
 	}
 	if failedPackages {
 		paths.reportRetry("sync", nil)

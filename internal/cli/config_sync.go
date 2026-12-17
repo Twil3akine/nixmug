@@ -42,11 +42,16 @@ func previewSync(requireFile bool) int {
 			}
 		}
 		fmt.Println(paths.scope())
-		fmt.Printf("No config.toml. Run mug config init to declare your %d locked packages.\n", len(state.Packages))
+		if len(state.Packages) == 0 && !requireFile {
+			fmt.Println("No CLI tools yet. Start with mug add ripgrep.")
+			fmt.Println("Preview only. No changes made.")
+			return 0
+		}
+		fmt.Println("No config.toml. Create one with mug config init.")
 		if requireFile {
 			return 1
 		}
-		fmt.Println("Without a configuration, mug sync rebuilds all locked CLI packages.")
+		fmt.Println("Without a configuration, mug sync rebuilds all registered CLI tools.")
 		return 0
 	}
 	return syncConfigured(paths, state, true)
