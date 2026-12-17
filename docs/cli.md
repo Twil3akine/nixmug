@@ -264,6 +264,18 @@ NixMug switches only the selected npm link. The npm package, settings, and other
 
 Use `mug sync` to rebuild the recorded CLI revisions and repair their links. It also checks app state. Use `mug app sync` for [app recovery](apps.md). Rebuilding can require network access and upstream artifacts. A lock file alone does not back up package bytes, app data, or your Mac.
 
+If the lock file is missing but the commands still work, keep the links in place.
+
+```sh
+mug sync --recover
+mug sync --recover ripgrep --apply
+mug sync --dry-run
+```
+
+Omit the names to check every unrecorded group. NixMug compares the user-owned links, Nix output, offline package identity and complete command list. It saves verified records together without replacing links. Restoring a trusted backup is preferable for missing pins, previous versions, npm recovery details or a corrupt lock. A Nix output alone cannot prove those details.
+
+Both sync modes check known local command conflicts before installing. If an output is unavailable locally, the preview marks its command list as pending. NixMug checks the actual build again before publishing links.
+
 To retire a managed tool, use `mug remove NAME` while NixMug can still read its records. This removes the tool's managed links and releases its current and previous roots. NixMug does not run a system-wide garbage collection. Keep the state directory while you depend on recorded tools, imported apps, or migration recovery data.
 
 ## Private backups

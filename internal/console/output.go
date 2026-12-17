@@ -33,6 +33,7 @@ Manage CLI tools
   mug upgrade [NAME... | --all]         Update managed CLI tools, except pins
   mug rollback NAME                     Switch to the previous recorded version
   mug sync [--dry-run]                  Preview or apply config.toml and repair commands
+  mug sync --recover [NAME...]          Verify surviving links, add --apply to recover
   mug run NAME [ARGS...]                Run the recorded package through Nix
   mug remove NAME...                    Remove managed CLI tools
   mug migrate COMMAND                   Preview a switch from global npm to NixMug

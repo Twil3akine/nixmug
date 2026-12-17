@@ -40,6 +40,11 @@ func doctorAll(asJSON bool) int {
 	state, lockErr := loadState(paths)
 	cfg, cfgErr := readConfig(paths)
 	report.inspectCLI(paths, state, cfg)
+	if lockErr == nil {
+		if err := checkUnrecordedLinks(paths, state); err != nil {
+			report.Issues = append(report.Issues, err.Error())
+		}
+	}
 	if lockErr != nil {
 		report.Issues = append(report.Issues, lockErr.Error())
 	}

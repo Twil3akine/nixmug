@@ -87,6 +87,9 @@ func Run(args []string) int {
 	case "remove":
 		return removePackages(args[1:])
 	case "sync":
+		if len(args) > 1 && args[1] == "--recover" {
+			return recoverCommand(args[2:])
+		}
 		if len(args) > 1 && args[1] == "--refresh-apps" {
 			if len(args) == 3 && args[2] == "--dry-run" {
 				return appAdoptAll(nil)

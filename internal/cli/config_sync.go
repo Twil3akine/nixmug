@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -29,7 +30,17 @@ func previewSync(requireFile bool) int {
 		console.Error("Cannot read package records", err)
 		return 1
 	}
+	if err := checkUnrecordedLinks(paths, state); err != nil {
+		console.Error("Cannot sync", err)
+		return 1
+	}
 	if paths.config == nil {
+		for _, name := range sortedNames(state.Packages) {
+			if _, err := needsRepair(paths, name, state.Packages[name]); err != nil {
+				console.Error("Cannot sync "+name, err)
+				return 1
+			}
+		}
 		fmt.Printf("No config.toml. Run mug config init to declare your %d locked packages.\n", len(state.Packages))
 		if requireFile {
 			return 1
@@ -45,12 +56,26 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 	fmt.Println(configPath(paths))
 	var missing []installRequest
 	var repair []string
+	planned := cloneState(state)
 	failed := false
 	for _, name := range sortedKeys(cfg.packages) {
 		spec := cfg.packages[name]
 		rec, exists := state.Packages[name]
 		if !exists {
+			commands, err := localCommands(spec)
+			if err == nil && len(commands) != 0 {
+				err = checkPackageConflicts(paths, name, commands, planned)
+			}
+			if err != nil {
+				console.Error("Cannot install "+name, err)
+				failed = true
+				continue
+			}
+			planned.Packages[name] = packageRecord{Commands: commands}
 			fmt.Printf("  Install  %s (%s)\n", spec.line(defaultChannel), spec.channel)
+			if len(commands) == 0 {
+				fmt.Println("    No local command list. NixMug will check conflicts after building, before publishing links.")
+			}
 			missing = append(missing, spec.installRequest)
 			continue
 		}
@@ -203,6 +228,36 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		}
 	}
 	return exitCode(failed || incomplete)
+}
+
+// Inspect available local outputs without realizing a package. The channel
+// may advance, so installRequests also checks the exact built commands.
+func localCommands(spec packageSpec) ([]string, error) {
+	if spec.Alias != "" {
+		return []string{spec.Alias}, nil
+	}
+	if spec.source != "" {
+		record, err := resolveCustomRecord(context.Background(), spec.source, true)
+		if err != nil {
+			return nil, nil
+		}
+		if _, err := os.Stat(record.Output); errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return packageCommands(record.Output)
+	}
+	for _, attr := range candidateAttributes(spec.Condition) {
+		ref := "github:NixOS/nixpkgs/" + spec.channel + "#" + legacyAarch64DarwinPackageSet + "." + attr
+		r, err := resolveCustomRecord(context.Background(), ref, true)
+		if err != nil || spec.Condition.Kind != versionConditionNone && !spec.Condition.matches(r.ResolvedVersion) {
+			continue
+		}
+		if commands, err := packageCommands(r.Output); err == nil {
+			return commands, nil
+		}
+		break
+	}
+	return nil, nil
 }
 
 func needsRepair(paths userPaths, name string, rec packageRecord) (bool, error) {

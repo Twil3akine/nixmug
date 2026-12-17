@@ -22,6 +22,10 @@ func syncPackages() int {
 		return code
 	}
 	defer unlock()
+	if err := checkUnrecordedLinks(paths, state); err != nil {
+		console.Error("Cannot sync", err)
+		return 1
+	}
 	if paths.config != nil {
 		return syncConfigured(paths, state, false)
 	}
