@@ -4,11 +4,11 @@
 
 By default NixMug keeps one set of packages per user, independent of the working directory. `mug` and `nixmug` read the same records. For a separate toolchain, use [`mug --project DIRECTORY`](project-management.md).
 
-Use `mug version` or `nixmug version` to see the version and the first eight characters of the Git commit ID. The v0.3.0 release prints `NixMug v0.3.0 (5b2e68c8)`. When Go reports a commit between tags, the CLI adds `untagged` inside the parentheses. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
+Use `mug version` or `nixmug version` to see the version and the first eight characters of the Git commit ID. A release build prints the tag followed by the abbreviated commit ID in parentheses. When Go reports a commit between tags, the CLI adds `untagged` inside the parentheses. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
 
 ## Install a release
 
-The [v0.3.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.3.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v0.3.1 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.3.1) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
 Follow the [quick start](../README.md#quick-start) with GitHub CLI. If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
 
@@ -75,7 +75,7 @@ After an in-app update, use the same app path again or run `mug sync --refresh-a
 
 ## Packages and commands
 
-Use `mug help COMMAND`, `mug COMMAND --help` or `mug COMMAND -h`. After `mug run NAME`, flags belong to the program. Invalid options stop the whole request before package changes. A missing target also stops a batch removal or upgrade. Use `mug list NAME` to inspect a package before removing it.
+Use `mug help COMMAND`, `mug COMMAND --help` or `mug COMMAND -h`. After `mug run NAME`, flags belong to the program. Invalid options stop the whole request before package changes. A missing target also stops a batch removal or upgrade. Use `mug list NAME` to inspect a package before removing it. In v0.3.1, `remove` rejects `--dry-run` without making any changes. Upgrade before using flags with `remove` on an earlier version.
 
 Run `mug doctor` for one local report, or `mug doctor --json` for structured counts and findings. `Fix` indicates a problem and a nonzero exit code. `Review` includes session-specific PATH differences, app updates and ownership questions. Counts describe records and installation paths. One product can provide a CLI, an app and an installer. Run `mug backup verify` for a deeper integrity check.
 

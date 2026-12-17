@@ -1,7 +1,7 @@
 # ![NixMug](docs/assets/banner.png)
 
 <p align="center">
-  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.3.0"><img alt="Release v0.3.0" src="https://img.shields.io/badge/release-v0.3.0-2563EB?style=flat&amp;labelColor=152747"></a>
+  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.3.1"><img alt="Release v0.3.1" src="https://img.shields.io/badge/release-v0.3.1-2563EB?style=flat&amp;labelColor=152747"></a>
   <a href="go.mod"><img alt="Go 1.22+" src="https://img.shields.io/badge/Go-1.22%2B-007D9C?style=flat&amp;labelColor=152747"></a>
   <a href="#quick-start"><img alt="macOS 13+ on Apple Silicon" src="https://img.shields.io/badge/macOS-13%2B_arm64-2362D3?style=flat&amp;labelColor=152747"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-B94D09?style=flat&amp;labelColor=152747"></a>
@@ -23,20 +23,20 @@
 
 ## Quick start
 
-[**NixMug v0.3.0**](https://github.com/Twil3akine/nixmug/releases/tag/v0.3.0) includes a prebuilt binary for **Apple Silicon · macOS 13+**. You can install it without Git, Go or Nix. The binary is ad hoc signed and has not been notarized.
+[**NixMug v0.3.1**](https://github.com/Twil3akine/nixmug/releases/tag/v0.3.1) includes a prebuilt binary for **Apple Silicon · macOS 13+**. You can install it without Git, Go or Nix. The binary is ad hoc signed and has not been notarized.
 
 Sign in to [GitHub CLI](https://cli.github.com/) with an account that has access to this repository. Run the following block to download the release into a new directory, verify its checksums and install it for your user account.
 
 ```sh
-mkdir nixmug-v0.3.0 &&
-cd nixmug-v0.3.0 &&
-gh release download v0.3.0 --repo Twil3akine/nixmug &&
+mkdir nixmug-v0.3.1 &&
+cd nixmug-v0.3.1 &&
+gh release download v0.3.1 --repo Twil3akine/nixmug &&
 shasum -a 256 -c SHA256SUMS &&
 sh install.sh &&
 "$HOME/.local/bin/nixmug" version
 ```
 
-The last line should read `NixMug v0.3.0 (5b2e68c8)`. Both `mug` and `nixmug` use the same records. If another tool owns `mug`, use `nixmug` instead.
+The last line should show `NixMug v0.3.1` followed by the abbreviated commit ID. Both `mug` and `nixmug` use the same records. If another tool owns `mug`, use `nixmug` instead.
 
 [Offline installation](docs/cli.md#install-a-release) · [Build from source](docs/cli.md#install-from-a-checkout) · [Release notes](https://github.com/Twil3akine/nixmug/releases/latest)
 
