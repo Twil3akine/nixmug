@@ -73,6 +73,9 @@ func Run(args []string) int {
 	case "update":
 		return inventoryCLI(true, args[1:])
 	case "doctor":
+		if len(args) == 1 || len(args) == 2 && args[1] == "--json" {
+			return doctorAll(len(args) == 2)
+		}
 		if len(args) != 2 || !validCommand(args[1]) {
 			return console.UsageError("doctor requires one valid command name")
 		}

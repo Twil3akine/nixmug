@@ -113,7 +113,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		fmt.Printf("  Install app  %s (%s)\n", name, want)
 		addApps = append(addApps, name)
 	}
-	fmt.Printf("Configured: %d CLI packages, %d apps. Pending: %d installs, %d repairs.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair))
+	fmt.Printf("Configured: %d CLI packages, %d app archives. Pending: %d installs, %d repairs.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair))
 	if len(cfg.services) > 0 {
 		fmt.Printf("  LaunchAgents  %d declarations. Inspect with mug service list.\n", len(cfg.services))
 		for _, it := range serviceInventory(paths, cfg) {
@@ -147,6 +147,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			fmt.Printf("  PKG  %s  receipts match\n", name)
 		}
 	}
+	var copies, outputs, checked int
 	for _, name := range sortedKeys(cfg.recovery) {
 		g, err := backupStore(paths).Load(name, cfg.recovery[name])
 		if err == nil {
@@ -156,8 +157,20 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			console.Error("Check local recovery "+name, err)
 			incomplete = true
 		} else {
-			fmt.Printf("  Local   %s (%d items)\n", name, len(g.Items))
+			checked++
+			for _, item := range g.Items {
+				if item.Kind == "bundle" {
+					if item.Target != "" {
+						outputs++
+					} else {
+						copies++
+					}
+				}
+			}
 		}
+	}
+	if checked > 0 {
+		fmt.Printf("  Recovery  %d local app copies, %d Nix app outputs, %d groups checked. Check installed versions with mug doctor.\n", copies, outputs, checked)
 	}
 	if len(cfg.providers) > 0 {
 		items, warnings := collectLocalTools(paths, nil)

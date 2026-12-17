@@ -23,6 +23,8 @@ Names can be package names, executable names, aliases, app names, bundle identif
 
 ## Read the results
 
+Run `mug doctor` for one local check before upgrading. It counts installed apps and recovery records separately, checks command links against the current session's PATH, and compares live and recorded app versions. `Fix` indicates a missing or invalid record or another failed check. `Review` includes expected differences such as an in-app update or a shell that selects a different executable. Only issues make the command exit with status 1. Use `mug doctor --json` for the same summary in scripts. For a full content check, run `mug backup verify`. A verified backup can still differ from the newer app on disk.
+
 One item may represent a package, an app, an executable, or a flake input. Multiple records can describe the same software. Counts measure inventory entries.
 
 | Signal | Meaning |

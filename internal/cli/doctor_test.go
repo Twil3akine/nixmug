@@ -138,10 +138,25 @@ func TestMugDoctorReportsExternalVersionAgainstNixMugRecord(t *testing.T) {
 
 func TestMugDoctorValidatesArguments(t *testing.T) {
 	h := newMugHarness(t)
-	for _, args := range [][]string{{"doctor"}, {"doctor", "bad;command"}, {"doctor", "codex", "extra"}} {
+	for _, args := range [][]string{{"doctor", "--invalid"}, {"doctor", "bad;command"}, {"doctor", "codex", "extra"}} {
 		code, stdout, stderr := h.invoke(t, t.TempDir(), args...)
 		if code != 2 || !strings.Contains(stderr, "doctor requires one valid command name") {
 			t.Fatalf("runCLI(%q) = %d, stdout %q, stderr %q", args, code, stdout, stderr)
 		}
+	}
+}
+
+func TestDoctorSeparatesAppUpdatesFromRecoveryFailures(t *testing.T) {
+	var r healthReport
+	r.inspectInventory([]inventoryItem{
+		{Kind: "app", Path: "/Apps/A.app", Name: "A", Source: "nixmug-local", Changed: true, Recorded: "1", Version: "2"},
+		{Kind: "app", Path: "/Apps/B.app", Name: "B", Source: "nixmug-output", Changed: true, Status: "missing"},
+		{Kind: "font", Source: "nixmug-local"},
+		{Kind: "app", Path: "/Apps/C.app", Name: "C", Source: "app-store", Managed: true},
+	}, nil)
+	if r.Apps != 2 || r.Snapshots != 1 || r.NixCopies != 1 || r.Store != 1 ||
+		len(r.Issues) != 1 || !strings.Contains(r.Issues[0], "B") ||
+		len(r.Review) != 1 || !strings.Contains(r.Review[0], "installed 2, recovery 1") {
+		t.Fatalf("mixed up installed apps, records or live changes: %+v", r)
 	}
 }

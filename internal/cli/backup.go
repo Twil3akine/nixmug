@@ -129,14 +129,16 @@ func runBackup(paths userPaths, args []string) error {
 			if e == nil {
 				e = store.Verify(g)
 			}
-			if e == nil && active[v.Name] == v.ID {
-				e = checkLocalRecovery(paths, g, true)
-			}
 			if e != nil {
-				failures = errors.Join(failures, fmt.Errorf("%s: %w", v.Name, e))
+				failures = errors.Join(failures, fmt.Errorf("%s: stored generation %.12s failed verification: %w", v.Name, v.ID, e))
 				continue
 			}
 			fmt.Printf("Verified %s %s (%d items)\n", v.Name, v.ID[:12], len(g.Items))
+			if active[v.Name] == v.ID {
+				if err := checkLocalRecovery(paths, g, true); err != nil {
+					failures = errors.Join(failures, fmt.Errorf("%s: stored copy verified, live files differ or could not be checked: %w. Review mug doctor", v.Name, err))
+				}
+			}
 		}
 		if !found {
 			return errors.New("no matching generation")
