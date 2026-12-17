@@ -41,11 +41,14 @@ func rollbackPackage(name string) int {
 }
 
 func rollbackSelected(paths userPaths, state lockState, name string) int {
-	current, exists := state.Packages[name]
-	if !exists {
-		fmt.Fprintf(os.Stderr, "Package is not installed: %s\n", name)
+	targets, err := resolvePackages(state, []string{name})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	name = targets[0]
+	fmt.Println(paths.scope())
+	current := state.Packages[name]
 	if current.Previous == nil {
 		console.Error(name+" has no previous version to restore", errors.New("No successful upgrade to a different version is recorded"))
 		return 1

@@ -10,6 +10,10 @@ import (
 )
 
 func beginMutation() (userPaths, func(), lockState, int) {
+	return openPackages(false)
+}
+
+func openPackages(preview bool) (userPaths, func(), lockState, int) {
 	if err := nix.CheckInstallRecord(); err != nil {
 		console.Error("Package changes are paused", err)
 		return userPaths{}, nil, lockState{}, 1
@@ -19,10 +23,13 @@ func beginMutation() (userPaths, func(), lockState, int) {
 		console.Error("Cannot locate the NixMug state directory", err)
 		return userPaths{}, nil, lockState{}, 1
 	}
-	unlock, err := lockUser(paths)
-	if err != nil {
-		console.Error("Could not lock user state", err)
-		return userPaths{}, nil, lockState{}, 1
+	unlock := func() {}
+	if !preview {
+		unlock, err = lockUser(paths)
+		if err != nil {
+			console.Error("Could not lock user state", err)
+			return userPaths{}, nil, lockState{}, 1
+		}
 	}
 	state, err := loadState(paths)
 	if err != nil {
@@ -46,12 +53,14 @@ func optionalRecord(record packageRecord, exists bool) *packageRecord {
 	return &record
 }
 
-func uniqueValidNames(names []string) ([]string, bool) {
+func uniqueValidNames(names []string) ([]string, bool) { return validateNames(names, validPackageName) }
+
+func validateNames(names []string, validName func(string) bool) ([]string, bool) {
 	seen := make(map[string]bool)
 	valid := make([]string, 0, len(names))
 	failed := false
 	for _, name := range names {
-		if !validPackageName(name) {
+		if !validName(name) {
 			fmt.Fprintf(os.Stderr, "Invalid package name: %s\n", name)
 			failed = true
 			continue
@@ -62,16 +71,6 @@ func uniqueValidNames(names []string) ([]string, bool) {
 		}
 	}
 	return valid, failed
-}
-
-// Check every requested target before changing the first one.
-func checkInstalled(state lockState, names []string) error {
-	for _, name := range names {
-		if _, ok := state.Packages[name]; !ok {
-			return fmt.Errorf("Package is not installed: %s", name)
-		}
-	}
-	return nil
 }
 
 func (paths userPaths) mug() string {
@@ -101,4 +100,11 @@ func reportRootCleanupFailure(paths userPaths, name string, record packageRecord
 	console.Error("GC root remains: "+root, err)
 	fmt.Fprintf(os.Stderr, "Check Nix references: nix-store --query --roots %s\n", console.ShellQuote(record.Output))
 	fmt.Fprintf(os.Stderr, "After checking the references and link target, remove only this managed link: rm %s\n", console.ShellQuote(root))
+}
+
+func (paths userPaths) scope() string {
+	if paths.project != nil {
+		return "Project  " + paths.project.dir
+	}
+	return "User  " + paths.BinDir
 }

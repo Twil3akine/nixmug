@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"nixmug/internal/console"
 	"nixmug/internal/nix"
@@ -40,6 +41,10 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		config = projectConfig
 	}
 	failed := false
+	var added []string
+	if !syncing {
+		fmt.Println(paths.scope())
+	}
 	retryNames := make([]string, 0)
 	revisions := map[string]string{}
 	failures := map[string]error{}
@@ -213,9 +218,9 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 			continue
 		}
 		state = updated
-		rev := newRecord.Revision
+		detail := fmt.Sprintf("%s  %s  →  %s", packageRecordPackageName(name, newRecord), newRecord.listVersion(), commandSummary(name, newRecord))
 		if replace {
-			fmt.Printf("%s changed (%s). Restore with %s rollback %s.\n", name, shortRevision(rev), paths.mug(), name)
+			fmt.Printf("✓ %s  ·  Restore with %s rollback %s\n", detail, paths.mug(), name)
 			if old.Previous != nil {
 				obsolete := packageRecordFromVersion(old, *old.Previous)
 				if err := forgetRoot(paths, obsolete.Root, obsolete.Output); err != nil {
@@ -224,9 +229,32 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 				}
 			}
 		} else if exists {
-			fmt.Printf("%s is already installed (%s)\n", name, shortRevision(rev))
+			fmt.Printf("✓ %s  ·  Already installed\n", detail)
 		} else {
-			fmt.Printf("%s added (%s)\n", name, shortRevision(rev))
+			fmt.Printf("✓ %s\n", detail)
+			added = append(added, name)
+		}
+	}
+	if len(added) > 0 && !syncing {
+		label := "package"
+		if len(added) > 1 {
+			label += "s"
+		}
+		fmt.Printf("\nInstalled %d %s.\n", len(added), label)
+		for _, name := range added {
+			r := state.Packages[name]
+			if len(r.Commands) == 1 {
+				cmd := r.Commands[0]
+				if paths.project != nil {
+					fmt.Printf("  %s run %s\n", paths.mug(), cmd)
+				} else if inPath, other := pathStatus(paths, cmd); inPath && other == "" {
+					fmt.Printf("  Run %s\n", cmd)
+				} else {
+					fmt.Printf("  Check with mug doctor %s\n", cmd)
+				}
+			} else {
+				fmt.Printf("  Commands: %s\n", strings.Join(r.Commands, ", "))
+			}
 		}
 	}
 	if syncing && len(retryNames) > 0 {

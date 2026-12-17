@@ -25,7 +25,7 @@ func upgrade(names []string) int {
 			}
 		}
 	}
-	valid, failed := uniqueValidNames(toValidate)
+	valid, failed := validateNames(toValidate, validTarget)
 	if failed {
 		return 1
 	}
@@ -38,12 +38,14 @@ func upgrade(names []string) int {
 }
 
 func upgradeSelected(paths userPaths, state lockState, valid []string, all bool) int {
-	if err := checkInstalled(state, valid); err != nil {
+	valid, err := resolvePackages(state, valid)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	failed := false
 	var retryNames []string
+	fmt.Println(paths.scope())
 	targets := valid
 	if all {
 		targets = sortedNames(state.Packages)

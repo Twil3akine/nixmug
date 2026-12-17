@@ -26,7 +26,7 @@ func TestInvalidArgumentsNeverApplyValidSubset(t *testing.T) {
 	cfg := filepath.Join(h.home, ".config", "nixmug", "config.toml")
 	lock, config, calls := data(h.stateFile), data(cfg), data(h.logFile)
 	for _, args := range [][]string{
-		{"remove", "--dry-run", "ripgrep"}, {"remove", "ripgrep", "--dry-run"},
+		{"remove", "--dry-run", "ripgrep", "--dry-run"},
 		{"remove", "ripgrep", "--bad"}, {"remove", "../bad", "ripgrep"},
 		{"remove", "ripgrep", "missing"}, {"upgrade", "ripgrep", "missing"},
 		{"upgrade", "ripgrep", "-x"}, {"install", "fd", "--bad"},
@@ -38,6 +38,7 @@ func TestInvalidArgumentsNeverApplyValidSubset(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{
+		{"remove", "--dry-run", "ripgrep"}, {"remove", "rg", "--dry-run"},
 		{"remove", "--help", "ripgrep"}, {"remove", "ripgrep", "-h"}, {"help", "remove"},
 		{"install", "fd", "--help"}, {"upgrade", "-h", "ripgrep"}, {"add", "fd", "-h"},
 		{"--project", dir, "remove", "ripgrep", "--help"},
@@ -66,5 +67,47 @@ func TestCommandHelpDoesNotNeedAHome(t *testing.T) {
 		if code != 0 || err != "" || out == "" {
 			t.Errorf("help %s: %d %q %s", cmd, code, out, err)
 		}
+	}
+}
+
+func TestPackageAndCommandTargetTheSameRecord(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	h.setenv(t, "PATH", h.publicBin+string(os.PathListSeparator)+h.fakeBin)
+	run := func(args ...string) string {
+		t.Helper()
+		code, out, e := h.invoke(t, dir, args...)
+		if code != 0 {
+			t.Fatalf("%v: %d %s %s", args, code, out, e)
+		}
+		return out
+	}
+	if out := run("add", "ripgrep", "nodejs"); !strings.Contains(out, "→  rg") || strings.Contains(out, revOne[:7]) {
+		t.Fatal(out)
+	}
+	if a, b := run("doctor", "rg"), run("doctor", "ripgrep"); a != b {
+		t.Fatalf("%s vs %s", a, b)
+	}
+	if out := run("run", "rg", "--version"); !strings.Contains(out, "ripgrep 14.1.0") {
+		t.Fatal(out)
+	}
+	if out := run("run", "npm", "-h"); !strings.HasPrefix(out, "npm ") {
+		t.Fatal(out)
+	}
+	h.setenv(t, "NIXMUG_TEST_REV", revTwo)
+	run("upgrade", "rg", "ripgrep")
+	if h.lock(t)["ripgrep"] != revTwo {
+		t.Fatal("wrong upgrade target")
+	}
+	run("rollback", "rg")
+	if h.lock(t)["ripgrep"] != revOne {
+		t.Fatal("wrong rollback target")
+	}
+	if out := run("remove", "rg", "--dry-run"); !strings.Contains(out, "Would remove ripgrep") || h.lock(t)["ripgrep"] != revOne {
+		t.Fatal(out)
+	}
+	run("remove", "rg", "ripgrep")
+	if h.lock(t)["ripgrep"] != "" || h.lock(t)["nodejs"] == "" {
+		t.Fatal("incorrect removal")
 	}
 }

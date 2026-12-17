@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"nixmug/internal/console"
@@ -16,7 +17,7 @@ func listPackages(args []string) int {
 		args = args[1:]
 	}
 	for _, name := range args {
-		if !validCommand(name) {
+		if !validTarget(name) {
 			return console.UsageError("use list [--verbose] [NAME...] or list --all [--json] [NAME...]")
 		}
 	}
@@ -83,6 +84,30 @@ func doctorCommand(command string) int {
 		return 1
 	}
 
+	if matches := packageMatches(state, command, false); len(matches) > 0 {
+		if len(matches) > 1 {
+			console.Error("Select a package", fmt.Errorf("%s matches %s", command, strings.Join(matches, ", ")))
+			return 1
+		}
+		r := state.Packages[matches[0]]
+		if !slices.Contains(r.Commands, command) {
+			commands := r.Commands
+			if slices.Contains(commands, r.MainProgram) {
+				commands = []string{r.MainProgram}
+			}
+			code := 0
+			for _, cmd := range commands {
+				if doctorExecutable(paths, state, cmd) != 0 {
+					code = 1
+				}
+			}
+			return code
+		}
+	}
+	return doctorExecutable(paths, state, command)
+}
+
+func doctorExecutable(paths userPaths, state lockState, command string) int {
 	fmt.Printf("%s diagnostics\n", command)
 	recordedPackage, recorded := findCommandOwner(state, command)
 	record := state.Packages[recordedPackage]

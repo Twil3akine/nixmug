@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime/debug"
+	"slices"
 
 	"nixmug/internal/console"
 	"nixmug/internal/macapp"
@@ -79,7 +80,7 @@ func Run(args []string) int {
 		}
 		return upgrade(args[1:])
 	case "rollback":
-		if len(args) != 2 || !validPackageName(args[1]) {
+		if len(args) != 2 || !validTarget(args[1]) {
 			return console.UsageError("rollback requires one valid package name")
 		}
 		return rollbackPackage(args[1])
@@ -94,7 +95,7 @@ func Run(args []string) int {
 		if len(args) == 1 || len(args) == 2 && args[1] == "--json" {
 			return doctorAll(len(args) == 2)
 		}
-		if len(args) != 2 || !validCommand(args[1]) {
+		if len(args) != 2 || !validTarget(args[1]) {
 			return console.UsageError("doctor requires one valid command name")
 		}
 		return doctorCommand(args[1])
@@ -154,7 +155,7 @@ func runPackageCLI(args []string) int {
 		return console.UsageError("run requires a package name")
 	}
 	name := args[0]
-	if !validPackageName(name) {
+	if !validTarget(name) {
 		fmt.Fprintf(os.Stderr, "Invalid package name: %s\n", name)
 		return 1
 	}
@@ -168,12 +169,21 @@ func runPackageCLI(args []string) int {
 		console.Error("Could not read NixMug state", err)
 		return 1
 	}
-	record, exists := state.Packages[name]
-	if !exists {
-		fmt.Fprintf(os.Stderr, "Package is not installed: %s\n", name)
+	targets, err := resolvePackages(state, []string{name})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	if record.Source != "" {
+	name = targets[0]
+	record := state.Packages[name]
+	if args[0] != name && slices.Contains(record.Commands, args[0]) {
+		// A package can publish several tools. Run exactly the one requested.
+		if err = verifyPackageRoot(paths, name, record); err == nil {
+			cmd := exec.Command(commandTarget(paths, name, record, args[0]), args[1:]...)
+			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+			err = cmd.Run()
+		}
+	} else if record.Source != "" {
 		err = runCustom(paths, name, record, args[1:])
 	} else {
 		err = runPackage(packageAttribute(name, record), record.Revision, args[1:])

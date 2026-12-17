@@ -66,7 +66,10 @@ func doctorAll(asJSON bool) int {
 		for _, line := range report.Review {
 			fmt.Println("  Review  " + line)
 		}
-		fmt.Printf("\nLocal check: %d issues, %d to review. Full integrity check: mug backup verify\n", len(report.Issues), len(report.Review))
+		fmt.Printf("\nLocal check: %d issues, %d to review.\n", len(report.Issues), len(report.Review))
+		if cfg != nil && len(cfg.recovery) > 0 {
+			fmt.Println("Check saved copies: mug backup verify")
+		}
 	}
 	return exitCode(len(report.Issues) > 0)
 }

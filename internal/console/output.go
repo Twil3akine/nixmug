@@ -55,7 +55,7 @@ Manage CLI tools
   mug sync --restore-apps [--dry-run]   Restore missing apps after a verified transfer
                           [NAME...]     Optionally select entries by name
   mug run NAME [ARGS...]                Run the recorded package through Nix
-  mug remove NAME...                    Remove managed CLI tools
+  mug remove NAME... [--dry-run]        Preview or remove managed CLI tools
   mug migrate COMMAND                   Preview a switch from global npm to NixMug
   mug migrate --brew [NAME...]          Preview Homebrew transfers, add --apply to confirm
   mug migrate --home-manager [OPTIONS]  Retire matching CLI entries after import

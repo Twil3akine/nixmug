@@ -9,6 +9,50 @@ import (
 	"text/tabwriter"
 )
 
+// Listing may include multiple aliases. A command that changes or runs one
+// package must resolve a single owner, even when a command shadows a name.
+func packageMatches(state lockState, target string, list bool) []string {
+	var owners, aliases []string
+	for name, r := range state.Packages {
+		if name == target || slices.Contains(r.Commands, target) || r.VersionSpec != "" && packageRecordPackageName(name, r)+r.VersionSpec == target {
+			owners = append(owners, name)
+		} else if r.PackageName == target {
+			aliases = append(aliases, name)
+		}
+	}
+	if list || len(owners) == 0 {
+		owners = append(owners, aliases...)
+	}
+	slices.Sort(owners)
+	return owners
+}
+
+func resolvePackages(state lockState, targets []string) ([]string, error) {
+	var names []string
+	for _, target := range targets {
+		matches := packageMatches(state, target, false)
+		switch len(matches) {
+		case 0:
+			return nil, fmt.Errorf("Package is not installed: %s", target)
+		case 1:
+			if !slices.Contains(names, matches[0]) {
+				names = append(names, matches[0])
+			}
+		default:
+			return nil, fmt.Errorf("%s matches several packages. Specify one of %s", target, strings.Join(matches, ", "))
+		}
+	}
+	return names, nil
+}
+
+func validTarget(name string) bool {
+	if validCommand(name) {
+		return true
+	}
+	_, err := parsePackageVersionCondition(name)
+	return err == nil
+}
+
 func listPackageNames(state lockState, filters []string) ([]string, bool) {
 	if len(filters) == 0 {
 		return sortedNames(state.Packages), false
@@ -16,21 +60,12 @@ func listPackageNames(state lockState, filters []string) ([]string, bool) {
 	var names []string
 	missing := false
 	for _, filter := range filters {
-		found := false
-		for name, record := range state.Packages {
-			if record.PackageName == filter {
-				names = append(names, name)
-				found = true
-			}
-		}
-		if _, ok := state.Packages[filter]; ok {
-			names = append(names, filter)
-		} else if owner, ok := findCommandOwner(state, filter); ok {
-			names = append(names, owner)
-		} else if !found {
+		matches := packageMatches(state, filter, true)
+		if len(matches) == 0 {
 			fmt.Fprintf(os.Stderr, "No managed package or command named %s\n", filter)
 			missing = true
 		}
+		names = append(names, matches...)
 	}
 	return uniqueSorted(names), missing
 }

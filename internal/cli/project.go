@@ -20,7 +20,7 @@ const projectHelp = `Usage: mug --project DIRECTORY COMMAND
   update [NAME...]             Check these packages for updates
   upgrade [NAME...]            Upgrade and update the shared lock
   rollback NAME                Restore the last version and request
-  remove NAME...               Remove project tools
+  remove NAME... [--dry-run]   Preview or remove project tools
   sync [--dry-run]             Reproduce nixmug.toml and nixmug.lock
   doctor                       Check project files and commands
   run COMMAND [ARGS...]        Run with project tools and environment
@@ -38,6 +38,13 @@ func projectCommand(args []string) int {
 	}
 	cmd, rest := args[1], args[2:]
 	preview := cmd == "sync" && len(rest) == 1 && rest[0] == "--dry-run"
+	if cmd == "remove" {
+		var bad bool
+		rest, preview, bad = removeOptions(rest)
+		if bad {
+			return console.UsageError(projectHelp)
+		}
+	}
 	switch cmd {
 	case "add", "install", "remove", "upgrade", "list", "update", "run":
 	case "sync", "doctor", "trust", "untrust":
@@ -45,7 +52,7 @@ func projectCommand(args []string) int {
 			return console.UsageError(projectHelp)
 		}
 	case "rollback":
-		if len(rest) != 1 || !validPackageName(rest[0]) {
+		if len(rest) != 1 || !validTarget(rest[0]) {
 			return console.UsageError(projectHelp)
 		}
 	default:
@@ -119,12 +126,12 @@ func projectCommand(args []string) int {
 		if all {
 			return upgradeSelected(paths, state, nil, true)
 		}
-		valid, failed := uniqueValidNames(rest)
+		valid, failed := validateNames(rest, validTarget)
 		if failed || len(valid) == 0 {
 			return console.UsageError(projectHelp)
 		}
 		if cmd == "remove" {
-			return removeSelected(paths, state, valid)
+			return removeSelected(paths, state, valid, preview)
 		}
 		return upgradeSelected(paths, state, valid, false)
 	case "rollback":

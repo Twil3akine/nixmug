@@ -571,16 +571,21 @@ func restoreMigrationSource(backup npmMigrationBackup, uid int) error {
 	return nil
 }
 
-func ensureMigrationSourceRestored(backup npmMigrationBackup, uid int) (bool, error) {
-	if _, err := os.Lstat(backup.Path); err == nil {
+func needsMigrationRestore(backup npmMigrationBackup, uid int) (bool, error) {
+	_, err := os.Lstat(backup.Path)
+	if err == nil {
 		if err := verifyMigrationSourceIdentity(backup, uid); err != nil {
 			return false, err
 		}
-		if err := verifyNPMBackupPackage(backup); err != nil {
-			return false, err
-		}
-		return false, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	return errors.Is(err, os.ErrNotExist), verifyNPMBackupPackage(backup)
+}
+
+func ensureMigrationSourceRestored(backup npmMigrationBackup, uid int) (bool, error) {
+	needed, err := needsMigrationRestore(backup, uid)
+	if err != nil || !needed {
 		return false, err
 	}
 	if err := restoreMigrationSource(backup, uid); err != nil {
