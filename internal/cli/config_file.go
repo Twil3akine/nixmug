@@ -144,6 +144,20 @@ func writeConfig(paths userPaths, before, after []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
+// A # in a quoted value (such as a flake reference) is part of the value.
+func assignmentComment(s string) string {
+	for i, c := range s {
+		if c != '#' {
+			continue
+		}
+		var entry map[string]any
+		if _, err := toml.Decode(s[:i], &entry); err == nil && len(entry) == 1 {
+			return s[len(strings.TrimRight(s[:i], " \t")):]
+		}
+	}
+	return ""
+}
+
 // Change one assignment in the normal one-line form. Reparse and compare the
 // entire document to refuse ambiguous syntax instead of reformatting user text.
 func (cfg *userConfig) edit(section, name, line string) (*userConfig, error) {
@@ -152,6 +166,9 @@ func (cfg *userConfig) edit(section, name, line string) (*userConfig, error) {
 		return nil, err
 	}
 	_, replacing := expected[section][name]
+	if replacing && line != "" && section != "packages" && section != "aliases" {
+		return nil, fmt.Errorf("existing declaration for %s.%s", section, name)
+	}
 	if line == "" {
 		delete(expected[section], name)
 	} else {
@@ -187,10 +204,7 @@ func (cfg *userConfig) edit(section, name, line string) (*userConfig, error) {
 				if line == "" {
 					lines = append(lines[:i], lines[i+1:]...)
 				} else {
-					lines[i] = s[:len(s)-len(strings.TrimLeft(s, " \t"))] + line
-					if _, comment, ok := strings.Cut(s, "#"); ok {
-						lines[i] += " #" + comment
-					}
+					lines[i] = s[:len(s)-len(strings.TrimLeft(s, " \t"))] + line + assignmentComment(s)
 				}
 				found = true
 				break

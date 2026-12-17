@@ -57,3 +57,10 @@ func TestSyncReconfigureAndRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAssignmentCommentKeepsOnlyActualComments(t *testing.T) {
+	const line = `tool = { flake = "github:example/repo#tool" }  # keep #1`
+	if got := assignmentComment(line); got != "  # keep #1" {
+		t.Fatalf("wrong comment: %q", got)
+	}
+}
