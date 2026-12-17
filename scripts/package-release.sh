@@ -27,6 +27,7 @@ digest=$(shasum -a 256 < "$asset")
 sed -e "s/^release_tag=''$/release_tag='$version'/" \
     -e "s/^release_sha256=''$/release_sha256='${digest%% *}'/" \
     "$root/install.sh" > install.sh
+grep -Fxq "release_tag='$version'" install.sh
 grep -Fxq "release_sha256='${digest%% *}'" install.sh
 {
   cat "$root/LICENSE"

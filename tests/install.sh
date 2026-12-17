@@ -143,7 +143,7 @@ if [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
   sh "$NIXMUG_TEST_RELEASE/install.sh"
   test "$(nixmug version)" = "$installed_version"
 
-  # Exercise the first shell block in Quick start, including the tag and checksums.
+  # Exercise the public Quick start on a fresh Mac without ~/.local/bin on PATH.
   quick_start=$(awk '
     /^## Quick start$/ { section=1; next }
     section && /^## / { exit }
@@ -154,9 +154,22 @@ if [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
   test -n "$quick_start"
   HOME="$work/readme-home"
   mkdir "$HOME"
-  PATH="$work/tools:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
   cd "$HOME"
-  /bin/sh -c "$quick_start"
+  printf 'setopt noclobber\n' > .zshenv
+  PATH="$work/tools:/usr/bin:/bin:/usr/sbin:/sbin"
+  test "$quick_start" = 'curl -fsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh | zsh -f'
+  if sed '$d' "$NIXMUG_TEST_RELEASE/install.sh" | /bin/zsh 2>/dev/null; then
+    echo 'truncated installer reported success' >&2
+    exit 1
+  fi
+  test ! -e "$HOME/.local"
+  FETCH_MODE=success SHELL=/bin/zsh ZDOTDIR="$HOME" /bin/zsh -f -c "$quick_start" > "$work/guide"
+  grep -Fq 'export PATH="$HOME/.local/bin:$PATH"' "$work/guide"
+  SHELL=/usr/local/bin/fish /bin/sh "$NIXMUG_TEST_RELEASE/install.sh" > "$work/guide"
+  grep -Fq 'fish_add_path "$HOME/.local/bin"' "$work/guide"
+  test ! -e "$HOME/.zprofile"
+  test ! -e "$HOME/.config/fish/config.fish"
+  export PATH="$HOME/.local/bin:$PATH"
   test "$(mug version)" = "$installed_version"
   cmp "$NIXMUG_TEST_RELEASE/nixmug-darwin-arm64" "$HOME/.local/share/nixmug/cli/nixmug"
 fi

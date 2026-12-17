@@ -95,8 +95,12 @@ install_from_github() (
   GOWORK=off /bin/sh "$work/source/install.sh" </dev/null
 )
 
+# Parse all steps before making changes when the installer arrives on stdin.
+{
 if [ -n "$release_tag" ]; then
   [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ] || fail 'this release requires macOS on Apple Silicon.'
+  os_version=$(/usr/bin/sw_vers -productVersion)
+  [ "${os_version%%.*}" -ge 13 ] || fail 'this release requires macOS 13 or later.'
   [ "${#release_sha256}" -eq 64 ] || fail 'missing release checksum.'
 elif [ "$from_shell" -eq 1 ]; then
   install_from_github
@@ -224,10 +228,21 @@ if [ "$mug_destination_conflict" -eq 0 ] && [ "$mug_path_conflict" -eq 0 ] && ! 
 fi
 
 printf 'Installed NixMug at %s\n' "$REAL_BIN"
+command_name=mug
 if [ "$mug_destination_conflict" -eq 1 ] || [ "$mug_path_conflict" -eq 1 ]; then
-  printf 'An existing mug command was preserved; use the full command: %s\n' "$NIXMUG_LINK"
+  command_name=nixmug
+  printf 'Kept the existing mug command. Use nixmug instead.\n'
 fi
 if ! path_contains_local_bin; then
-  printf 'Add %s to PATH manually for new zsh terminals: export PATH="$HOME/.local/bin:$PATH" in ~/.zprofile.\n' "$BIN_DIR"
-  printf 'For fish, add this line to ~/.config/fish/config.fish: fish_add_path "$HOME/.local/bin".\n'
+  printf 'To use %s in this terminal, run:\n' "$command_name"
+  case "${SHELL-}" in
+    */fish) printf '  fish_add_path "$HOME/.local/bin"\n' ;;
+    *) printf '  export PATH="$HOME/.local/bin:$PATH"\n'
+       printf 'For future zsh sessions, add that line to ~/.zprofile.\n' ;;
+  esac
+  printf 'Or run directly: "%s" doctor\n' "$NIXMUG_LINK"
+else
+  printf 'Next: %s doctor\n' "$command_name"
 fi
+printf 'Inspecting your Mac works now. CLI packages need Nix. Run %s setup to review installation.\n' "$command_name"
+}
