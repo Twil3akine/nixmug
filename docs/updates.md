@@ -20,6 +20,8 @@ Run `mug update` to see available releases, unexpected differences, and possible
 | Include public npm and PyPI lookups | `mug update --registries` |
 | Read the full result as JSON | `mug update --json` or `mug list --all --json` |
 
+Use `--all` to include more items. Add `-v` to inspect the sources, build numbers and commands selected on your PATH for the items shown. For example, `mug update --all -v` combines both. `--json` always returns the full structured result.
+
 Names can be package names, executable names, aliases, app names, bundle identifiers, or installed Cask tokens. Quote names that contain spaces. `--all` and an explicit list of names are mutually exclusive. So are `--offline` and `--registries`.
 
 ## Read the results

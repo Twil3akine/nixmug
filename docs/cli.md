@@ -97,9 +97,13 @@ After an in-app update, use the same app path again or run `mug sync --refresh-a
 
 ## Packages and commands
 
-Use `mug help COMMAND`, `mug COMMAND --help` or `mug COMMAND -h`. After `mug run NAME`, flags belong to the program. Invalid options stop the whole request before package changes. A missing target also stops a batch removal or upgrade. Use `mug list NAME` to inspect a target. **Check `mug version` before using removal options.** On v0.3.0 or earlier an option passed alongside a name can cause actual deletion. v0.3.1 rejects unsupported flags. Version 0.4.0 adds `mug remove NAME --dry-run`.
+Use `mug help COMMAND`, `mug COMMAND --help` or `mug COMMAND -h`. Add `-v` or `--verbose` before the command or alongside its options to see paths, revisions and diagnostic output. For example, `mug remove rg --dry-run` shows the package, version and affected commands. `mug remove rg --dry-run -v` also shows the configuration entry and Nix roots when present.
 
-`mug search node` searches top-level package names on your configured Nix channel and shows up to 20 results with versions. It needs Nix and may fetch package metadata. A match does not guarantee that the package provides a command. For a typo, `mug add` shows Nix's suggested spelling when available.
+After `mug run NAME`, flags belong to the program. For example, `mug run rg -v` passes `-v` to `rg`. To request NixMug details, put `-v` before `run`. JSON and generated shell code keep their original formats.
+
+Invalid options stop the whole request before package changes. A missing target also stops a batch removal or upgrade. Use `mug list NAME` to inspect a target. **Check `mug version` before using removal options.** On v0.3.0 or earlier an option passed alongside a name can cause actual deletion. v0.3.1 rejects unsupported flags. Version 0.4.0 adds `mug remove NAME --dry-run`.
+
+`mug search node` searches top-level package names on your configured Nix channel and shows up to 20 results with versions. It needs Nix and may fetch package metadata. If GitHub limits API requests, search and installation can use Git to look up the channel revision and retry. A match does not guarantee that the package provides a command. For a typo, `mug add` shows Nix's suggested spelling when available.
 
 Run `mug doctor` for one local report, or `mug doctor --json` for structured counts and findings. `Fix` indicates a problem and a nonzero exit code. `Review` includes session-specific PATH differences, app updates and ownership questions. Counts describe records and installation paths. One product can provide a CLI, an app and an installer. If you have saved backups, run `mug backup verify` for a deeper integrity check.
 
@@ -123,7 +127,7 @@ mug list -v codex
 mug list --verbose
 ```
 
-Filter by a package name, alias, or command. For example, `rg` selects its owner, `ripgrep`. The verbose view groups commands that have the same PATH entries, versions, and sources. `Active` marks the executable your shell finds first. `Same as 1` means the entry points to the same file as row 1, while `Other` marks a different executable. Use `mug doctor COMMAND` for full paths and evidence, or [`mug list --all`](updates.md) to include other managers.
+Filter by a package name, alias, or command. For example, `rg` selects its owner, `ripgrep`. The verbose view groups commands that have the same PATH entries, versions, and sources. `Active` marks the executable your shell finds first. `Same as 1` means the entry points to the same file as row 1, while `Other` marks a different executable. Use `mug doctor COMMAND -v` for full paths and evidence, or [`mug list --all`](updates.md) to include other managers.
 
 `mug run` uses the recorded Nix attribute and revision for a package name. For a specific command like `rg`, it runs that executable from the verified package. Invoking `rg` directly uses your shell's command resolution. `mug doctor rg` examines executable files in `PATH` order without running any candidate. A shell alias, function, or cached path can still affect what you run. Use `type -a rg` in the affected terminal to check those cases.
 
@@ -252,7 +256,7 @@ mug remove node22
 
 - `node22` follows the 22.x series. `node2210` stays at 22.1.0. Both individual and bulk upgrades skip exact pins.
 - `--as` requires a version condition. It exposes only the package's main command under the alias. Companion commands such as `npm` and `npx` stay where they were. Other versions and aliases remain independent.
-- Use the alias as the managed name for `upgrade`, `run`, `rollback`, and `remove`. Run `mug doctor node22` to check its path.
+- Use the alias as the managed name for `upgrade`, `run`, `rollback`, and `remove`. Run `mug doctor node22 -v` to check its path.
 - Resolution checks versioned and ordinary nixpkgs attributes. Exact requests can also use the [historical catalog](../internal/cli/version.go), which currently includes Node.js 22.1.0 and 22.24.0, ripgrep 14.1.1, and GNU Hello 2.12.1. The resolver verifies the version before using a candidate. It fails when no match can be verified. Older packages can be unavailable on your Mac or blocked by nixpkgs policy.
 
 ## Updates and rollback
@@ -339,8 +343,8 @@ mug backup prune --keep 3
 
 Files with identical contents share storage under
 `~/.local/share/nixmug/backups`. An unchanged set of files reuses its
-generation. To inspect a specific generation, add `--generation ID` to
-`restore`. The output directory must be new. Review restored files before
+generation. To restore a specific generation, find its ID with `mug backup list -v`
+and add `--generation ID` to `restore`. The output directory must be new. Review restored files before
 merging them, especially machine-specific paths and Nix roots.
 
 Pruning is a preview until you add `--apply`. It preserves the requested

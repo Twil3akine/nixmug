@@ -26,6 +26,8 @@ mug list example
 mug remove example --dry-run
 ```
 
+Use `mug remove example --dry-run -v` to see the exact app path, bundle ID and registration before you proceed.
+
 To uninstall, quit the app and run `mug remove example`. This moves the verified bundle to the macOS Trash, removes its NixMug registration and releases the associated archive roots. For a local copy, the saved backup remains in `mug backup list`. The app's settings and documents stay in place. This also applies to apps you originally imported in place.
 
 You can use the display name in quotes, a unique first word, the short name from the list, or the bundle ID. A conflict between app and CLI names requires `--app` or `--cli`. If several apps match, choose a bundle ID. An app discovered only by `mug list --all` is outside this operation.

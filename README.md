@@ -60,6 +60,8 @@ mug doctor
 
 `doctor` checks what your terminal runs and flags problems with recovery records. `mug list` shows what you manage. Use `mug list --all` to include software found elsewhere.
 
+Add `-v` or `--verbose` when you need details. For example, `mug doctor rg` shows the active copy and flags conflicts. `mug doctor rg -v` shows each path and how NixMug identified it.
+
 ## Add your first tools
 
 ```sh
@@ -151,7 +153,7 @@ Save the printed digest separately. Follow the [transfer guide](docs/transfer.md
 ## More ways to use Nix
 
 - **Run two versions.** `mug add nodejs@22 --as node22` adds only `node22`. Your usual `node`, `npm` and `npx` stay in place. [Version rules](docs/cli.md#versions-and-aliases)
-- **Diagnose a mismatch.** `mug doctor rg` shows which executable wins on PATH. `mug list -v rg` shows other candidates and the locked revision.
+- **Inspect a package.** `mug list -v rg` shows the locked revision and all copies on your PATH.
 - **Bring existing tools.** Preview [Nix and Home Manager imports](docs/cli.md#import-from-an-existing-nix-setup), [Homebrew transfers](docs/apps.md#move-a-homebrew-cask) or [global npm migration](docs/cli.md#conflicts-and-npm-migration).
 - **Manage apps and services.** Explore [DMG, ZIP, Cask, PKG and App Store support](docs/apps.md) and [user LaunchAgents](docs/cli.md#user-services). Some installers and services need separate steps.
 
