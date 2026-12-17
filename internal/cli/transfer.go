@@ -113,6 +113,12 @@ func transferConfig(state lockState, cfg *userConfig, compact bool) ([]byte, err
 }
 
 func exportTransfer(paths userPaths, dest string, preview, compact bool) error {
+	if !macos.HasExclusiveRename {
+		if !preview {
+			return errors.New("saving an export requires macOS with cgo enabled. Use the Apple Silicon release")
+		}
+		fmt.Println("This build can preview exports only. Use the Apple Silicon release to save one.")
+	}
 	if !preview {
 		unlock, err := lockUser(paths)
 		if err != nil {

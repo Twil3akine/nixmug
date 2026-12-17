@@ -2,6 +2,8 @@
 
 Use a full transfer for an Apple Silicon Mac with a fresh NixMug setup. It keeps the exact CLI builds you use today. It also gives you a private folder of recovery files for apps you may want to reinstall.
 
+Use the [Apple Silicon release](cli.md#install-a-release) or a macOS build with cgo enabled. Saving an export and restoring recovery files rely on a native operation that prevents replacing an existing directory. Builds without it can still estimate export size.
+
 ## On the source Mac
 
 ```sh

@@ -53,6 +53,9 @@ func readQuarantine(path string) (string, error) {
 	return strings.TrimSpace(string(b)), nil
 }
 
+// HasExclusiveRename reports whether this build includes renamex_np.
+const HasExclusiveRename = true
+
 // PublishNoReplace atomically publishes a bundle only when the destination
 // path does not exist. Existing empty directories are preserved too.
 func PublishNoReplace(source, target string) error {

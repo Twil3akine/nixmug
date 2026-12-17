@@ -198,6 +198,9 @@ func restoreTransfer(paths userPaths, dir string, preview, shadow bool, verify s
 	if err := t.load(dir, verify); err != nil {
 		return err
 	}
+	if t.Media.present() && !macos.HasExclusiveRename {
+		return errors.New("restoring recovery files requires macOS with cgo enabled. Use the Apple Silicon release")
+	}
 	if len(t.state.Packages) > 0 {
 		if err := nix.Require(); err != nil {
 			return err

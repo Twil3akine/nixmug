@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"nixmug/internal/backup"
+	"nixmug/internal/macos"
 )
 
 func TestPortableLockFreezesLocalSourcesAndDropsMachineState(t *testing.T) {
@@ -38,6 +39,17 @@ func TestLockOnlyTransferChecksIntegrityAndRefusesOverwrite(t *testing.T) {
 	}
 	if _, err := os.Lstat(out); !os.IsNotExist(err) {
 		t.Fatal("wrote preview")
+	}
+	if !macos.HasExclusiveRename {
+		if err := exportTransfer(paths, out, false, true); err == nil || !strings.Contains(err.Error(), "cgo enabled") {
+			t.Fatalf("expected an unsupported export: %v", err)
+		}
+		for _, path := range []string{out, paths.LockPath} {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				t.Fatalf("unsupported export wrote %s", path)
+			}
+		}
+		return
 	}
 	if err := exportTransfer(paths, out, false, true); err != nil {
 		t.Fatal(err)

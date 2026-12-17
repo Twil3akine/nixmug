@@ -9,6 +9,9 @@ func Quarantine(path, sourceURL string) error {
 	return errors.New("quarantine app: supported only on macOS with cgo enabled")
 }
 
+// HasExclusiveRename reports whether this build includes renamex_np.
+const HasExclusiveRename = false
+
 // PublishNoReplace reports that publishing without replacement is unavailable.
 func PublishNoReplace(source, target string) error {
 	return errors.New("atomic no-replace app publication requires macOS with cgo enabled")
