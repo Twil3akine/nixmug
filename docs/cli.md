@@ -4,22 +4,15 @@
 
 By default NixMug keeps one set of packages per user, independent of the working directory. `mug` and `nixmug` read the same records. For a separate toolchain, use [`mug --project DIRECTORY`](project-management.md).
 
-Use `mug version` or `nixmug version` to see the version and the first eight characters of the Git commit ID, for example `NixMug v0.3.0 (a1b2c3d4)`. When Go reports a commit between tags, the CLI adds `untagged` inside the parentheses. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
+Use `mug version` or `nixmug version` to see the version and the first eight characters of the Git commit ID. The v0.3.0 release prints `NixMug v0.3.0 (5b2e68c8)`. When Go reports a commit between tags, the CLI adds `untagged` inside the parentheses. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
 
 ## Install a release
 
 The [v0.3.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.3.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
-For a private repository, sign in to GitHub CLI with an account that has access. Download the assets to a new directory, check their digests and review the script before installing.
+Follow the [quick start](../README.md#quick-start) with GitHub CLI. If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
 
-```sh
-mkdir nixmug-v0.3.0 &&
-cd nixmug-v0.3.0 &&
-gh release download v0.3.0 --repo Twil3akine/nixmug &&
-shasum -a 256 -c SHA256SUMS
-```
-
-For an offline install, copy `install.sh`, `nixmug-darwin-arm64`, `NOTICES.txt` and `SHA256SUMS` from that same release to the Mac. Run the following in the directory containing all four files.
+For an offline install, copy `install.sh`, `nixmug-darwin-arm64`, `NOTICES.txt` and `SHA256SUMS` from that same release to the Mac. Review the script and run the following in the directory containing all four files.
 
 ```sh
 shasum -a 256 -c SHA256SUMS &&

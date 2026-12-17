@@ -46,6 +46,16 @@ if [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
 fi
 cat > "$work/tools/curl" <<'FETCH'
 #!/bin/sh
+if [ "${0##*/}" = gh ] && [ "$1" = release ]; then
+  set -eu
+  test "$#" -eq 5
+  test "$2" = download
+  test "$4" = --repo
+  test "$5" = Twil3akine/nixmug
+  grep -Fxq "release_tag='$3'" "$NIXMUG_TEST_RELEASE/install.sh"
+  cp "$NIXMUG_TEST_RELEASE/"* .
+  exit 0
+fi
 for arg in "$@"; do
   case "$arg" in
     */download/*/nixmug-darwin-arm64)
@@ -75,7 +85,7 @@ chmod 700 "$work/tools/curl"
 ln -s curl "$work/tools/gh"
 example_for() {
   case "$1" in
-    curl) grep -F 'script=$(curl ' "$source_dir/README.md" ;;
+    curl) grep -F 'script=$(curl ' "$source_dir/CONTRIBUTING.md" ;;
     gh) grep -F 'script=$(gh ' "$source_dir/docs/cli.md" ;;
   esac
 }
@@ -132,5 +142,22 @@ if [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
   test "$(mug version)" = "$installed_version"
   sh "$NIXMUG_TEST_RELEASE/install.sh"
   test "$(nixmug version)" = "$installed_version"
+
+  # Exercise the first shell block in Quick start, including the tag and checksums.
+  quick_start=$(awk '
+    /^## Quick start$/ { section=1; next }
+    section && /^## / { exit }
+    section && /^```sh$/ { block=1; next }
+    block && /^```$/ { exit }
+    block
+  ' "$source_dir/README.md")
+  test -n "$quick_start"
+  HOME="$work/readme-home"
+  mkdir "$HOME"
+  PATH="$work/tools:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  cd "$HOME"
+  /bin/sh -c "$quick_start"
+  test "$(mug version)" = "$installed_version"
+  cmp "$NIXMUG_TEST_RELEASE/nixmug-darwin-arm64" "$HOME/.local/share/nixmug/cli/nixmug"
 fi
 echo 'Installer checks passed.'

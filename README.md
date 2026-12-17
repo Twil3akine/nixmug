@@ -1,14 +1,15 @@
 # ![NixMug](docs/assets/banner.png)
 
 <p align="center">
+  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.3.0"><img alt="Release v0.3.0" src="https://img.shields.io/badge/release-v0.3.0-2563EB?style=flat&amp;labelColor=152747"></a>
   <a href="go.mod"><img alt="Go 1.22+" src="https://img.shields.io/badge/Go-1.22%2B-007D9C?style=flat&amp;labelColor=152747"></a>
-  <a href="#quick-start"><img alt="macOS on Apple Silicon" src="https://img.shields.io/badge/macOS-arm64-2362D3?style=flat&amp;labelColor=152747"></a>
+  <a href="#quick-start"><img alt="macOS 13+ on Apple Silicon" src="https://img.shields.io/badge/macOS-13%2B_arm64-2362D3?style=flat&amp;labelColor=152747"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-B94D09?style=flat&amp;labelColor=152747"></a>
 </p>
 
 <p align="center">
-  <strong>Install and roll back CLI tools on your Mac without writing Nix.</strong><br>
-  Check for updates across Nix, Homebrew, and Mac apps from one terminal.
+  <strong>A Nix-powered package manager for Apple Silicon Macs.</strong><br>
+  Run multiple versions of a tool, share a project environment and restore Mac apps without writing Nix.
 </p>
 
 <p align="center">
@@ -16,35 +17,28 @@
   <a href="docs/cli.md">CLI</a> ·
   <a href="docs/project-management.md">Projects</a> ·
   <a href="docs/updates.md">Updates</a> ·
-  <a href="docs/apps.md">Mac apps</a>
+  <a href="docs/apps.md">Mac apps</a> ·
+  <a href="docs/transfer.md">Move to a new Mac</a>
 </p>
-
-Try Node.js 22 without changing `node`.
-
-```console
-$ node --version
-v24.22.3
-$ mug add nodejs@22 --as node22
-node22 added (898d20e)
-$ node22 --version
-v22.24.0
-$ node --version
-v24.22.3
-```
-
-The new `node22` command follows the 22.x series. Your existing `node`, `npm`, and `npx` stay in place. Use an [exact version](docs/cli.md#versions-and-aliases) to keep it pinned.
 
 ## Quick start
 
-**Apple Silicon Mac · macOS 13 or later** · The [release installer](https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) downloads a prebuilt binary and checks its SHA-256. You can start without Git, Go or Nix.
+[**NixMug v0.3.0**](https://github.com/Twil3akine/nixmug/releases/tag/v0.3.0) includes a prebuilt binary for **Apple Silicon · macOS 13+**. You can install it without Git, Go or Nix. The binary is ad hoc signed and has not been notarized.
 
-For a private repository, use the [authenticated download](docs/cli.md#install-a-release). The following shortcut requires public access to the release assets.
+Sign in to [GitHub CLI](https://cli.github.com/) with an account that has access to this repository. Run the following block to download the release into a new directory, verify its checksums and install it for your user account.
 
 ```sh
-sh -c 'script=$(curl -qfsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) && test -n "$script" && sh -c "$script"'
+mkdir nixmug-v0.3.0 &&
+cd nixmug-v0.3.0 &&
+gh release download v0.3.0 --repo Twil3akine/nixmug &&
+shasum -a 256 -c SHA256SUMS &&
+sh install.sh &&
+"$HOME/.local/bin/nixmug" version
 ```
 
-Run `mug version` to check the installation. Both `mug` and `nixmug` use the same records in your home directory. If another tool owns `mug`, use `nixmug` instead.
+The last line should read `NixMug v0.3.0 (5b2e68c8)`. Both `mug` and `nixmug` use the same records. If another tool owns `mug`, use `nixmug` instead.
+
+[Offline installation](docs/cli.md#install-a-release) · [Build from source](docs/cli.md#install-from-a-checkout) · [Release notes](https://github.com/Twil3akine/nixmug/releases/latest)
 
 <details>
 <summary><strong>Shell can't find the command?</strong></summary>
@@ -77,9 +71,24 @@ You can inspect your Mac without Nix. The first CLI `mug add` reuses an existing
 <details>
 <summary><strong>How do I update NixMug itself?</strong></summary>
 
-Rerun the same installation command or run `./install.sh` from an updated checkout. Your registered tools and app records stay in place.
+Follow the installation steps in the [latest release](https://github.com/Twil3akine/nixmug/releases/latest) from a fresh directory, or run `./install.sh` from an updated checkout. Your registered tools and app records stay in place.
 
 </details>
+
+## Run two versions side by side
+
+Here is how to try Node.js 22 on a Mac that already uses Node.js 24.
+
+```console
+$ mug add nodejs@22 --as node22
+node22 added (dab4bb3)
+$ node22 --version
+v22.24.0
+$ node --version
+v24.22.3
+```
+
+`node22` follows the 22.x series. Your existing `node`, `npm` and `npx` stay in place. Use an [exact version](docs/cli.md#versions-and-aliases) to keep a release pinned.
 
 ## Everyday commands
 
