@@ -15,8 +15,6 @@ import (
 
 const rectangleFeedURL = "https://rectangleapp.com/downloads/updates.xml"
 const rectanglePublicKey = "lpt9M3PhocbZ3MZiLH+crEqRfU11kfoNzGxSqiEIdvM="
-const pacoFeedURL = "https://paco-assets.kiok.jp/appcast.xml"
-const pacoPublicKey = "gABUgWAiCcWXCCAkCLki6BLgiwdyDd6Xv+Y5jHySufI="
 
 func testSparkleFeed(t *testing.T, body []byte, priv ed25519.PrivateKey) []byte {
 	t.Helper()
@@ -119,7 +117,6 @@ func TestSparkleOfficialPublicFeeds(t *testing.T) {
 		signed                         bool
 	}{
 		{"Rectangle", rectangleFeedURL, rectanglePublicKey, "2.0.5", "112", false, false},
-		{"Paco", pacoFeedURL, pacoPublicKey, "1.0.2", "12", true, true},
 	}
 	client := http.Client{Timeout: 15 * time.Second}
 	for _, tc := range tests {

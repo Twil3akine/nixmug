@@ -19,22 +19,11 @@ An app's settings, documents, keychain entries, and other user data are outside 
 
 ## Install a new app
 
-### Built-in catalog
+### Personal catalog
 
-```sh
-mug app list
-mug app install nani
-```
+You can install a Cask or a verified archive without creating a catalog. If you have a trusted definition for a particular app, put it in [your personal catalog](../apps/README.md) at `~/.config/nixmug/catalog.json`. NixMug ships without personal app definitions.
 
-A [catalog entry](../apps/catalog.json) can track a publisher's stable update feed or specify an exact DMG. For tracking entries, a new install checks the feed and refuses an older or ambiguous release. An existing import must match the version and build on disk. A restore uses the saved DMG and never selects a different release from the feed.
-
-| Name | Bundle | New install | Verification |
-| --- | --- | --- | --- |
-| `nani` | `Nani.app` | [Electron manifest](https://nani-desktop.kiok.jp/artifacts/latest-mac.yml) | SHA-512 and Developer ID team `564X7RU5D4` |
-| `paco` | `Paco.app` | [Signed Sparkle appcast](https://paco-assets.kiok.jp/appcast.xml) | Ed25519 and Developer ID team `564X7RU5D4` |
-| `kagamina-host` | `KagaminaHost.app` | [Fixed release](https://github.com/Twil3akine/Kagamina/releases/tag/v1.2.0) | Exact SHA-256 and ad hoc signature |
-
-The fixed release for Kagamina Host has no Developer ID identity. NixMug keeps that release pinned. [Nani's publisher](https://nani.now/en/help) lists support for Apple Silicon Macs running macOS 14 or later.
+A catalog entry can track a publisher's stable update feed or specify an exact DMG. For tracking entries, a new install checks the feed and refuses an older or ambiguous release. An existing import must match the version and build on disk. A restore uses the saved DMG and never selects a different release from the feed.
 
 ### Homebrew Cask
 
@@ -67,7 +56,7 @@ Supply the absolute path. A signed app can stay open when its running path, iden
 ```sh
 mug app import /Applications/Rectangle.app
 mug app import /Applications/Rectangle.app --from cask:rectangle
-mug app import /Applications/Nani.app --from catalog:nani
+mug app import /Applications/Example.app --from catalog:example
 mug app import /Applications/Example.app --from ./Example.dmg
 ```
 
@@ -195,14 +184,14 @@ Import saves bundle IDs and display names under `[app_store]` in `config.toml`. 
 
 ## After an in-app update
 
-`mug app list` shows the count of managed apps separately from the built-in catalog. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
+`mug app list` shows the count of managed apps separately from the personal catalog. Catalog entries are available for installation. A managed record distinguishes the running code, the app on disk, and the recorded restore version. They can differ until you restart an updated app. The running check uses process and signature information. Ambiguous or unverifiable results are reported as unknown or unverified.
 
 Compare installed versions and build numbers with the recovery records. Previewing this list only reads local files. To refresh the records of newer apps, add `--apply`. Each app is verified independently. If a release cannot be verified, its current recovery copy stays in place.
 
 ```sh
 mug app adopt --all
 mug app adopt --all --apply
-mug app adopt nani
+mug app adopt NAME
 ```
 
 For a signed app without a supported updater, NixMug can try the same publisher URL with the installed version in its path. You can also supply the exact archive with `mug app adopt NAME --from SOURCE`. Neither option can bypass a configured feed or a signature failure. The app can stay open if its running identity and path match the record.
@@ -232,8 +221,8 @@ Replace the example path with the exact store output. Preview reproduces a writa
 `mug sync` checks app state and applies missing catalog and Cask declarations from [config.toml](cli.md#configuration), if present. `mug app sync [NAME]` checks recorded apps, leaves existing bundles in place, and can restore missing managed copies. A missing or mismatched external app is reported and left alone.
 
 ```sh
-mug app restore nani
-mug app restore nani --previous
+mug app restore NAME
+mug app restore NAME --previous
 ```
 
 The first command checks the current managed copy. The second requires a previous record, a matching current app, a known stopped state, verified inputs, and explicit confirmation. If a restore is interrupted, preserve the journal and both bundles until the result is understood. A pending restore blocks further app changes.

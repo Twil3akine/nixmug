@@ -240,6 +240,7 @@ func TestCatalogInstallRollsBackOnlyNewRecordAndRoot(t *testing.T) {
 }
 
 func TestCatalogInstallRecoversOnlyStoppedMissingManagedApps(t *testing.T) {
+	useTestCatalog(t)
 	f := setupRestoreFixture(t)
 	if err := os.Rename(f.target, filepath.Join(t.TempDir(), "removed.app")); err != nil {
 		t.Fatal(err)
@@ -392,7 +393,7 @@ func TestRejectEscapingAndRootSymlinks(t *testing.T) {
 func TestPublishAppNoReplaceKeepsExistingEmptyDirectory(t *testing.T) {
 	parent := t.TempDir()
 	source := filepath.Join(parent, "stage.app")
-	target := filepath.Join(parent, "Paco.app")
+	target := filepath.Join(parent, "Notes.app")
 	if err := os.Mkdir(source, 0700); err != nil {
 		t.Fatal(err)
 	}

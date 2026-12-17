@@ -28,10 +28,10 @@ func redirectResponse(req *http.Request, location string) *http.Response {
 	return &http.Response{StatusCode: http.StatusFound, Status: "302 Found", Header: http.Header{"Location": []string{location}}, Body: io.NopCloser(strings.NewReader("")), Request: req}
 }
 
-const kagaminaHostDMGURL = "https://github.com/Twil3akine/Kagamina/releases/download/v1.2.0/KagaminaHost-v1.2.0-arm64.dmg"
+const studioDMGURL = "https://github.com/example/project/releases/download/v1.2.0/Studio-v1.2.0-arm64.dmg"
 
 func TestCheckAppDMGRedirect(t *testing.T) {
-	source := redirectRequest(t, kagaminaHostDMGURL)
+	source := redirectRequest(t, studioDMGURL)
 	cases := []struct {
 		name, target string
 		via          []*http.Request
@@ -40,10 +40,10 @@ func TestCheckAppDMGRedirect(t *testing.T) {
 		{"canonical HTTPS CDN", "https://release-assets.githubusercontent.com/path?token=secret", []*http.Request{source}, false},
 		{"default port", "https://release-assets.githubusercontent.com:443/path", []*http.Request{source}, false},
 		{"second hop", "https://release-assets.githubusercontent.com/path", []*http.Request{source, redirectRequest(t, "https://release-assets.githubusercontent.com/first")}, true},
-		{"wrong source path", "https://release-assets.githubusercontent.com/path", []*http.Request{redirectRequest(t, "https://github.com/Twil3akine/Kagamina/releases/download/v1.2.0/other.dmg")}, true},
-		{"source query", "https://release-assets.githubusercontent.com/path", []*http.Request{redirectRequest(t, kagaminaHostDMGURL+"?x=1")}, true},
-		{"source userinfo", "https://release-assets.githubusercontent.com/path", []*http.Request{redirectRequest(t, "https://user@github.com/Twil3akine/Kagamina/releases/download/v1.2.0/KagaminaHost-v1.2.0-arm64.dmg")}, true},
-		{"source HTTP", "https://release-assets.githubusercontent.com/path", []*http.Request{redirectRequest(t, strings.Replace(kagaminaHostDMGURL, "https:", "http:", 1))}, true},
+		{"wrong source path", "https://release-assets.githubusercontent.com/path", []*http.Request{redirectRequest(t, "https://github.com/example/project/releases/download/v1.2.0/other.dmg")}, true},
+		{"source query", "https://release-assets.githubusercontent.com/path", []*http.Request{redirectRequest(t, studioDMGURL+"?x=1")}, true},
+		{"source userinfo", "https://release-assets.githubusercontent.com/path", []*http.Request{redirectRequest(t, "https://user@github.com/example/project/releases/download/v1.2.0/Studio-v1.2.0-arm64.dmg")}, true},
+		{"source HTTP", "https://release-assets.githubusercontent.com/path", []*http.Request{redirectRequest(t, strings.Replace(studioDMGURL, "https:", "http:", 1))}, true},
 		{"target HTTP", "http://release-assets.githubusercontent.com/path", []*http.Request{source}, true},
 		{"target userinfo", "https://user@release-assets.githubusercontent.com/path", []*http.Request{source}, true},
 		{"bad port", "https://release-assets.githubusercontent.com:444/path", []*http.Request{source}, true},
@@ -52,7 +52,7 @@ func TestCheckAppDMGRedirect(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := checkAppDMGRedirect(kagaminaHostDMGURL, redirectRequest(t, tc.target), tc.via)
+			err := checkAppDMGRedirect(studioDMGURL, redirectRequest(t, tc.target), tc.via)
 			if (err != nil) != tc.reject {
 				t.Fatalf("rejected=%v, want %v", err != nil, tc.reject)
 			}
@@ -79,7 +79,7 @@ func TestDownloadAppDMGRedirectPreservesVerificationAndRedactsFailure(t *testing
 	appSourceClientFactory = func() *http.Client { return &http.Client{CheckRedirect: checkAppSourceRedirect, Transport: transport} }
 	defer func() { appSourceClientFactory, appSourceURLValidator = oldFactory, oldValidator }()
 	path := filepath.Join(t.TempDir(), "verified.dmg")
-	d := Distribution{Name: "kagamina-host", BundleName: "KagaminaHost.app", Version: "1.2.0", DMGURL: kagaminaHostDMGURL, DMGSize: int64(len(payload)), DMGSHA256: hex.EncodeToString(sum[:]), BundleID: "org.kagamina.host", BundleVersion: "1.2.0", BundleBuild: "3", Architectures: []string{"arm64"}, MinimumOS: "14.0", AdHocSignature: true}
+	d := Distribution{Name: "studio", BundleName: "Studio.app", Version: "1.2.0", DMGURL: studioDMGURL, DMGSize: int64(len(payload)), DMGSHA256: hex.EncodeToString(sum[:]), BundleID: "org.example.studio", BundleVersion: "1.2.0", BundleBuild: "3", Architectures: []string{"arm64"}, MinimumOS: "14.0", AdHocSignature: true}
 	if err := downloadAppDMG(path, d); err != nil {
 		t.Fatal("approved redirect failed")
 	}
@@ -89,7 +89,7 @@ func TestDownloadAppDMGRedirectPreservesVerificationAndRedactsFailure(t *testing
 	if err := verifyDMGIdentity(path, d); err != nil {
 		t.Fatalf("payload verification: %v", err)
 	}
-	if d.DMGURL != kagaminaHostDMGURL {
+	if d.DMGURL != studioDMGURL {
 		t.Fatal("canonical source changed")
 	}
 

@@ -23,7 +23,7 @@ func TestMaterializeAppUsesCatalogBundleNameAndAtomicPublish(t *testing.T) {
 		switch name {
 		case "hdiutil":
 			if args[0] == "attach" {
-				bundle := filepath.Join(args[5], "Nani.app")
+				bundle := filepath.Join(args[5], "Sketch.app")
 				if err := os.MkdirAll(filepath.Join(bundle, "Contents", "MacOS"), 0700); err != nil {
 					return "", err
 				}
@@ -47,14 +47,14 @@ func TestMaterializeAppUsesCatalogBundleNameAndAtomicPublish(t *testing.T) {
 	}
 	appQuarantine = func(string, string) error { return nil }
 	dest := filepath.Join(home, "Applications", "NixMug")
-	err := materializeApp(Record{Name: "nani", BundleName: "Nani.app", SourceURL: "https://example.invalid/nani.dmg", Version: "1.2.3", BundleVersion: "1.2.3", BundleID: "org.example.demo", BundleBuild: "17", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, StorePath: "/nix/store/fake-dmg"}, filepath.Join(home, "roots"), dest)
+	err := materializeApp(Record{Name: "sketch", BundleName: "Sketch.app", SourceURL: "https://example.invalid/sketch.dmg", Version: "1.2.3", BundleVersion: "1.2.3", BundleID: "org.example.demo", BundleBuild: "17", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, StorePath: "/nix/store/fake-dmg"}, filepath.Join(home, "roots"), dest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Base(copiedTo) != "Nani.app" {
+	if filepath.Base(copiedTo) != "Sketch.app" {
 		t.Fatalf("staging name=%q", filepath.Base(copiedTo))
 	}
-	if info, err := os.Stat(filepath.Join(dest, "Nani.app")); err != nil || !info.IsDir() {
+	if info, err := os.Stat(filepath.Join(dest, "Sketch.app")); err != nil || !info.IsDir() {
 		t.Fatalf("published app missing: %v", err)
 	}
 }

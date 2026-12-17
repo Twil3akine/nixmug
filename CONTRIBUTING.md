@@ -21,7 +21,7 @@ Use [GitHub Issues](https://github.com/Twil3akine/nixmug/issues) for ordinary bu
 | [internal/macapp](internal/macapp) | App installs, restore records, and update feeds |
 | [internal/cask](internal/cask) | Signed Homebrew metadata and compatible disk images |
 | [internal/macos](internal/macos) | Native macOS operations and fallbacks when cgo is disabled |
-| [apps](apps) | The embedded catalog and instructions for adding an app |
+| [apps](apps) | Personal catalog format and verification rules. Use fictional test data only |
 
 Tests live beside the code they cover. Shared test helpers live in [internal/testfixture](internal/testfixture).
 

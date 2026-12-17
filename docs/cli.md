@@ -160,7 +160,6 @@ node22 = "nodejs@22"
 rg14 = "ripgrep@14.1.1"
 
 [apps]
-paco = "catalog"
 rectangle = "cask"
 ```
 

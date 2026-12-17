@@ -87,7 +87,7 @@ func checkInventory(ctx context.Context, items []inventoryItem, registries bool)
 	}
 	catalog, err := macapp.LoadCatalog()
 	if err != nil && needMac {
-		warnings = append(warnings, "Cannot verify built-in app definitions")
+		warnings = append(warnings, "Cannot verify personal app definitions")
 	}
 	client := &http.Client{
 		Timeout:       12 * time.Second,

@@ -11,8 +11,8 @@ import (
 
 func TestSwapAppBundlesExchangesAndReversesDummyBundles(t *testing.T) {
 	root := t.TempDir()
-	target := filepath.Join(root, "Nani.app")
-	stage := filepath.Join(root, ".nixmug-restore-test", "Nani.app")
+	target := filepath.Join(root, "Sketch.app")
+	stage := filepath.Join(root, ".nixmug-restore-test", "Sketch.app")
 	if err := os.MkdirAll(filepath.Dir(stage), 0700); err != nil {
 		t.Fatal(err)
 	}

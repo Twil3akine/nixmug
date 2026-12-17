@@ -50,17 +50,17 @@ func resolveImportSource(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var builtins []string
+	var matches []string
 	for name, d := range catalog {
 		if d.BundleName == base {
-			builtins = append(builtins, "catalog:"+name)
+			matches = append(matches, "catalog:"+name)
 		}
 	}
-	if len(builtins) == 1 {
-		return builtins[0], nil
+	if len(matches) == 1 {
+		return matches[0], nil
 	}
-	if len(builtins) > 1 {
-		return "", errors.New("multiple built-in distribution definitions use this .app name. Specify --from catalog:NAME")
+	if len(matches) > 1 {
+		return "", errors.New("multiple catalog distribution definitions use this .app name. Specify --from catalog:NAME")
 	}
 	index, err := appCaskIndexFetcher()
 	if err != nil {
@@ -96,7 +96,7 @@ func prepareImportSource(spec, installedPath string) (preparedImportSource, erro
 		}
 		d, ok := catalog[name]
 		if !ok {
-			return preparedImportSource{}, errors.New("no distribution definition exists in the built-in official catalog")
+			return preparedImportSource{}, errors.New("no distribution definition exists in your personal catalog")
 		}
 		var installed *diskIdentity
 		if d.FeedURL != "" {
@@ -178,7 +178,7 @@ func prepareCatalogSource(d Distribution, installed *diskIdentity) (preparedImpo
 	}
 	var candidate Record
 	if d.AdHocSignature {
-		// Only the built-in catalog can pin an ad hoc signed bundle.
+		// Only the personal catalog can pin an ad hoc signed bundle.
 		// Verify the exact identity and architectures as on restore.
 		candidate = pinnedAppRecord(d, "")
 		candidate.BundleCDHash, candidate.BundleDigest, err = appCandidateInspector(path, candidate)

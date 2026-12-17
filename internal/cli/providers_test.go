@@ -76,12 +76,12 @@ func TestProviderTargetsMustBeUnambiguous(t *testing.T) {
 func TestMissingNativeToolsDoNotBlockNixSync(t *testing.T) {
 	h := newMugHarness(t)
 	paths, _ := pathsForUser()
-	data := []byte("[packages]\nripgrep = \"*\"\n[apps]\npaco = \"import\"\n[providers]\nuv = [\"missing\"]\n")
+	data := []byte("[packages]\nripgrep = \"*\"\n[apps]\nnotes = \"import\"\n[providers]\nuv = [\"missing\"]\n")
 	if err := writeConfig(paths, nil, data); err != nil {
 		t.Fatal(err)
 	}
 	code, out, stderr := h.invoke(t, t.TempDir(), "sync")
-	if code == 0 || !strings.Contains(stderr, "paco") || !strings.Contains(stderr, "missing") || h.lock(t)["ripgrep"] != revOne {
+	if code == 0 || !strings.Contains(stderr, "notes") || !strings.Contains(stderr, "missing") || h.lock(t)["ripgrep"] != revOne {
 		t.Fatalf("expected CLI sync with incomplete local records: %d %s %s", code, out, stderr)
 	}
 }

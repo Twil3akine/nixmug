@@ -1,46 +1,42 @@
 package macapp
 
 import (
-	"io"
-	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
-const naniAppUpdateConfig = `provider: generic
-url: https://nani-desktop.kiok.jp/artifacts/
-updaterCacheDirName: nani-desktop-updater
+const sketchAppUpdateConfig = `provider: generic
+url: https://updates.example.org/artifacts/
+updaterCacheDirName: sketch-desktop-updater
 `
 
-const naniLatestMacYML = `version: 1.1.18
+const sketchLatestMacYML = `version: 1.1.18
 files:
-  - url: Nani-1.1.18-arm64-mac.zip
-    sha512: /WQHSVUaPFWB5yjFRpPtR5RCad6r5kv91oOQF93O2372xJ2nR9bEp91uITGZrxkhMp96k/oGmXs/YZih1dSSkQ==
-    size: 123849199
-  - url: nani-1.1.18.dmg
-    sha512: hNL39xAoimL/HhiQP4O0YiNdVuUWsGOnYMLa6wW0PjnDsj4K5BQONF4KceiDv5wFnkyxaNNK73GwC/1REXuxEA==
-    size: 129187379
-path: Nani-1.1.18-arm64-mac.zip
-sha512: /WQHSVUaPFWB5yjFRpPtR5RCad6r5kv91oOQF93O2372xJ2nR9bEp91uITGZrxkhMp96k/oGmXs/YZih1dSSkQ==
-releaseDate: '2026-11-20T08:01:43.035Z'
+  - url: Sketch-1.1.18-arm64-mac.zip
+    sha512: AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QA==
+    size: 3072
+  - url: sketch-1.1.18.dmg
+    sha512: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw==
+    size: 4096
+path: Sketch-1.1.18-arm64-mac.zip
+sha512: AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QA==
+releaseDate: '2025-01-01T00:00:00Z'
 `
 
-func TestElectronNaniConfigAndDMGMetadata(t *testing.T) {
-	target, err := electronFeedTargetFromAppUpdateConfig([]byte(naniAppUpdateConfig))
+func TestElectronSketchConfigAndDMGMetadata(t *testing.T) {
+	target, err := electronFeedTargetFromAppUpdateConfig([]byte(sketchAppUpdateConfig))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target.Provider != "generic" || target.FeedURL != "https://nani-desktop.kiok.jp/artifacts/latest-mac.yml" {
+	if target.Provider != "generic" || target.FeedURL != "https://updates.example.org/artifacts/latest-mac.yml" {
 		t.Fatalf("unexpected target: %+v", target)
 	}
-	candidate, err := electronDMGCandidateFromLatestMacYML(target.FeedURL, "1.1.18", "1.1.18", "arm64", []byte(naniLatestMacYML))
+	candidate, err := electronDMGCandidateFromLatestMacYML(target.FeedURL, "1.1.18", "1.1.18", "arm64", []byte(sketchLatestMacYML))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if candidate.Artifact.URL != "https://nani-desktop.kiok.jp/artifacts/nani-1.1.18.dmg" || candidate.Artifact.Size != 129187379 || candidate.Artifact.SHA512 == "" {
+	if candidate.Artifact.URL != "https://updates.example.org/artifacts/sketch-1.1.18.dmg" || candidate.Artifact.Size != 4096 || candidate.Artifact.SHA512 == "" {
 		t.Fatalf("unexpected DMG: %+v", candidate)
 	}
 	if candidate.BuildFromManifest || candidate.ArchitectureFromManifest || candidate.Artifact.Verified || candidate.Artifact.SHA256 != "" {
@@ -56,12 +52,12 @@ func TestElectronRootFeed(t *testing.T) {
 			t.Errorf("root feed %q: %+v %v", base, target, err)
 		}
 	}
-	candidate, err := electronDMGCandidateFromLatestMacYML(host+"/latest-mac.yml", "1.1.18", "1", "arm64", []byte(naniLatestMacYML))
-	if err != nil || candidate.Artifact.URL != host+"/nani-1.1.18.dmg" {
+	candidate, err := electronDMGCandidateFromLatestMacYML(host+"/latest-mac.yml", "1.1.18", "1", "arm64", []byte(sketchLatestMacYML))
+	if err != nil || candidate.Artifact.URL != host+"/sketch-1.1.18.dmg" {
 		t.Errorf("root DMG: %+v %v", candidate, err)
 	}
 	for _, invalid := range []string{"../other.dmg", "https://other.example.org/a.dmg", "dir/../a.dmg"} {
-		raw := strings.Replace(naniLatestMacYML, "nani-1.1.18.dmg", invalid, 1)
+		raw := strings.Replace(sketchLatestMacYML, "sketch-1.1.18.dmg", invalid, 1)
 		if _, err := electronDMGCandidateFromLatestMacYML(host+"/latest-mac.yml", "1.1.18", "1", "arm64", []byte(raw)); err == nil {
 			t.Errorf("accepted %s", invalid)
 		}
@@ -86,15 +82,15 @@ func TestElectronRejectsUnsafeUpdateConfig(t *testing.T) {
 }
 
 func TestElectronRejectsAmbiguousTamperedOrWrongDMGMetadata(t *testing.T) {
-	target, err := electronFeedTargetFromAppUpdateConfig([]byte(naniAppUpdateConfig))
+	target, err := electronFeedTargetFromAppUpdateConfig([]byte(sketchAppUpdateConfig))
 	if err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct{ name, feed, version string }{
-		{"version mismatch", naniLatestMacYML, "1.1.17"},
-		{"duplicate DMG", strings.Replace(naniLatestMacYML, "path: Nani-1.1.18-arm64-mac.zip", "  - url: mirror.dmg\n    sha512: hNL39xAoimL/HhiQP4O0YiNdVuUWsGOnYMLa6wW0PjnDsj4K5BQONF4KceiDv5wFnkyxaNNK73GwC/1REXuxEA==\n    size: 129187379\npath: Nani-1.1.18-arm64-mac.zip", 1), "1.1.18"},
-		{"missing file sha512", strings.Replace(naniLatestMacYML, "    sha512: hNL39xAoimL/HhiQP4O0YiNdVuUWsGOnYMLa6wW0PjnDsj4K5BQONF4KceiDv5wFnkyxaNNK73GwC/1REXuxEA==\n", "", 1), "1.1.18"},
-		{"manifest signature unsupported", naniLatestMacYML + "signature: whatever\n", "1.1.18"},
+		{"version mismatch", sketchLatestMacYML, "1.1.17"},
+		{"duplicate DMG", strings.Replace(sketchLatestMacYML, "path: Sketch-1.1.18-arm64-mac.zip", "  - url: mirror.dmg\n    sha512: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw==\n    size: 4096\npath: Sketch-1.1.18-arm64-mac.zip", 1), "1.1.18"},
+		{"missing file sha512", strings.Replace(sketchLatestMacYML, "    sha512: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw==\n", "", 1), "1.1.18"},
+		{"manifest signature unsupported", sketchLatestMacYML + "signature: whatever\n", "1.1.18"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,40 +99,10 @@ func TestElectronRejectsAmbiguousTamperedOrWrongDMGMetadata(t *testing.T) {
 			}
 		})
 	}
-	for _, ref := range []string{"https://evil.example/a.dmg", "../escape.dmg", "sub/../../../escape.dmg", "nani.dmg?token=x", "%2e%2e/escape.dmg"} {
+	for _, ref := range []string{"https://evil.example/a.dmg", "../escape.dmg", "sub/../../../escape.dmg", "sketch.dmg?token=x", "%2e%2e/escape.dmg"} {
 		if _, err := resolveElectronArtifact(mustURL(t, target.FeedURL), "/artifacts/", ref); err == nil {
 			t.Errorf("accepted URL %q", ref)
 		}
-	}
-}
-
-func TestElectronOfficialNaniMetadata(t *testing.T) {
-	if os.Getenv("NIXMUG_RUN_OFFICIAL_FEED") != "1" {
-		t.Skip("network check is opt-in")
-	}
-	target, err := electronFeedTargetFromAppUpdateConfig([]byte(naniAppUpdateConfig))
-	if err != nil {
-		t.Fatal(err)
-	}
-	client := http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Get(target.FeedURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("feed status %s", resp.Status)
-	}
-	feed, err := io.ReadAll(io.LimitReader(resp.Body, maxElectronUpdateFeedBytes+1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	candidate, err := electronDMGCandidateFromLatestMacYML(target.FeedURL, "1.1.18", "1.1.18", "arm64", feed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if candidate.Artifact.URL != "https://nani-desktop.kiok.jp/artifacts/nani-1.1.18.dmg" {
-		t.Fatalf("unexpected official candidate: %+v", candidate)
 	}
 }
 

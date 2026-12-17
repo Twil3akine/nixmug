@@ -204,9 +204,9 @@ func fetchDirectMedia(destination, source string) error {
 }
 
 func confirmDirectAppInstall(rec Record) bool {
-	originType := "Direct HTTPS (not matched against the official catalog)"
+	originType := "Direct HTTPS (outside your personal catalog)"
 	if rec.SourceKind == "direct-local" {
-		originType = "Local archive (not matched against the official catalog)"
+		originType = "Local archive (outside your personal catalog)"
 	}
 	fmt.Printf("Managed name: %s\nApp name: %s\nBundle ID: %s\nVersion/build: %s / %s\nSigning identity: %s (Team %s)\nSource: %s — %s\nArchive SHA-256: %s (%d bytes)\nNix storage: pin the SHA-256-verified archive and create a GC root\nInstall path: %s\n", rec.Name, rec.BundleName, rec.BundleID, rec.BundleVersion, rec.BundleBuild, rec.SignatureSubject, rec.TeamID, originType, rec.SourceURL, rec.DMGSHA256, rec.DMGSize, rec.InstalledPath)
 	fmt.Print("Type yes to pin this verified app in Nix and install a new copy: ")

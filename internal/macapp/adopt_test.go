@@ -27,17 +27,15 @@ func setupAdoptFixture(t *testing.T, sameVersion bool, failWrite bool, candidate
 	oldOS, oldArch, oldHome := appOS, appArch, os.Getenv("HOME")
 	oldTool, oldRun := appToolRunner, appRunningCode
 	oldFeed, oldDownload, oldCandidate, oldBundle, oldPin, oldWriter, oldStoreStat := appOfficialFeedFetcher, appOfficialDMGFetcher, appCandidateInspector, appBundleInspector, appPinDistribution, appStateWriter, appStorePathStat
-	oldCatalog := appCatalogFile
 	t.Cleanup(func() {
 		appOS, appArch, appToolRunner, appRunningCode = oldOS, oldArch, oldTool, oldRun
 		appOfficialFeedFetcher, appOfficialDMGFetcher, appCandidateInspector, appBundleInspector, appPinDistribution, appStateWriter, appStorePathStat = oldFeed, oldDownload, oldCandidate, oldBundle, oldPin, oldWriter, oldStoreStat
-		appCatalogFile = oldCatalog
 		_ = os.Setenv("HOME", oldHome)
 	})
 	home := t.TempDir()
 	_ = os.Setenv("HOME", home)
 	appOS, appArch = "darwin", "arm64"
-	appCatalogFile = ""
+	useTestCatalog(t)
 	appRunningCode = func(string) (macos.RunningCode, error) { return macos.RunningCode{}, nil }
 	appStorePathStat = func(path string) (os.FileInfo, error) {
 		if strings.HasPrefix(path, "/nix/store/") {
@@ -51,21 +49,21 @@ func setupAdoptFixture(t *testing.T, sameVersion bool, failWrite bool, candidate
 			if sameVersion {
 				version, build = "1.1.18", "1.1.18"
 			}
-			return fmt.Sprintf(`{"CFBundleIdentifier":"jp.kiok.nani","CFBundleShortVersionString":%q,"CFBundleVersion":%q,"LSMinimumSystemVersion":"12.0"}`, version, build), nil
+			return fmt.Sprintf(`{"CFBundleIdentifier":"org.example.sketch","CFBundleShortVersionString":%q,"CFBundleVersion":%q,"LSMinimumSystemVersion":"12.0"}`, version, build), nil
 		}
 		return "", errors.New("unexpected tool call")
 	}
 	dir := filepath.Join(home, ".local", "share", "nixmug", "apps")
 	roots := filepath.Join(dir, "roots")
 	dest := filepath.Join(home, "Applications", "NixMug")
-	installed := filepath.Join(dest, "Nani.app")
+	installed := filepath.Join(dest, "Sketch.app")
 	if err := os.MkdirAll(filepath.Join(installed, "Contents"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(installed, "Contents", "payload"), []byte("same update bytes"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	old := Record{Name: "nani", BundleName: "Nani.app", SourceURL: "https://nani-desktop.kiok.jp/artifacts/nani-1.1.18.dmg", Version: "1.1.18", BundleVersion: "1.1.18", BundleID: "jp.kiok.nani", BundleBuild: "1.1.18", TeamID: "564X7RU5D4", MinimumOS: "12.0", Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("a", 64), DMGSize: 20, StorePath: "/nix/store/old", InstalledPath: installed, BundleCDHash: "old-cdhash"}
+	old := Record{Name: "sketch", BundleName: "Sketch.app", SourceURL: "https://updates.example.org/artifacts/sketch-1.1.18.dmg", Version: "1.1.18", BundleVersion: "1.1.18", BundleID: "org.example.sketch", BundleBuild: "1.1.18", TeamID: "ABCDE12345", MinimumOS: "12.0", Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("a", 64), DMGSize: 20, StorePath: "/nix/store/old", InstalledPath: installed, BundleCDHash: "old-cdhash"}
 	if sameVersion {
 		old.Version, old.BundleVersion, old.BundleBuild, old.BundleCDHash = "1.1.18", "1.1.18", "1.1.18", "new-cdhash"
 	}
@@ -86,20 +84,20 @@ func setupAdoptFixture(t *testing.T, sameVersion bool, failWrite bool, candidate
 		t.Fatal(err)
 	}
 	statePath := filepath.Join(dir, "apps.json")
-	if err := os.WriteFile(statePath, []byte(`{"version":1,"unknown_state":{"keep":true},"apps":{"nani":{"name":"nani","bundle_name":"Nani.app","source_url":"https://nani-desktop.kiok.jp/artifacts/nani-1.1.18.dmg","version":"1.1.18","bundle_version":"1.1.18","bundle_id":"jp.kiok.nani","bundle_build":"1.1.18","team_id":"564X7RU5D4","minimum_os":"12.0","architectures":["arm64"],"dmg_sha256":"`+old.DMGSHA256+`","dmg_size":20,"store_path":"/nix/store/old","installed_path":"`+installed+`","bundle_cdhash":"`+old.BundleCDHash+`","unknown_record":{"keep":"yes"}}}}`), 0600); err != nil {
+	if err := os.WriteFile(statePath, []byte(`{"version":1,"unknown_state":{"keep":true},"apps":{"sketch":{"name":"sketch","bundle_name":"Sketch.app","source_url":"https://updates.example.org/artifacts/sketch-1.1.18.dmg","version":"1.1.18","bundle_version":"1.1.18","bundle_id":"org.example.sketch","bundle_build":"1.1.18","team_id":"ABCDE12345","minimum_os":"12.0","architectures":["arm64"],"dmg_sha256":"`+old.DMGSHA256+`","dmg_size":20,"store_path":"/nix/store/old","installed_path":"`+installed+`","bundle_cdhash":"`+old.BundleCDHash+`","unknown_record":{"keep":"yes"}}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	state, err := readAppState(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := state.Apps["nani"]
+	record := state.Apps["sketch"]
 	record.Previous = &previous
-	state.Apps["nani"] = record
+	state.Apps["sketch"] = record
 	if err := writeAppState(statePath, state); err != nil {
 		t.Fatal(err)
 	}
-	candidateBundle := filepath.Join(t.TempDir(), "Nani.app")
+	candidateBundle := filepath.Join(t.TempDir(), "Sketch.app")
 	if err := os.MkdirAll(filepath.Join(candidateBundle, "Contents"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -112,11 +110,11 @@ func setupAdoptFixture(t *testing.T, sameVersion bool, failWrite bool, candidate
 	}
 	dmgBytes := []byte("verified fake dmg")
 	sum := sha512.Sum512(dmgBytes)
-	feed := []byte(fmt.Sprintf("version: 1.1.19\nfiles:\n  - url: nani-1.1.19.dmg\n    sha512: %s\n    size: %d\n", base64.StdEncoding.EncodeToString(sum[:]), len(dmgBytes)))
+	feed := []byte(fmt.Sprintf("version: 1.1.19\nfiles:\n  - url: sketch-1.1.19.dmg\n    sha512: %s\n    size: %d\n", base64.StdEncoding.EncodeToString(sum[:]), len(dmgBytes)))
 	appOfficialFeedFetcher = func(string) ([]byte, error) { return feed, nil }
 	appOfficialDMGFetcher = func(_ appFeedCandidate, path string) error { return os.WriteFile(path, dmgBytes, 0600) }
 	appBundleInspector = func(path string, rec Record) (string, string, error) {
-		if rec.BundleID != "jp.kiok.nani" || rec.BundleVersion == "" || rec.BundleBuild == "" {
+		if rec.BundleID != "org.example.sketch" || rec.BundleVersion == "" || rec.BundleBuild == "" {
 			return "", "", errors.New("identity mismatch")
 		}
 		digest, err := appBundleDigest(path)
@@ -159,14 +157,14 @@ func appBundleDigestMust(t *testing.T, path string) string {
 
 func TestAdoptAppPinsVerifiedDiskVersionAndKeepsOnePreviousRoot(t *testing.T) {
 	home, installed, statePath, _, newRoots := setupAdoptFixture(t, false, false, false)
-	if code := Run([]string{"adopt", "nani"}); code != 0 {
+	if code := Run([]string{"adopt", "sketch"}); code != 0 {
 		t.Fatalf("adopt exit=%d", code)
 	}
 	state, err := readAppState(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := state.Apps["nani"]
+	rec := state.Apps["sketch"]
 	if rec.BundleVersion != "1.1.19" || rec.BundleBuild != "1.1.19" || rec.BundleCDHash != "new-cdhash" || rec.BundleDigest == "" || rec.Previous == nil || rec.Previous.BundleVersion != "1.1.18" {
 		t.Fatalf("adopted record=%+v", rec)
 	}
@@ -177,10 +175,10 @@ func TestAdoptAppPinsVerifiedDiskVersionAndKeepsOnePreviousRoot(t *testing.T) {
 		t.Fatalf("new roots=%v", *newRoots)
 	}
 	roots := filepath.Join(home, ".local", "share", "nixmug", "apps", "roots")
-	if _, err := os.Lstat(filepath.Join(roots, "nani-"+rec.Previous.DMGSHA256)); err != nil {
+	if _, err := os.Lstat(filepath.Join(roots, "sketch-"+rec.Previous.DMGSHA256)); err != nil {
 		t.Fatalf("previous restore root not retained: %v", err)
 	}
-	if _, err := os.Lstat(filepath.Join(roots, "nani-"+strings.Repeat("b", 64))); !os.IsNotExist(err) {
+	if _, err := os.Lstat(filepath.Join(roots, "sketch-"+strings.Repeat("b", 64))); !os.IsNotExist(err) {
 		t.Fatalf("older previous root not rotated: %v", err)
 	}
 	data, err := os.ReadFile(statePath)
@@ -203,7 +201,7 @@ func TestAdoptAppReusesVerifiedPreviousRootAfterRestore(t *testing.T) {
 		}
 		return pin(dir, roots, d, file)
 	}
-	if code := adoptApp("nani"); code != 0 {
+	if code := adoptApp("sketch"); code != 0 {
 		t.Fatalf("first adopt exit=%d", code)
 	}
 	state, err := readAppState(statePath)
@@ -212,10 +210,10 @@ func TestAdoptAppReusesVerifiedPreviousRootAfterRestore(t *testing.T) {
 	}
 	// A restore swaps the two records and keeps both roots. The next
 	// in-app update puts the same verified newer bundle back on disk.
-	newer := state.Apps["nani"]
+	newer := state.Apps["sketch"]
 	older := *newer.Previous
 	newer.Previous, older.Previous = nil, &newer
-	state.Apps["nani"] = older
+	state.Apps["sketch"] = older
 	if err := writeAppState(statePath, state); err != nil {
 		t.Fatal(err)
 	}
@@ -230,15 +228,15 @@ func TestAdoptAppReusesVerifiedPreviousRootAfterRestore(t *testing.T) {
 		return verifyDMGIdentity(stored, d)
 	}
 	appStateWriter = func(string, appState) error { return errors.New("write failed") }
-	if code := adoptApp("nani"); code == 0 {
+	if code := adoptApp("sketch"); code == 0 {
 		t.Fatal("adopt unexpectedly succeeded when saving failed")
 	}
 	appStateWriter = writeAppState
-	if code := adoptApp("nani"); code != 0 || verified != 2 || len(*newRoots) != 1 {
+	if code := adoptApp("sketch"); code != 0 || verified != 2 || len(*newRoots) != 1 {
 		t.Fatalf("adopt exit=%d verified=%d roots=%v", code, verified, *newRoots)
 	}
 	state, err = readAppState(statePath)
-	active := state.Apps["nani"]
+	active := state.Apps["sketch"]
 	if err != nil || active.StorePath != newer.StorePath || active.Previous == nil || active.Previous.StorePath != older.StorePath {
 		t.Fatalf("unexpected history: %+v, %v", active, err)
 	}
@@ -252,14 +250,14 @@ func TestAdoptAppReusesVerifiedPreviousRootAfterRestore(t *testing.T) {
 
 func TestAdoptAppRejectsTamperedBundleAndKeepsRecordAndRoots(t *testing.T) {
 	_, installed, statePath, old, roots := setupAdoptFixture(t, false, false, true)
-	if code := Run([]string{"adopt", "nani"}); code == 0 {
+	if code := Run([]string{"adopt", "sketch"}); code == 0 {
 		t.Fatal("tampered candidate accepted")
 	}
 	state, err := readAppState(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Apps["nani"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
+	if state.Apps["sketch"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
 		t.Fatal("failed verification changed record or pinned a candidate")
 	}
 	if _, err := os.Stat(installed); err != nil {
@@ -269,14 +267,14 @@ func TestAdoptAppRejectsTamperedBundleAndKeepsRecordAndRoots(t *testing.T) {
 
 func TestAdoptAppPreservesOldRecordWhenStateWriteFails(t *testing.T) {
 	home, _, statePath, old, newRoots := setupAdoptFixture(t, false, true, false)
-	if code := Run([]string{"adopt", "nani"}); code == 0 {
+	if code := Run([]string{"adopt", "sketch"}); code == 0 {
 		t.Fatal("expected state write failure")
 	}
 	state, err := readAppState(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Apps["nani"].BundleVersion != old.BundleVersion {
+	if state.Apps["sketch"].BundleVersion != old.BundleVersion {
 		t.Fatal("old record was overwritten")
 	}
 	if len(*newRoots) != 1 {
@@ -286,7 +284,7 @@ func TestAdoptAppPreservesOldRecordWhenStateWriteFails(t *testing.T) {
 		t.Fatalf("failed adoption leaked root: %v", err)
 	}
 	roots := filepath.Join(home, ".local", "share", "nixmug", "apps", "roots")
-	if _, err := os.Lstat(filepath.Join(roots, "nani-"+old.DMGSHA256)); err != nil {
+	if _, err := os.Lstat(filepath.Join(roots, "sketch-"+old.DMGSHA256)); err != nil {
 		t.Fatalf("old root removed: %v", err)
 	}
 }
@@ -296,17 +294,17 @@ func TestAdoptAppPinFailurePreservesOldRestoreRoot(t *testing.T) {
 	appPinDistribution = func(string, string, Distribution, string) (Record, error) {
 		return Record{}, errors.New("simulated Nix root failure")
 	}
-	if code := Run([]string{"adopt", "nani"}); code == 0 {
+	if code := Run([]string{"adopt", "sketch"}); code == 0 {
 		t.Fatal("expected Nix pin failure")
 	}
 	state, err := readAppState(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Apps["nani"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
+	if state.Apps["sketch"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
 		t.Fatal("pin failure changed record or leaked a new root")
 	}
-	rootPath := filepath.Join(home, ".local", "share", "nixmug", "apps", "roots", "nani-"+old.DMGSHA256)
+	rootPath := filepath.Join(home, ".local", "share", "nixmug", "apps", "roots", "sketch-"+old.DMGSHA256)
 	if target, err := os.Readlink(rootPath); err != nil || target != old.StorePath {
 		t.Fatalf("old restore root changed: target=%q err=%v", target, err)
 	}
@@ -314,14 +312,14 @@ func TestAdoptAppPinFailurePreservesOldRestoreRoot(t *testing.T) {
 
 func TestAdoptAppNoopWhenDiskAndPinnedBundleMatch(t *testing.T) {
 	_, _, statePath, old, roots := setupAdoptFixture(t, true, false, false)
-	if code := Run([]string{"adopt", "nani"}); code != 0 {
+	if code := Run([]string{"adopt", "sketch"}); code != 0 {
 		t.Fatalf("no-op adopt exit=%d", code)
 	}
 	state, err := readAppState(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Apps["nani"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
+	if state.Apps["sketch"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
 		t.Fatal("no-op adoption changed record or roots")
 	}
 }
@@ -329,19 +327,19 @@ func TestAdoptAppNoopWhenDiskAndPinnedBundleMatch(t *testing.T) {
 func TestAdoptAppRejectsSameVersionDifferentContents(t *testing.T) {
 	_, _, statePath, old, roots := setupAdoptFixture(t, true, false, false)
 	appCandidateInspector = func(string, Record) (string, string, error) { return "new-cdhash", "different-content", nil }
-	if code := Run([]string{"adopt", "nani"}); code == 0 {
+	if code := Run([]string{"adopt", "sketch"}); code == 0 {
 		t.Fatal("same-version content difference accepted")
 	}
 	state, err := readAppState(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Apps["nani"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
+	if state.Apps["sketch"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
 		t.Fatal("same-version mismatch changed state")
 	}
 }
 
-func TestDownloadOfficialPacoDMGVerifiesEnclosureSignature(t *testing.T) {
+func TestDownloadOfficialNotesDMGVerifiesEnclosureSignature(t *testing.T) {
 	data := []byte("fake signed dmg")
 	pub, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
@@ -354,7 +352,7 @@ func TestDownloadOfficialPacoDMGVerifiesEnclosureSignature(t *testing.T) {
 	old := appSourceClientFactory
 	appSourceClientFactory = func() *http.Client { return client }
 	defer func() { appSourceClientFactory = old }()
-	candidate := appFeedCandidate{URL: "https://paco-assets.kiok.jp/releases/Paco-update.dmg", Size: int64(len(data)), SparklePublicKey: base64.StdEncoding.EncodeToString(pub), SparkleEd25519: base64.StdEncoding.EncodeToString(sig)}
+	candidate := appFeedCandidate{URL: "https://downloads.example.org/releases/Notes-update.dmg", Size: int64(len(data)), SparklePublicKey: base64.StdEncoding.EncodeToString(pub), SparkleEd25519: base64.StdEncoding.EncodeToString(sig)}
 	path := filepath.Join(t.TempDir(), "candidate.dmg")
 	if err := downloadOfficialAppDMG(candidate, path); err != nil {
 		t.Fatal(err)
@@ -378,14 +376,14 @@ func TestAdoptAppLockFailureDoesNotChangeState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer unlock()
-	if code := Run([]string{"adopt", "nani"}); code == 0 {
+	if code := Run([]string{"adopt", "sketch"}); code == 0 {
 		t.Fatal("expected lock failure")
 	}
 	state, err := readAppState(statePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.Apps["nani"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
+	if state.Apps["sketch"].BundleVersion != old.BundleVersion || len(*roots) != 0 {
 		t.Fatal("lock failure changed state")
 	}
 }
@@ -451,7 +449,7 @@ func TestAppStateKeepsUnknownFieldsAndPreviousVersion(t *testing.T) {
 
 func TestAdoptImportedElectronAppUsesTrustedUpdaterAndKeepsRestoreHistory(t *testing.T) {
 	home, _, statePath, old, _ := setupAdoptFixture(t, false, false, false)
-	// Turn the fixture into an imported app name that is absent from the built-in catalog.
+	// Turn the fixture into an imported app name that is absent from the personal catalog.
 	old.Name = "demo"
 	old.SourceKind = "direct-https"
 	old.Previous = nil
@@ -459,7 +457,7 @@ func TestAdoptImportedElectronAppUsesTrustedUpdaterAndKeepsRestoreHistory(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = os.Remove(filepath.Join(roots, "nani-"+old.DMGSHA256))
+	_ = os.Remove(filepath.Join(roots, "sketch-"+old.DMGSHA256))
 	if err := os.Symlink(old.StorePath, filepath.Join(roots, "demo-"+old.DMGSHA256)); err != nil {
 		t.Fatal(err)
 	}
@@ -517,7 +515,7 @@ func TestAdoptImportedElectronAppUsesTrustedUpdaterAndKeepsRestoreHistory(t *tes
 	if rec.SourceKind != "electron-update" || rec.BundleVersion != "1.1.19" || rec.Previous == nil || rec.Previous.BundleVersion != old.BundleVersion {
 		t.Fatalf("adopted app did not retain verified history: %+v", rec)
 	}
-	if _, err := os.Stat(filepath.Join(home, "Applications", "NixMug", "Nani.app")); err != nil {
+	if _, err := os.Stat(filepath.Join(home, "Applications", "NixMug", "Sketch.app")); err != nil {
 		t.Fatalf("existing app changed: %v", err)
 	}
 }

@@ -147,7 +147,7 @@ See which executable wins on `PATH`, which links lead to the same file, and what
 ## What can I manage?
 
 - **CLI tools** · Install, alias, upgrade, run, roll back, and remove [NixMug packages](docs/cli.md) for your user account or a [specific project](docs/project-management.md).
-- **Mac apps** · Install from the [catalog](apps/README.md), a compatible Cask, or a supported DMG or ZIP. Import an existing app in place and keep its verified restore archive in Nix. [Review in-app updates](docs/apps.md#after-an-in-app-update) before refreshing recovery records.
+- **Mac apps** · Install from your [optional catalog](apps/README.md), a compatible Cask, or a supported DMG or ZIP. Import an existing app in place and keep its verified restore archive in Nix. [Review in-app updates](docs/apps.md#after-an-in-app-update) before refreshing recovery records.
 - **Signed installers** · Preview a [PKG import](docs/apps.md#signed-macos-installers) against the installed app and its receipts. Save a matching recovery package with `mug pkg import ./Example.pkg --apply`.
 - **Mac App Store** · Track previously acquired apps by bundle ID. [Preview updates or reinstalls](docs/apps.md#mac-app-store) separately from local imports. Purchases and sign-in stay with Apple.
 - **User services** · [Track LaunchAgents](docs/cli.md#user-services), detect definition changes and preview session controls with `mug service`.

@@ -283,7 +283,7 @@ func adoptRelease(name, source string, expected *Record) int {
 	catalogFeed := ok && base.FeedURL != ""
 	if catalogFeed {
 		if err := base.validate(); err != nil {
-			console.Error("built-in distribution definition is invalid", err)
+			console.Error("catalog distribution definition is invalid", err)
 			return 1
 		}
 	}
@@ -331,7 +331,7 @@ func adoptRelease(name, source string, expected *Record) int {
 		return 1
 	}
 	if catalogFeed && (old.BundleID != base.BundleID || old.BundleName != base.BundleName || old.TeamID != base.SignatureTeamID || old.SparklePublicKey != base.SparklePublicKey) {
-		fmt.Fprintln(os.Stderr, "identifiers in the existing record and built-in distribution definition do not match")
+		fmt.Fprintln(os.Stderr, "identifiers in the existing record and catalog distribution definition do not match")
 		return 1
 	}
 	if _, err := os.Lstat(old.InstalledPath); err != nil {

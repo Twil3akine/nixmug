@@ -345,12 +345,10 @@ func readConfig(paths userPaths) (*userConfig, error) {
 	return parseConfig(data)
 }
 
-func configDirectory(paths userPaths, create bool) error {
+func ensureConfigDirectory(paths userPaths) error {
 	for _, path := range []string{filepath.Join(paths.Home, ".config"), filepath.Dir(configPath(paths))} {
-		if create {
-			if err := os.Mkdir(path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-				return err
-			}
+		if err := os.Mkdir(path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+			return err
 		}
 		if err := userdir.VerifyDirectory(path, false); err != nil {
 			return err

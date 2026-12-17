@@ -140,13 +140,18 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			continue
 		}
 		catalog, err := macapp.LoadCatalog()
-		entry, builtin := catalog[name]
-		if err != nil || builtin != (want == "catalog") {
+		entry, inCatalog := catalog[name]
+		if err != nil {
+			console.Error("Cannot read personal catalog", err)
+			failed = true
+			continue
+		}
+		if inCatalog != (want == "catalog") {
 			fmt.Fprintf(os.Stderr, "Cannot verify the requested %s source for %s.\n", want, name)
 			failed = true
 			continue
 		}
-		if builtin && existingApp(paths.Home, entry.BundleName) {
+		if inCatalog && existingApp(paths.Home, entry.BundleName) {
 			fmt.Fprintf(os.Stderr, "%s is already installed. Use mug app import with the existing path.\n", name)
 			failed = true
 			continue

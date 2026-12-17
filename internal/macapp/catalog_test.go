@@ -31,20 +31,21 @@ func TestAppDistributionRequiresVerifiableSourceAndIdentity(t *testing.T) {
 	}
 }
 
-func TestPacoCatalogDistributionAndSparkleSignature(t *testing.T) {
+func TestNotesCatalogDistributionAndSparkleSignature(t *testing.T) {
+	useTestCatalog(t)
 	catalog, err := LoadCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, ok := catalog["paco"]
+	d, ok := catalog["notes"]
 	if !ok {
-		t.Fatal("Paco distribution is missing")
+		t.Fatal("Notes distribution is missing")
 	}
 	if err := d.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if d.FeedKind != "sparkle" || d.FeedURL == "" || d.SignatureTeamID != "564X7RU5D4" || d.BundleID != "jp.kiok.paco" || d.SparklePublicKey != pacoPublicKey {
-		t.Fatalf("unexpected Paco distribution: %+v", d)
+	if d.FeedKind != "sparkle" || d.FeedURL == "" || d.SignatureTeamID != "ABCDE12345" || d.BundleID != "org.example.notes" || d.SparklePublicKey == "" {
+		t.Fatalf("unexpected Notes distribution: %+v", d)
 	}
 	data := []byte("signed fixture")
 	publicKey, privateKey, err := ed25519.GenerateKey(nil)
@@ -69,37 +70,39 @@ func TestPacoCatalogDistributionAndSparkleSignature(t *testing.T) {
 	}
 }
 
-func TestKagaminaHostCatalogDistribution(t *testing.T) {
+func TestStudioCatalogDistribution(t *testing.T) {
+	useTestCatalog(t)
 	catalog, err := LoadCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, ok := catalog["kagamina-host"]
+	d, ok := catalog["studio"]
 	if !ok {
-		t.Fatal("Kagamina Host distribution is missing")
+		t.Fatal("Studio distribution is missing")
 	}
 	if err := d.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if d.FeedURL != "" || d.BundleID != "org.kagamina.host" || !d.AdHocSignature || d.SignatureTeamID != "" {
-		t.Fatalf("unexpected Kagamina Host distribution: %+v", d)
+	if d.FeedURL != "" || d.BundleID != "org.example.studio" || !d.AdHocSignature || d.SignatureTeamID != "" {
+		t.Fatalf("unexpected Studio distribution: %+v", d)
 	}
 }
 
-func TestNaniCatalogDistribution(t *testing.T) {
+func TestSketchCatalogDistribution(t *testing.T) {
+	useTestCatalog(t)
 	catalog, err := LoadCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, ok := catalog["nani"]
+	d, ok := catalog["sketch"]
 	if !ok {
-		t.Fatal("Nani distribution is missing")
+		t.Fatal("Sketch distribution is missing")
 	}
 	if err := d.validate(); err != nil {
 		t.Fatal(err)
 	}
-	if d.FeedKind != "electron" || d.FeedURL == "" || d.SignatureTeamID != "564X7RU5D4" || d.BundleID != "jp.kiok.nani" {
-		t.Fatalf("unexpected Nani distribution: %+v", d)
+	if d.FeedKind != "electron" || d.FeedURL == "" || d.SignatureTeamID != "ABCDE12345" || d.BundleID != "org.example.sketch" {
+		t.Fatalf("unexpected Sketch distribution: %+v", d)
 	}
 }
 
@@ -117,5 +120,41 @@ func TestVerifyDMGIdentityChecksSizeAndHash(t *testing.T) {
 	d.DMGSHA256 = hex.EncodeToString(make([]byte, 32))
 	if err := verifyDMGIdentity(path, d); err == nil {
 		t.Fatal("expected hash mismatch")
+	}
+}
+
+func useTestCatalog(t *testing.T) {
+	t.Helper()
+	before := appCatalogFile
+	t.Cleanup(func() { appCatalogFile = before })
+	appCatalogFile = filepath.Join("testdata", "catalog.json")
+}
+
+func TestPersonalCatalogIsOptionalAndOwned(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if items, err := LoadCatalog(); err != nil || len(items) != 0 {
+		t.Fatalf("unexpected default catalog: %v %v", items, err)
+	}
+	data, err := os.ReadFile("testdata/catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".config", "nixmug")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "catalog.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if items, err := LoadCatalog(); err != nil || len(items) != 3 {
+		t.Fatalf("personal catalog: %v %v", items, err)
+	}
+	if err := os.Chmod(path, 0666); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCatalog(); err == nil {
+		t.Fatal("accepted writable catalog")
 	}
 }

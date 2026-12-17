@@ -164,23 +164,15 @@ func TestCatalogImportChecksAndPreservesPublishedSignatures(t *testing.T) {
 }
 
 func TestResolveImportSourceUsesUniqueExactBundleNameFromCatalog(t *testing.T) {
-	oldFile, oldIndex := appCatalogFile, appCaskIndexFetcher
-	t.Cleanup(func() { appCatalogFile, appCaskIndexFetcher = oldFile, oldIndex })
-	data, err := json.Marshal([]Distribution{{Name: "example", BundleName: "Example.app"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "catalog.json")
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	appCatalogFile = path
+	useTestCatalog(t)
+	oldIndex := appCaskIndexFetcher
+	t.Cleanup(func() { appCaskIndexFetcher = oldIndex })
 	appCaskIndexFetcher = func() (map[string]json.RawMessage, error) {
 		t.Fatal("unique catalog entry should avoid broad Cask search")
 		return nil, nil
 	}
-	source, err := resolveImportSource("/Applications/Example.app")
-	if err != nil || source != "catalog:example" {
+	source, err := resolveImportSource("/Applications/Sketch.app")
+	if err != nil || source != "catalog:sketch" {
 		t.Fatalf("source=%q err=%v", source, err)
 	}
 }

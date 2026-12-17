@@ -15,9 +15,10 @@ const oldTestCDHash = "1111111111111111111111111111111111111111"
 const diskTestCDHash = "2222222222222222222222222222222222222222"
 
 func TestAppListSeparatesManagedRecordsFromCatalog(t *testing.T) {
-	oldOS, oldArch, oldCatalog := appOS, appArch, appCatalogFile
-	t.Cleanup(func() { appOS, appArch, appCatalogFile = oldOS, oldArch, oldCatalog })
-	appOS, appArch, appCatalogFile = "darwin", "arm64", ""
+	oldOS, oldArch := appOS, appArch
+	t.Cleanup(func() { appOS, appArch = oldOS, oldArch })
+	appOS, appArch = "darwin", "arm64"
+	useTestCatalog(t)
 	t.Setenv("HOME", t.TempDir())
 	dir, _, _, err := appStatePaths()
 	if err != nil {
@@ -40,8 +41,8 @@ func TestAppListSeparatesManagedRecordsFromCatalog(t *testing.T) {
 		return code, string(data)
 	}
 	code, out := run()
-	records, catalog, ok := strings.Cut(out, "Built-in catalog (")
-	if code != 0 || !ok || strings.TrimSpace(records) != "Managed apps (0)" || !strings.Contains(catalog, "paco") {
+	records, catalog, ok := strings.Cut(out, "Personal catalog (")
+	if code != 0 || !ok || strings.TrimSpace(records) != "Managed apps (0)" || !strings.Contains(catalog, "notes") {
 		t.Fatalf("catalog was mixed with installed apps: %d %q", code, out)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
@@ -53,7 +54,7 @@ func TestAppListSeparatesManagedRecordsFromCatalog(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "apps.json"), []byte("incomplete"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if code, out := run(); code != 1 || strings.Contains(out, "Managed apps (0)") || !strings.Contains(out, "Built-in catalog") {
+	if code, out := run(); code != 1 || strings.Contains(out, "Managed apps (0)") || !strings.Contains(out, "Personal catalog") {
 		t.Fatalf("unreadable records reported as empty: %d %q", code, out)
 	}
 }
@@ -274,26 +275,26 @@ func TestAuditDoesNotRecommendAdoptForOtherPathProcessWhenDiskMatches(t *testing
 	appOS, appArch = "darwin", "arm64"
 	dir := filepath.Join(home, ".local", "share", "nixmug", "apps")
 	dest := filepath.Join(home, "Applications", "NixMug")
-	path := filepath.Join(dest, "Nani.app")
+	path := filepath.Join(dest, "Sketch.app")
 	if err := os.MkdirAll(path, 0700); err != nil {
 		t.Fatal(err)
 	}
-	rec := Record{Name: "nani", BundleName: "Nani.app", SourceURL: "https://example.invalid/nani.dmg", Version: "1.0", BundleVersion: "1.0", BundleBuild: "10", BundleID: "jp.example.nani", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("a", 64), DMGSize: 1, StorePath: "/nix/store/fake", InstalledPath: path, BundleCDHash: oldTestCDHash}
+	rec := Record{Name: "sketch", BundleName: "Sketch.app", SourceURL: "https://example.invalid/sketch.dmg", Version: "1.0", BundleVersion: "1.0", BundleBuild: "10", BundleID: "jp.example.sketch", MinimumOS: "13.0", AdHoc: true, Architectures: []string{"arm64"}, DMGSHA256: strings.Repeat("a", 64), DMGSize: 1, StorePath: "/nix/store/fake", InstalledPath: path, BundleCDHash: oldTestCDHash}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeAppState(filepath.Join(dir, "apps.json"), appState{Version: 1, Apps: map[string]Record{"nani": rec}}); err != nil {
+	if err := writeAppState(filepath.Join(dir, "apps.json"), appState{Version: 1, Apps: map[string]Record{"sketch": rec}}); err != nil {
 		t.Fatal(err)
 	}
 	appToolRunner = func(name string, args ...string) (string, error) {
 		switch name {
 		case "plutil":
-			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"jp.example.nani","CFBundleShortVersionString":"1.0","CFBundleVersion":"10","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"nani"}`, nil
+			return `{"CFBundlePackageType":"APPL","CFBundleIdentifier":"jp.example.sketch","CFBundleShortVersionString":"1.0","CFBundleVersion":"10","LSMinimumSystemVersion":"13.0","CFBundleExecutable":"sketch"}`, nil
 		case "lipo":
 			return "arm64", nil
 		case "codesign":
 			if args[0] == "-dv" {
-				return "Identifier=jp.example.nani\nTeamIdentifier=not set\nSignature=adhoc\nCDHash=" + oldTestCDHash + "\n", nil
+				return "Identifier=jp.example.sketch\nTeamIdentifier=not set\nSignature=adhoc\nCDHash=" + oldTestCDHash + "\n", nil
 			}
 			return "", nil
 		default:
@@ -303,7 +304,7 @@ func TestAuditDoesNotRecommendAdoptForOtherPathProcessWhenDiskMatches(t *testing
 	}
 	appRunningCode = func(string) (macos.RunningCode, error) {
 		other := filepath.Join(home, "Other.app")
-		return macos.RunningCode{Found: true, PID: 77, BundlePath: other, ExecutablePath: filepath.Join(other, "Contents", "MacOS", "nani"), Identifier: rec.BundleID, CDHash: oldTestCDHash}, nil
+		return macos.RunningCode{Found: true, PID: 77, BundlePath: other, ExecutablePath: filepath.Join(other, "Contents", "MacOS", "sketch"), Identifier: rec.BundleID, CDHash: oldTestCDHash}, nil
 	}
 	oldOut := os.Stdout
 	rd, wr, err := os.Pipe()
@@ -320,7 +321,7 @@ func TestAuditDoesNotRecommendAdoptForOtherPathProcessWhenDiskMatches(t *testing
 	if !strings.Contains(out.String(), "on disk=matches Nix record") || !strings.Contains(out.String(), "You cannot adopt a process running from another path") {
 		t.Fatalf("audit output: %s", out.String())
 	}
-	if strings.Contains(out.String(), "mug app adopt nani") {
+	if strings.Contains(out.String(), "mug app adopt sketch") {
 		t.Fatalf("audit recommended adopt for a different-path process: %s", out.String())
 	}
 }

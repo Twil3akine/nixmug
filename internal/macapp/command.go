@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 
-	"nixmug/apps"
 	"nixmug/internal/console"
+	"nixmug/internal/userdir"
 )
 
 // Run handles the arguments following the app subcommand.
@@ -83,12 +83,19 @@ feed. Without a feed it can check a direct versioned URL or --from archive.`)
 	}
 }
 
-// LoadCatalog reads and validates the built-in app definitions.
+// LoadCatalog reads and validates optional per-user app definitions.
 func LoadCatalog() (map[string]Distribution, error) {
 	var data []byte
 	var err error
 	if appCatalogFile == "" {
-		data, err = apps.ReadCatalog()
+		home, homeErr := os.UserHomeDir()
+		if homeErr != nil {
+			return nil, homeErr
+		}
+		data, err = userdir.ReadConfig(home, "catalog.json")
+		if data == nil && err == nil {
+			return map[string]Distribution{}, nil
+		}
 	} else {
 		data, err = os.ReadFile(appCatalogFile)
 	}
@@ -99,8 +106,14 @@ func LoadCatalog() (map[string]Distribution, error) {
 	if err := json.Unmarshal(data, &entries); err != nil {
 		return nil, fmt.Errorf("cannot parse app distribution definitions: %w", err)
 	}
+	if entries == nil {
+		return nil, fmt.Errorf("catalog.json must contain an array")
+	}
 	out := make(map[string]Distribution, len(entries))
 	for _, entry := range entries {
+		if err := entry.validate(); err != nil {
+			return nil, fmt.Errorf("invalid app definition %q: %w", entry.Name, err)
+		}
 		if _, ok := out[entry.Name]; ok {
 			return nil, fmt.Errorf("duplicate app definition: %s", entry.Name)
 		}
@@ -120,16 +133,13 @@ func listApps() int {
 	}
 	sort.Strings(names)
 	code := auditManagedApps(true, nil)
-	fmt.Printf("\nBuilt-in catalog (%d)\n", len(names))
 	if len(names) == 0 {
-		fmt.Println("No app definitions are available. Verify the official source and artifact before adding an entry to apps/catalog.json.")
 		return code
 	}
+	fmt.Printf("\nPersonal catalog (%d)\n", len(names))
 	for _, n := range names {
 		d := catalog[n]
-		if err := d.validate(); err != nil {
-			fmt.Printf("%s: unverified (%v)\n", n, err)
-		} else if d.FeedURL != "" {
+		if d.FeedURL != "" {
 			fmt.Printf("  %s  latest stable (%s)\n", n, d.FeedKind)
 		} else {
 			fmt.Printf("  %s  %s\n", n, d.Version)

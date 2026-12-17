@@ -4,21 +4,19 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/BurntSushi/toml"
 
 	"nixmug/internal/userdir"
 )
 
-const maxConfigSize = 1 << 20
+const maxConfigSize = userdir.MaxConfigSize
 
 // Remove only the selected provider value. Keep comments, ordering, other
 // tables and multiline formatting, and verify the whole parsed document.
@@ -68,43 +66,7 @@ func (cfg *userConfig) withoutCask(token string) (*userConfig, error) {
 }
 
 func readConfigFile(paths userPaths) ([]byte, error) {
-	if _, err := os.Lstat(configPath(paths)); errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err := configDirectory(paths, false); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	path := configPath(paths)
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0022 != 0 {
-		return nil, errors.New("config.toml must be a regular file writable only by its owner")
-	}
-	if err := userdir.VerifyFileOwner(info, path); err != nil {
-		return nil, err
-	}
-
-	data, err := io.ReadAll(io.LimitReader(f, maxConfigSize+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxConfigSize {
-		return nil, errors.New("config.toml exceeds 1 MiB")
-	}
-	return data, nil
+	return userdir.ReadConfig(paths.Home, "config.toml")
 }
 
 // A nil before means create exclusively. An editor may have saved during a build.
@@ -112,7 +74,7 @@ func writeConfig(paths userPaths, before, after []byte) error {
 	if len(after) > maxConfigSize {
 		return errors.New("config.toml exceeds 1 MiB")
 	}
-	if err := configDirectory(paths, true); err != nil {
+	if err := ensureConfigDirectory(paths); err != nil {
 		return err
 	}
 	return writeCheckedFile(configPath(paths), before, after, func() ([]byte, error) { return readConfigFile(paths) })

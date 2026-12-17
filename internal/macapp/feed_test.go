@@ -13,33 +13,33 @@ import (
 	"nixmug/internal/cask"
 )
 
-func TestNaniFeedFindsOnlyDMGAndKeepsPublishedHash(t *testing.T) {
-	d := Distribution{FeedURL: "https://nani-desktop.kiok.jp/artifacts/latest-mac.yml", FeedKind: "electron"}
-	f := []byte("version: 1.1.18\nfiles:\n  - url: Nani-1.1.18-arm64-mac.zip\n    sha512: /WQHSVUaPFWB5yjFRpPtR5RCad6r5kv91oOQF93O2372xJ2nR9bEp91uITGZrxkhMp96k/oGmXs/YZih1dSSkQ==\n    size: 123849199\n  - url: nani-1.1.18.dmg\n    sha512: hNL39xAoimL/HhiQP4O0YiNdVuUWsGOnYMLa6wW0PjnDsj4K5BQONF4KceiDv5wFnkyxaNNK73GwC/1REXuxEA==\n    size: 129187379\npath: Nani-1.1.18-arm64-mac.zip\nsha512: /WQHSVUaPFWB5yjFRpPtR5RCad6r5kv91oOQF93O2372xJ2nR9bEp91uITGZrxkhMp96k/oGmXs/YZih1dSSkQ==\n")
+func TestSketchFeedFindsOnlyDMGAndKeepsPublishedHash(t *testing.T) {
+	d := Distribution{FeedURL: "https://updates.example.org/artifacts/latest-mac.yml", FeedKind: "electron"}
+	f := []byte("version: 1.1.18\nfiles:\n  - url: Sketch-1.1.18-arm64-mac.zip\n    sha512: AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QA==\n    size: 3072\n  - url: sketch-1.1.18.dmg\n    sha512: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw==\n    size: 4096\npath: Sketch-1.1.18-arm64-mac.zip\nsha512: AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4/QA==\n")
 	c, err := d.catalogArtifact("1.1.18", "1.1.18", f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.URL != "https://nani-desktop.kiok.jp/artifacts/nani-1.1.18.dmg" || c.Size != 129187379 || c.SHA512 == "" || c.SHA256 != "" || c.Verified {
+	if c.URL != "https://updates.example.org/artifacts/sketch-1.1.18.dmg" || c.Size != 4096 || c.SHA512 == "" || c.SHA256 != "" || c.Verified {
 		t.Fatalf("candidate=%+v", c)
 	}
 }
 
-func TestPacoFeedRequiresValidSignatureAndUniqueEnclosure(t *testing.T) {
+func TestNotesFeedRequiresValidSignatureAndUniqueEnclosure(t *testing.T) {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := Distribution{FeedURL: "https://paco-assets.kiok.jp/appcast.xml", FeedKind: "sparkle"}
+	d := Distribution{FeedURL: "https://downloads.example.org/appcast.xml", FeedKind: "sparkle"}
 	d.SparklePublicKey = base64.StdEncoding.EncodeToString(pub)
-	body := []byte(`<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item><sparkle:version>12</sparkle:version><sparkle:shortVersionString>1.0.2</sparkle:shortVersionString><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="releases/Paco-1.0.2-12.dmg" length="10" sparkle:edSignature="` + base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize)) + `"/></item></channel></rss>`)
+	body := []byte(`<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item><sparkle:version>12</sparkle:version><sparkle:shortVersionString>1.0.2</sparkle:shortVersionString><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements><enclosure url="releases/Notes-1.0.2-12.dmg" length="10" sparkle:edSignature="` + base64.StdEncoding.EncodeToString(make([]byte, ed25519.SignatureSize)) + `"/></item></channel></rss>`)
 	sig := ed25519.Sign(priv, body)
 	feed := append(append([]byte(nil), body...), []byte("<!-- sparkle-signatures:\nedSignature: "+base64.StdEncoding.EncodeToString(sig)+"\nlength: "+strconv.Itoa(len(body))+"\n-->\n")...)
 	c, err := d.catalogArtifact("1.0.2", "12", feed)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.URL != "https://paco-assets.kiok.jp/releases/Paco-1.0.2-12.dmg" || c.Size != 10 || c.SparkleEd25519 == "" {
+	if c.URL != "https://downloads.example.org/releases/Notes-1.0.2-12.dmg" || c.Size != 10 || c.SparkleEd25519 == "" {
 		t.Fatalf("candidate=%+v", c)
 	}
 	feed[0] ^= 1
@@ -49,8 +49,8 @@ func TestPacoFeedRequiresValidSignatureAndUniqueEnclosure(t *testing.T) {
 }
 
 func TestFeedRejectsAmbiguousOrMismatchedMetadata(t *testing.T) {
-	d := Distribution{FeedURL: "https://nani-desktop.kiok.jp/artifacts/latest-mac.yml", FeedKind: "electron"}
-	f := []byte("version: 1.1.18\nfiles:\n  - url: one.dmg\n    sha512: hNL39xAoimL/HhiQP4O0YiNdVuUWsGOnYMLa6wW0PjnDsj4K5BQONF4KceiDv5wFnkyxaNNK73GwC/1REXuxEA==\n    size: 12\n  - url: two.dmg\n    sha512: hNL39xAoimL/HhiQP4O0YiNdVuUWsGOnYMLa6wW0PjnDsj4K5BQONF4KceiDv5wFnkyxaNNK73GwC/1REXuxEA==\n    size: 12\n")
+	d := Distribution{FeedURL: "https://updates.example.org/artifacts/latest-mac.yml", FeedKind: "electron"}
+	f := []byte("version: 1.1.18\nfiles:\n  - url: one.dmg\n    sha512: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw==\n    size: 12\n  - url: two.dmg\n    sha512: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+Pw==\n    size: 12\n")
 	if _, err := d.catalogArtifact("1.1.17", "1.1.18", f); err == nil {
 		t.Fatal("version mismatch was accepted")
 	}
