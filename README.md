@@ -36,9 +36,9 @@ The new `node22` command follows the 22.x series. Your existing `node`, `npm`, a
 
 ## Quick start
 
-**Apple Silicon Mac** · The [release installer](https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) downloads a prebuilt binary and checks its SHA-256. You can start without Git, Go or Nix.
+**Apple Silicon Mac · macOS 13 or later** · The [release installer](https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) downloads a prebuilt binary and checks its SHA-256. You can start without Git, Go or Nix.
 
-> The first binary release is pending. Until it is available, use the [source installation guide](docs/cli.md#install-from-a-checkout).
+For a private repository, use the [authenticated download](docs/cli.md#install-a-release). The following shortcut requires public access to the release assets.
 
 ```sh
 sh -c 'script=$(curl -qfsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) && test -n "$script" && sh -c "$script"'

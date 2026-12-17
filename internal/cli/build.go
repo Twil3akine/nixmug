@@ -6,7 +6,7 @@ import (
 )
 
 // Source archives and older Go toolchains can lack a VCS-derived version.
-const sourceVersion = "v0.2.0"
+const sourceVersion = "v0.3.0"
 
 // Release builds can set this with -ldflags "-X nixmug/internal/cli.releaseVersion=TAG".
 var releaseVersion string

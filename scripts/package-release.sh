@@ -10,6 +10,11 @@ mkdir -m 700 "$1"
 out=$(CDPATH='' cd "$1" && pwd -P)
 cd "$root"
 asset=nixmug-darwin-arm64
+goroot=$(GOWORK=off go env GOROOT)
+# Use the same deployment target for cached cgo objects and the final link.
+export MACOSX_DEPLOYMENT_TARGET=13.0
+export CGO_CFLAGS="-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
+export CGO_LDFLAGS="-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
 # Keep VCS metadata so a test build between tags still reports "untagged".
 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 GOWORK=off go build -trimpath -o "$out/$asset" .
 codesign --verify "$out/$asset"
@@ -23,5 +28,12 @@ sed -e "s/^release_tag=''$/release_tag='$version'/" \
     -e "s/^release_sha256=''$/release_sha256='${digest%% *}'/" \
     "$root/install.sh" > install.sh
 grep -Fxq "release_sha256='${digest%% *}'" install.sh
-shasum -a 256 "$asset" install.sh > SHA256SUMS
+{
+  cat "$root/LICENSE"
+  printf '\n'
+  cat "$root/THIRD_PARTY_NOTICES.md"
+  printf '\n## Go runtime and standard library\n\n'
+  cat "$goroot/LICENSE"
+} > NOTICES.txt
+shasum -a 256 "$asset" install.sh NOTICES.txt > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
