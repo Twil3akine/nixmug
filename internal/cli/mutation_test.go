@@ -62,7 +62,7 @@ func TestCommandHelpDoesNotNeedAHome(t *testing.T) {
 	h := newMugHarness(t)
 	h.setenv(t, "HOME", "")
 	dir := t.TempDir()
-	for _, cmd := range strings.Fields("add app backup config doctor export hook import install list migrate pkg remove rollback run service setup store sync update upgrade version --project") {
+	for _, cmd := range strings.Fields("add app backup completion config doctor export hook import install list migrate pkg remove rollback run search service setup store sync update upgrade version --project") {
 		code, out, err := h.invoke(t, dir, "help", cmd)
 		if code != 0 || err != "" || out == "" {
 			t.Errorf("help %s: %d %q %s", cmd, code, out, err)
@@ -83,6 +83,9 @@ func TestPackageAndCommandTargetTheSameRecord(t *testing.T) {
 		return out
 	}
 	if out := run("add", "ripgrep", "nodejs"); !strings.Contains(out, "→  rg") || strings.Contains(out, revOne[:7]) {
+		t.Fatal(out)
+	}
+	if out := run("completion", "--targets", "cli"); !strings.Contains(out, "rg\tripgrep\n") {
 		t.Fatal(out)
 	}
 	if a, b := run("doctor", "rg"), run("doctor", "ripgrep"); a != b {

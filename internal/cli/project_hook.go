@@ -31,7 +31,7 @@ func projectHook(args []string) int {
 	hook, quoted := posixHook, console.ShellQuote(exe)
 	if args[0] == "fish" {
 		hook = fishHook
-		quoted = "'" + strings.NewReplacer("\\", "\\\\", "'", "\\'").Replace(exe) + "'"
+		quoted = fishQuote(exe)
 	}
 	fmt.Print(strings.ReplaceAll(hook, "@MUG@", quoted))
 	return 0

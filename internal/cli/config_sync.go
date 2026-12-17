@@ -41,6 +41,7 @@ func previewSync(requireFile bool) int {
 				return 1
 			}
 		}
+		fmt.Println(paths.scope())
 		fmt.Printf("No config.toml. Run mug config init to declare your %d locked packages.\n", len(state.Packages))
 		if requireFile {
 			return 1
@@ -53,7 +54,7 @@ func previewSync(requireFile bool) int {
 
 func syncConfigured(paths userPaths, state lockState, preview bool) int {
 	cfg := paths.config
-	fmt.Println(configPath(paths))
+	fmt.Println("User  " + configPath(paths))
 	var missing []installRequest
 	var changes []installRequest
 	var repair []string

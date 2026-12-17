@@ -117,6 +117,7 @@ func projectCommand(args []string) int {
 		}
 		return installRequests(paths, state, requests, false)
 	case "doctor":
+		fmt.Println(paths.scope())
 		fmt.Printf("Project ready. %d packages, %d environment variables.\n", len(state.Packages), len(paths.config.env))
 		return 0
 	case "update":

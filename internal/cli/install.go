@@ -154,7 +154,9 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 			if buildErr != nil {
 				console.Error("Failed to install "+name, buildErr)
 				failed = true
-				retryNames = append(retryNames, retry)
+				if !errors.Is(buildErr, errMissingPackage) {
+					retryNames = append(retryNames, retry)
+				}
 				continue
 			}
 		}

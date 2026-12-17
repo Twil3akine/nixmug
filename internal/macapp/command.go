@@ -16,7 +16,8 @@ import (
 func Run(args []string) int {
 	if len(args) == 0 || args[0] == "help" {
 		fmt.Println(`Manage macOS apps
-  mug app list [-v] [NAME...]          Show apps and local copies, add -v for checks
+  mug app list [-v] [NAME...]         Show apps and local copies, add -v for checks
+  mug remove NAME [--dry-run]         Move a managed app to the Trash and unregister it
   mug app install NAME                Use a catalog name or supported Cask token
   mug app install ./Example.dmg       Verify and install a local DMG or ZIP
   mug app install https://example.org/Example.dmg

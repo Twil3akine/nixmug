@@ -98,7 +98,7 @@ func printPackageSummary(out io.Writer, paths userPaths, state lockState, names 
 		fmt.Fprintln(table)
 	}
 	table.Flush()
-	fmt.Fprintf(out, "\nPackages: %d  Commands: %d  ·  Details: mug list -v [NAME]\n", len(names), total)
+	fmt.Fprintf(out, "\nPackages: %d  Commands: %d  ·  User  ·  Details: mug list -v [NAME]\n", len(names), total)
 }
 
 func (record packageRecord) listVersion() string {

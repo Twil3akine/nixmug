@@ -57,12 +57,15 @@ func (app managedApp) label() string {
 	}
 }
 
-func appKeys(title, id string) []string {
-	keys := []string{title, title + ".app", id, snapshotName(title+".app", id)}
+func appShortName(title string) string {
 	if words := strings.Fields(title); len(words) > 1 && len(words[0]) > 1 {
-		keys = append(keys, words[0])
+		return strings.ToLower(words[0])
 	}
-	return keys
+	return ""
+}
+
+func appKeys(title, id string) []string {
+	return []string{title, title + ".app", id, snapshotName(title+".app", id), appShortName(title)}
 }
 
 func validAppFilter(s string) bool {

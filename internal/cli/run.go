@@ -34,6 +34,10 @@ func Run(args []string) int {
 	switch args[0] {
 	case "--project":
 		return projectCommand(args[1:])
+	case "search":
+		return searchPackages(args[1:])
+	case "completion":
+		return completionCommand(args[1:])
 	case "hook":
 		return projectHook(args[1:])
 	case "version", "--version", "-V":

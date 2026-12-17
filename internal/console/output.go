@@ -19,7 +19,7 @@ const Overview = `NixMug · CLI tools and Mac apps
   mug sync --dry-run     Preview changes from config.toml
   mug doctor             Check this terminal, installed apps and recovery records
 
-Try mug add ripgrep fd or mug doctor codex.
+Try mug add ripgrep fd or mug doctor rg.
 Run mug help for all commands, including setup, migration and export.
 `
 
@@ -28,12 +28,14 @@ const Usage = `NixMug manages CLI tools with Nix and checks for updates across y
 Use mug or nixmug. Both commands use the same per-user package records.
 
 Inspect software
-  mug list [NAME...]                    Show managed packages, versions and commands
+  mug search QUERY                      Find packages in your Nix channel
+  mug list [NAME...]                    Show managed tools, Mac apps and versions
   mug list --verbose [NAME...]          Show revisions and every PATH candidate (-v)
   mug list --all [--json] [NAME...]     Include other sources on this Mac
   mug doctor [--json]                   Check local packages, apps and recovery records
-  mug doctor COMMAND                    Find the executable selected by PATH
+  mug doctor NAME                       Check a package or command on PATH
   mug version                           Show the NixMug version and build
+  mug completion fish                   Print fish completions for mug and nixmug
   mug update [--all | NAME...]          Check for updates without applying them
              [--offline | --registries] [--json]
 
@@ -56,7 +58,7 @@ Manage CLI tools
                           [NAME...]     Optionally select entries by name
   mug run NAME [ARGS...]                Run the recorded package through Nix
   mug remove NAME... [--dry-run]        Remove CLI tools or move apps to Trash
-  mug remove --app | --cli NAME...      Choose when both share a name
+  mug remove [--app | --cli] NAME...    Choose when both share a name
   mug migrate COMMAND                   Preview a switch from global npm to NixMug
   mug migrate --brew [NAME...]          Preview Homebrew transfers, add --apply to confirm
   mug migrate --home-manager [OPTIONS]  Retire matching CLI entries after import
@@ -83,8 +85,8 @@ Manage macOS apps
   mug service help                      Inspect or manage user LaunchAgents
 
 Examples
-  mug doctor codex
-  mug update codex rg
+  mug doctor rg
+  mug update fd rg
   mug add nodejs@22 --as node22
   mug upgrade ripgrep fd
 

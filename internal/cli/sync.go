@@ -29,6 +29,7 @@ func syncPackages() int {
 	if paths.config != nil {
 		return syncConfigured(paths, state, false)
 	}
+	fmt.Println(paths.scope())
 	return rebuildPackages(paths, &state, sortedNames(state.Packages))
 }
 

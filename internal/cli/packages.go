@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
@@ -52,6 +53,42 @@ func buildPackageAt(paths userPaths, name, rev, rootName, expectedOutput string)
 	return buildPackageAtAttribute(paths, name, name, rev, rootName, expectedOutput)
 }
 
+// Keep normal download and build progress visible while translating just
+// the missing-package diagnostic from Nix.
+func runNixBuild(cmd *exec.Cmd, attribute string) error {
+	cmd.Stdout = os.Stdout
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("cannot start nix build: %w", err)
+	}
+	reader := bufio.NewReader(stderr)
+	missing, suggestion := false, ""
+	for {
+		line, err := reader.ReadString('\n')
+		switch {
+		case strings.Contains(line, "error: flake ") && strings.Contains(line, "does not provide attribute"):
+			missing = true
+		case missing && strings.HasPrefix(strings.TrimSpace(line), "Did you mean "):
+			suggestion = strings.TrimSpace(line)
+		default:
+			fmt.Fprint(os.Stderr, line)
+		}
+		if err != nil {
+			break
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		if missing {
+			return missingPackage(attribute, suggestion)
+		}
+		return fmt.Errorf("nix build failed: %w", err)
+	}
+	return nil
+}
+
 func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, expectedOutput string) (packageRecord, error) {
 	if !validPackageName(name) || !nix.ValidRevision(rev) {
 		return packageRecord{}, errors.New("invalid package name or revision")
@@ -89,13 +126,8 @@ func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, ex
 		}
 	}
 	cmd := nix.Command("build", "--out-link", root, "github:NixOS/nixpkgs/"+rev+"#"+attribute)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
-			return packageRecord{}, fmt.Errorf("nix command not found: %w", err)
-		}
-		return packageRecord{}, fmt.Errorf("nix build failed: %w", err)
+	if err := runNixBuild(cmd, attribute); err != nil {
+		return packageRecord{}, err
 	}
 	for _, suffix := range []string{"-man", "-doc", "-info", "-dev"} {
 		// Only remove auxiliary links created for this build. The CLI
