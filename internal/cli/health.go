@@ -60,6 +60,7 @@ func doctorAll(asJSON bool) int {
 		}
 	}
 	report.Issues = append(report.Issues, archiveProblems(paths, cfg)...)
+	report.inspectConfigBackup(paths)
 	if asJSON {
 		if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
 			return 1
@@ -84,6 +85,29 @@ func doctorAll(asJSON bool) int {
 		}
 	}
 	return exitCode(len(report.Issues) > 0)
+}
+
+func (r *healthReport) inspectConfigBackup(paths userPaths) {
+	store := backupStore(paths)
+	versions, err := store.History()
+	if err != nil {
+		r.Issues = append(r.Issues, "Cannot read backup history. Check mug backup list.")
+		return
+	}
+	for _, v := range versions {
+		if v.Name != "config" {
+			continue
+		}
+		g, err := store.Load(v.Name, v.ID)
+		if err != nil || store.Verify(g) != nil {
+			r.Issues = append(r.Issues, "Cannot verify the latest configuration backup. Run mug backup verify config.")
+		} else if notice, err := configDifference(paths, g); err != nil {
+			r.Issues = append(r.Issues, "Cannot compare current configuration. Run mug backup verify config -v.")
+		} else if notice != "" {
+			r.Review = append(r.Review, notice)
+		}
+		return
+	}
 }
 
 func (r *healthReport) inspectCLI(paths userPaths, state lockState, cfg *userConfig) {

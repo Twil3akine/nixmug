@@ -8,14 +8,14 @@ Use `mug version` to see the version and the first eight characters of the Git c
 
 ## Install a release
 
-The [v0.7.2 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.7.2) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v0.7.3 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.7.3) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
 The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
 
 ```sh
-mkdir nixmug-v0.7.2 &&
-cd nixmug-v0.7.2 &&
-gh release download v0.7.2 --repo Twil3akine/nixmug
+mkdir nixmug-v0.7.3 &&
+cd nixmug-v0.7.3 &&
+gh release download v0.7.3 --repo Twil3akine/nixmug
 ```
 
 If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
@@ -364,7 +364,20 @@ mug backup prune --keep 3
 
 Files with identical contents share storage under
 `~/.local/share/nixmug/backups`. An unchanged set of files reuses its
-generation. To restore a specific generation, find its ID with `mug backup list -v`
+generation and moves it to the front of its group. If you save A, then B,
+then A again, the default configuration restore selects A and
+`mug backup prune --keep 1` proposes removing B. Older releases did not
+record repeat saves. Before pruning after an upgrade, review the current
+files and save the configuration you want to keep again.
+
+When a configuration backup exists, `mug doctor` reports unsaved changes
+under Review. `mug backup verify config` checks each stored generation and
+compares current files with the most recent save. The count of verified
+generations covers stored data only. Verification exits with status 1 for
+a failed check or a live difference. Add `-v` to see which files changed.
+Check unexpected removals before saving a new generation.
+
+To restore a specific generation, find its ID with `mug backup list -v`
 and add `--generation ID` to `restore`. The output directory must be new. Review restored files before
 merging them, especially machine-specific paths and Nix roots.
 

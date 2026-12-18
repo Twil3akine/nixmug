@@ -285,9 +285,12 @@ func (s Store) Save(name string, inputs []Input) (string, error) {
 		return "", err
 	}
 	path := s.manifest(name, id)
+	reuse := false
 	if _, err := os.Lstat(path); err == nil {
-		_, err := s.Load(name, id)
-		return id, err
+		if _, err := s.Load(name, id); err != nil {
+			return "", err
+		}
+		reuse = true
 	} else if !os.IsNotExist(err) {
 		return "", err
 	}
@@ -300,7 +303,17 @@ func (s Store) Save(name string, inputs []Input) (string, error) {
 	if err = errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
 		return "", err
 	}
-	if err := macos.PublishNoReplace(tmp.Name(), path); err != nil {
+	if err := s.orderManifest(name, tmp.Name()); err != nil {
+		return "", err
+	}
+	// Re-publish only a verified identical manifest. Objects and IDs stay
+	// unchanged, while History sees this save as the newest one.
+	if reuse {
+		err = os.Rename(tmp.Name(), path)
+	} else {
+		err = macos.PublishNoReplace(tmp.Name(), path)
+	}
+	if err != nil {
 		return "", err
 	}
 	return id, nil

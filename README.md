@@ -1,7 +1,7 @@
 # ![NixMug](docs/assets/banner.png)
 
 <p align="center">
-  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.7.2"><img alt="Release v0.7.2" src="https://img.shields.io/badge/release-v0.7.2-2563EB?style=flat&amp;labelColor=152747"></a>
+  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.7.3"><img alt="Release v0.7.3" src="https://img.shields.io/badge/release-v0.7.3-2563EB?style=flat&amp;labelColor=152747"></a>
   <a href="go.mod"><img alt="Go 1.22+" src="https://img.shields.io/badge/Go-1.22%2B-007D9C?style=flat&amp;labelColor=152747"></a>
   <a href="#quick-start"><img alt="macOS 13+ on Apple Silicon" src="https://img.shields.io/badge/macOS-13%2B_arm64-2362D3?style=flat&amp;labelColor=152747"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-B94D09?style=flat&amp;labelColor=152747"></a>

@@ -19,7 +19,7 @@ import (
 const backupHelp = `Private recovery copies
   mug backup create                          Save Nix and NixMug config and records
   mug backup list [-v]                       List backups, newest first. Add -v for IDs
-  mug backup verify [NAME]                   Check stored content and local copies
+  mug backup verify [NAME]                   Check integrity and compare current files
   mug backup restore NAME --to NEW_DIRECTORY [--generation ID]
   mug backup prune --keep COUNT [--apply]    Retain configured and recent copies
 
@@ -144,11 +144,14 @@ func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 	if args[0] == "verify" {
 		checked, verified := 0, 0
 		var failures error
+		checkedConfig := false
 		for _, v := range versions {
 			if len(args) == 2 && v.Name != args[1] {
 				continue
 			}
 			checked++
+			latestConfig := v.Name == "config" && !checkedConfig
+			checkedConfig = checkedConfig || latestConfig
 			g, e := store.Load(v.Name, v.ID)
 			if e == nil {
 				e = store.Verify(g)
@@ -159,6 +162,17 @@ func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 			}
 			verified++
 			console.Debugf("Verified %s %s (%d items)\n", v.Name, v.ID[:12], len(g.Items))
+			if latestConfig {
+				notice, err := configDifference(paths, g)
+				switch {
+				case err != nil:
+					failures = errors.Join(failures, fmt.Errorf("cannot compare current configuration: %w", err))
+				case notice != "":
+					failures = errors.Join(failures, errors.New(notice))
+				default:
+					fmt.Println("Configuration matches the latest backup.")
+				}
+			}
 			if active[v.Name] == v.ID && paths.config.archived[v.Name] == "" {
 				if err := checkLocalRecovery(paths, g, true); err != nil {
 					failures = errors.Join(failures, fmt.Errorf("%s: stored copy verified, live files differ or could not be checked: %w. Review mug doctor", v.Name, err))
@@ -210,6 +224,15 @@ func saveConfigBackup(paths userPaths) (string, error) {
 		}
 		defer unlock()
 	}
+	inputs, err := configInputs(paths)
+	if err != nil {
+		return "", err
+	}
+	return backupStore(paths).Save("config", inputs)
+}
+
+// Saving and comparing must consider exactly the same files and exclusions.
+func configInputs(paths userPaths) ([]backup.Input, error) {
 	var inputs []backup.Input
 	add := func(path string) error {
 		rel, err := filepath.Rel(paths.Home, path)
@@ -227,7 +250,7 @@ func saveConfigBackup(paths userPaths) (string, error) {
 			continue
 		}
 		if err := add(path); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	nix := filepath.Join(paths.Home, ".config", "nix")
@@ -247,10 +270,44 @@ func saveConfigBackup(paths userPaths) (string, error) {
 			}
 			return add(path)
 		}); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
-	return backupStore(paths).Save("config", inputs)
+	return inputs, nil
+}
+
+func configDifference(paths userPaths, saved backup.Generation) (string, error) {
+	inputs, err := configInputs(paths)
+	if err != nil {
+		return "", err
+	}
+	old := make(map[string]backup.Item, len(saved.Items))
+	for _, item := range saved.Items {
+		old[item.Path] = item
+	}
+	added, changed := 0, 0
+	for _, in := range inputs {
+		if item, ok := old[in.Path]; !ok {
+			added++
+			console.Debugf("New      %s\n", terminalText(in.Path))
+		} else if item != in.Item {
+			changed++
+			console.Debugf("Changed  %s\n", terminalText(in.Path))
+		}
+		delete(old, in.Path)
+	}
+	for _, path := range sortedKeys(old) {
+		console.Debugf("Removed  %s\n", terminalText(path))
+	}
+	total := added + changed + len(old)
+	if total == 0 {
+		return "", nil
+	}
+	next := "Run mug backup create."
+	if len(inputs) == 0 {
+		next = "No configuration files remain. Review mug backup list before restoring."
+	}
+	return fmt.Sprintf("Unsaved configuration changes: %d (%d new, %d changed, %d removed). %s", total, added, changed, len(old), next), nil
 }
 
 func parseRecovery(table map[string]any) (map[string]string, error) {

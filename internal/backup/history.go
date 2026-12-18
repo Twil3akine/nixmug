@@ -31,26 +31,55 @@ func (s Store) History() ([]Version, error) {
 		if !group.IsDir() {
 			return nil, errors.New("unexpected backup group")
 		}
-		entries, err := os.ReadDir(filepath.Join(base, group.Name()))
+		versions, err := s.groupHistory(group.Name())
 		if err != nil {
 			return nil, err
 		}
-		for _, entry := range entries {
-			id, ok := strings.CutSuffix(entry.Name(), ".json")
-			st, e := entry.Info()
-			if !ok || !ValidID(id) || e != nil || !st.Mode().IsRegular() {
-				return nil, fmt.Errorf("unexpected backup entry in %q", group.Name())
-			}
-			result = append(result, Version{group.Name(), id, st.ModTime()})
+		result = append(result, versions...)
+	}
+	return result, nil
+}
+
+func (s Store) groupHistory(name string) ([]Version, error) {
+	entries, err := os.ReadDir(filepath.Join(s.Dir, "generations", name))
+	if err != nil {
+		return nil, err
+	}
+	var result []Version
+	for _, entry := range entries {
+		id, ok := strings.CutSuffix(entry.Name(), ".json")
+		st, e := entry.Info()
+		if !ok || !ValidID(id) || e != nil || !st.Mode().IsRegular() {
+			return nil, fmt.Errorf("unexpected backup entry in %q", name)
 		}
+		result = append(result, Version{name, id, st.ModTime()})
 	}
 	sort.SliceStable(result, func(i, j int) bool {
-		if result[i].Name != result[j].Name {
-			return result[i].Name < result[j].Name
-		}
 		return result[i].Time.After(result[j].Time)
 	})
 	return result, nil
+}
+
+// Stamp the unpublished manifest so even rapid saves or a clock adjustment
+// leave a strict ordering. Never change a timestamp through a stored link.
+func (s Store) orderManifest(name, temp string) error {
+	versions, err := s.groupHistory(name)
+	if err != nil || len(versions) == 0 {
+		return err
+	}
+	latest := versions[0].Time
+	st, err := os.Stat(temp)
+	if err != nil || st.ModTime().After(latest) {
+		return err
+	}
+	next := latest.Add(time.Second)
+	if err := os.Chtimes(temp, next, next); err != nil {
+		return err
+	}
+	if st, err = os.Stat(temp); err != nil || !st.ModTime().After(latest) {
+		return errors.New("could not record the latest backup")
+	}
+	return nil
 }
 
 func (s Store) Prune(keep int, active map[string]string, apply bool) ([]Version, error) {
