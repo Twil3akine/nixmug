@@ -11,6 +11,10 @@ mug doctor
 mug export --dry-run
 ```
 
+The preview separates CLI tools, saved app choices, archive-only items, installers and files to copy by hand. The app choices include both local bundles and disk images. A choice is a candidate, not a completed installation. The follow-up count covers checklist entries, including one sign-in step for all App Store purchases. Registry requests and files to copy appear separately.
+
+For a login item, NixMug checks the registered definition for a direct script, a working directory or a configuration file. It does not run the job, collect arguments into the transfer or infer every dependency. Check unverified dependencies on the source Mac. For a possible app helper, check whether the app registers it again before creating a duplicate. Save your Nix configuration and project files separately.
+
 If a command points elsewhere, check `mug doctor NAME -v`. The transfer uses the recorded build. A different path alone does not establish a version difference. An unverifiable recorded output stops the export.
 
 A full export and its preview compare saved apps and PKGs with the installed versions. The arrow points from the saved version to the installed one. Run `mug sync --refresh-apps --dry-run` to review eligible updates. To save them, run `mug sync --refresh-apps`. Export always uses the last saved copies and never updates them.

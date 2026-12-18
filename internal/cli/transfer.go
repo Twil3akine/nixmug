@@ -209,10 +209,7 @@ func exportTransfer(paths userPaths, dest string, preview, compact, services boo
 	manifest.LockHash = digestBytes(data)
 	manifest.ConfigHash = digestBytes(config)
 	outputs := transferOutputs(portable)
-	fmt.Printf("CLI       %d locked packages, %d unique outputs\n", len(portable.Packages), len(outputs))
-	if len(pinned) > 0 {
-		fmt.Printf("Pinned    Local flakes become fixed store outputs: %s\n", strings.Join(pinned, ", "))
-	}
+	printTransferCLI(len(portable.Packages), len(outputs), pinned, compact)
 	if cfg != nil {
 		for _, name := range sortedKeys(cfg.packages) {
 			if _, ok := state.Packages[name]; !ok {
@@ -236,10 +233,10 @@ func exportTransfer(paths userPaths, dest string, preview, compact, services boo
 		if err := manifest.Media.collect(paths, cfg, state, services); err != nil {
 			return err
 		}
-		manifest.Media.summary()
+		manifest.Media.summary(cfg)
 	}
 	if preview {
-		fmt.Println("Preview only. A full export verifies and saves the last recorded copies, including older copies of self-updating apps. Check mug doctor for drift.")
+		fmt.Println("Preview only. No changes made.")
 		return nil
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(dest), ".nixmug-export-")

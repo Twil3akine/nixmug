@@ -72,8 +72,7 @@ func (m *transferMedia) collectTools(paths userPaths, cfg *userConfig) {
 			if item, _ := t.installed(items); item != nil && toolVersion(t.kind, item.Version) {
 				name += " " + item.Version
 			}
-			fmt.Printf("  Review %s (%s) · %s\n", name, t.kind, err)
-			m.Tasks = append(m.Tasks, fmt.Sprintf("Review %s with %s (%s)", name, t.kind, err))
+			m.Tasks = append(m.Tasks, fmt.Sprintf("Not included: %s (%s) · %s. Review the installation with %s.", name, t.kind, err, t.kind))
 			continue
 		}
 		m.Tools = append(m.Tools, tool)

@@ -142,26 +142,14 @@ func (m *transferMedia) collect(paths userPaths, cfg *userConfig, state lockStat
 	}
 	for _, name := range sortedKeys(cfg.apps) {
 		if apps[name].record == nil {
-			m.Tasks = append(m.Tasks, "Review missing app archive: "+name)
+			m.Tasks = append(m.Tasks, "Missing app archive: "+name+". Check mug doctor "+name+" before moving.")
 		}
 	}
 	m.RefreshApps = cfg.refreshAppsOnUpgrade
 	m.collectTools(paths, cfg)
-	for _, label := range sortedKeys(cfg.services) {
-		reason := ""
-		if includeServices {
-			service, err := portableService(paths, state, label, cfg.services[label])
-			if err == nil {
-				m.Services = append(m.Services, service)
-				continue
-			}
-			reason = " (" + err.Error() + ")"
-			fmt.Printf("  Kept out %s · %s\n", label, err)
-		}
-		m.Tasks = append(m.Tasks, "Review the original setup for "+label+reason+". Recreate it in its app, then run mug service import "+label)
-	}
+	m.collectServices(paths, state, cfg.services, includeServices)
 	if len(cfg.storeApps) > 0 {
-		m.Tasks = append(m.Tasks, fmt.Sprintf("Check %d App Store declarations with mug store sync --all after signing in.", len(cfg.storeApps)))
+		m.Tasks = append(m.Tasks, fmt.Sprintf("App Store (%d apps) · Sign in, then run mug store sync --all.", len(cfg.storeApps)))
 	}
 	return m.validateRequests()
 }
@@ -216,7 +204,7 @@ func (m transferMedia) validateRequests() error {
 	return nil
 }
 
-func (m transferMedia) summary() {
+func (m transferMedia) summary(cfg *userConfig) {
 	var archived, localOnly int64
 	var keep []string
 	var known, bundles, nixApps int
@@ -243,20 +231,13 @@ func (m transferMedia) summary() {
 	if len(keep) > 0 {
 		fmt.Printf("No URL    %s (%s). Keep these files.\n", strings.Join(keep, ", "), byteSize(localOnly))
 	}
-	fmt.Printf("Recovery  %d groups, %d apps (%d from Nix), about %s of local data.\n", len(m.Copies), bundles, nixApps, byteSize(m.localBytes))
-	if len(m.ArchiveOnly) != 0 {
-		fmt.Printf("Archive only  %s. Included in this export and skipped during bulk restore.\n", strings.Join(m.ArchiveOnly, ", "))
-	}
-	if len(m.Tools) > 0 {
-		fmt.Printf("External  %d version requests. Reinstallation needs your providers and their registries.\n", len(m.Tools))
-	}
-	if len(m.Services) > 0 {
-		fmt.Printf("Services  %d user agents. Each requires a separate review and restore.\n", len(m.Services))
-	}
+	fmt.Printf("Local copies  %d groups, %d apps (%d from Nix), about %s before compression.\n", len(m.Copies), bundles, nixApps, byteSize(m.localBytes))
+	m.mediaChoices(os.Stdout)
+	m.checklist(os.Stdout, cfg)
 	if m.RefreshApps {
 		fmt.Println("Settings  Refresh app recovery after a full upgrade.")
 	}
-	fmt.Printf("Manual    %d follow-up items. No apps, installers or services will run.\n", len(m.Tasks))
+	fmt.Println("No apps, installers or services will run.")
 }
 
 func (m transferMedia) present() bool {

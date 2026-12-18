@@ -35,6 +35,7 @@ type userService struct {
 	label, path, digest, state, loadedPath string
 	loaded, onLoad                         bool
 	portableCommand                        string
+	program, directory, script, profile    string
 }
 
 func validServiceLabel(name string) bool {
@@ -85,6 +86,7 @@ func inspectService(home, label string) (userService, error) {
 		Label, Program   string
 		ProgramArguments []string
 		RunAtLoad        bool
+		WorkingDirectory string
 	}
 	if err != nil || json.Unmarshal(b, &job) != nil || job.Label != label {
 		return s, errors.New("no matching LaunchAgent label")
@@ -99,6 +101,18 @@ func inspectService(home, label string) (userService, error) {
 	}
 	s.digest = fmt.Sprintf("%x", sha256.Sum256(data))
 	s.onLoad = job.RunAtLoad
+	s.program, s.directory = program, job.WorkingDirectory
+	if args := job.ProgramArguments; len(args) > 1 {
+		switch filepath.Ext(args[1]) {
+		case ".py", ".js", ".mjs", ".cjs", ".sh", ".rb", ".zsh", ".fish":
+			s.script = args[1]
+		}
+		for i, arg := range args[:len(args)-1] {
+			if arg == "--profile-file" || arg == "--config" {
+				s.profile = args[i+1]
+			}
+		}
+	}
 	if simpleAgent(b, program, job.ProgramArguments) && filepath.Dir(program) == filepath.Join(home, ".local", "bin") {
 		s.portableCommand = filepath.Base(program)
 	}

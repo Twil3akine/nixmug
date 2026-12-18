@@ -73,16 +73,12 @@ func (s transferService) checkCommand(paths userPaths, state lockState) error {
 	return nil
 }
 
-func portableService(paths userPaths, state lockState, label, digest string) (transferService, error) {
-	job, err := inspectService(paths.Home, label)
-	if err != nil || job.digest != digest {
-		return transferService{}, errors.New("missing, changed or unverifiable definition")
-	}
+func portableService(paths userPaths, state lockState, job userService) (transferService, error) {
 	if job.portableCommand == "" {
 		return transferService{}, errors.New("only a single NixMug command without extra arguments or settings can travel")
 	}
 	name, _ := findCommandOwner(state, job.portableCommand)
-	s := transferService{Label: label, Command: job.portableCommand, Output: state.Packages[name].Output, RunAtLoad: job.onLoad}
+	s := transferService{Label: job.label, Command: job.portableCommand, Output: state.Packages[name].Output, RunAtLoad: job.onLoad}
 	return s, s.checkCommand(paths, state)
 }
 

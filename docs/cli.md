@@ -8,14 +8,14 @@ Use `mug version` to see the version and the first eight characters of the Git c
 
 ## Install a release
 
-The [v0.7.3 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.7.3) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v0.7.4 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.7.4) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
 The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
 
 ```sh
-mkdir nixmug-v0.7.3 &&
-cd nixmug-v0.7.3 &&
-gh release download v0.7.3 --repo Twil3akine/nixmug
+mkdir nixmug-v0.7.4 &&
+cd nixmug-v0.7.4 &&
+gh release download v0.7.4 --repo Twil3akine/nixmug
 ```
 
 If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
