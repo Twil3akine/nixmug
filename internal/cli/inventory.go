@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"nixmug/internal/console"
+	"nixmug/internal/macapp"
 	"nixmug/internal/userdir"
 )
 
@@ -104,20 +105,10 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 		items = collectRecovery(ctx, paths, cfg, &report, items)
 		items = storeInventory(items, cfg.storeApps)
 		items = append(items, serviceInventory(paths, cfg)...)
-		for name, rec := range cfg.installers {
-			it := inventoryItem{Name: name, Source: "nixmug-pkg", Kind: "installer", Version: rec.Receipts[name], Path: rec.Root(paths.StateDir), Status: "reference", Via: "pkgutil", Next: "Receipts match. Verify the PKG with mug pkg restore " + name}
-			if _, err := rec.StorePath(paths.StateDir); err != nil {
-				it.Status, it.Next = "missing", err.Error()
-			} else if err := rec.CheckInstalled(); err != nil {
-				it.Status, it.Changed, it.Next = "changed", true, err.Error()
-				if rec.Source != "" {
-					it.Next += ". Preview with mug pkg fetch " + name
-				}
-			} else if rec.App != "" {
-				it.Via, it.Next = "codesign", "Signed app matches. Verify the PKG with mug pkg restore "+name
-			}
-			items = append(items, it)
+		for _, name := range sortedKeys(cfg.installers) {
+			items = append(items, inspectInstaller(ctx, paths, name, cfg.installers[name]))
 		}
+		linkInstallerAliases(items)
 	}
 
 	// Detect two owners before filtering, so asking for a single package
@@ -133,6 +124,13 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 	}
 	for i := range report.Items {
 		it := &report.Items[i]
+		if it.Kind == "app" && it.Status != "missing" {
+			var team string
+			if it.app != nil {
+				team = it.app.TeamID
+			}
+			it.Extensions = macapp.InspectExtensions(ctx, it.Path, it.BundleID, team)
+		}
 		if it.Status == "" {
 			it.Status = "unchecked"
 			if report.Online {
@@ -163,20 +161,11 @@ func selectInventory(items []inventoryItem, names []string) ([]inventoryItem, []
 	selected := make([]inventoryItem, 0, len(items))
 	found := make(map[string]bool)
 	for _, it := range items {
-		keys := []string{it.Name, it.BundleID, it.cask}
-		if it.Kind == "app" {
-			keys = append(keys, appKeys(strings.TrimSuffix(filepath.Base(it.Path), ".app"), it.BundleID)...)
-		}
-		keys = append(keys, it.Aliases...)
-		keys = append(keys, it.Commands...)
 		matched := len(names) == 0
 		for _, n := range names {
-			for _, k := range keys {
-				if k != "" && strings.EqualFold(n, k) {
-					matched = true
-					found[n] = true
-					break
-				}
+			if it.matchesName(n) {
+				matched = true
+				found[n] = true
 			}
 		}
 		if matched {
@@ -276,6 +265,9 @@ func terminalText(s string) string {
 }
 
 func (it inventoryItem) displayName(detailed bool) string {
+	if !detailed && it.Kind == "installer" && it.Application != "" {
+		return terminalText(strings.TrimSuffix(filepath.Base(it.Application), ".app")) + " PKG"
+	}
 	if !detailed && it.Kind == "app" && strings.HasSuffix(it.Path, ".app") {
 		return terminalText(strings.TrimSuffix(filepath.Base(it.Path), ".app"))
 	}
@@ -287,6 +279,10 @@ func (it inventoryItem) nextStep(detailed bool) string {
 		switch it.Kind {
 		case "flake":
 			return "System changes pending. Compare with mug update --offline -v " + it.Name
+		case "installer":
+			if it.refreshCandidate {
+				return "Preview recovery updates with mug sync --refresh-apps --dry-run"
+			}
 		case "app":
 			if it.Recorded != "" && (it.Source == "nixmug-local" || it.Source == "nixmug-output") {
 				return "Preview recovery updates with mug sync --refresh-apps --dry-run"
@@ -324,7 +320,7 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 	fmt.Fprintln(out)
 	last := ""
 	for _, it := range report.Items {
-		if !showAll && !it.Changed && !it.Duplicate && it.Status != "available" && it.Status != "changed" && it.Status != "missing" && it.Status != "blocked" {
+		if !showAll && !it.Changed && !it.extensionDiffers() && !it.Duplicate && it.Status != "available" && it.Status != "changed" && it.Status != "missing" && it.Status != "blocked" {
 			continue
 		}
 		if last != it.Source {
@@ -371,6 +367,9 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			}
 		}
 		status := inventoryStatus[it.Status]
+		if it.Kind == "installer" && it.Changed {
+			status = ""
+		}
 		if status != "" && it.Status != "unchecked" && (it.Status != "unknown" || it.Version != "") &&
 			(console.Verbose || it.Status != "available" || !showLatest) {
 			line += "  " + status
@@ -383,6 +382,9 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 		}
 		if console.Verbose && len(it.Selected) > 0 {
 			line += "  first in PATH: " + strings.Join(it.Selected, ", ")
+		}
+		if it.Installed != "" {
+			line += "  ·  installed " + it.Installed
 		}
 		if it.Changed {
 			if it.Kind != "flake" {
@@ -397,6 +399,7 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			}
 		}
 		fmt.Fprintln(out, " ", terminalText(line))
+		printExtensions(out, it.Extensions)
 		if console.Verbose || it.Changed || it.Duplicate || it.Status != "unchecked" && it.Status != "current" {
 			for _, note := range it.Notes {
 				fmt.Fprintln(out, "   ", terminalText(note))

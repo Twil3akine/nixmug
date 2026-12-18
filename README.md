@@ -1,7 +1,7 @@
 # ![NixMug](docs/assets/banner.png)
 
 <p align="center">
-  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.4.2"><img alt="Release v0.4.2" src="https://img.shields.io/badge/release-v0.4.2-2563EB?style=flat&amp;labelColor=152747"></a>
+  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.5.0"><img alt="Release v0.5.0" src="https://img.shields.io/badge/release-v0.5.0-2563EB?style=flat&amp;labelColor=152747"></a>
   <a href="go.mod"><img alt="Go 1.22+" src="https://img.shields.io/badge/Go-1.22%2B-007D9C?style=flat&amp;labelColor=152747"></a>
   <a href="#quick-start"><img alt="macOS 13+ on Apple Silicon" src="https://img.shields.io/badge/macOS-13%2B_arm64-2362D3?style=flat&amp;labelColor=152747"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-B94D09?style=flat&amp;labelColor=152747"></a>
@@ -61,6 +61,8 @@ mug doctor
 `doctor` checks what your terminal runs and flags problems with recovery records. `mug list` shows what you manage. Use `mug list --all` to include software found elsewhere.
 
 Add `-v` or `--verbose` when you need details. For example, `mug doctor rg` shows the active copy and flags conflicts. `mug doctor rg -v` shows each path and how NixMug identified it.
+
+If a product has a command and a Mac app, try `mug doctor NAME`. It shows matching tools and recovery versions together. A working command alone tells you little about the app's background service. [Read the checks](docs/updates.md#inspect-one-product).
 
 ## Add your first tools
 

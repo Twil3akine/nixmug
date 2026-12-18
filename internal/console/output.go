@@ -80,7 +80,7 @@ Inspect software
   mug list --verbose [NAME...]          Show revisions and every PATH candidate (-v)
   mug list --all [--json] [NAME...]     Include other sources on this Mac
   mug doctor [--json]                   Check local packages, apps and recovery records
-  mug doctor NAME                       Check a package or command on PATH
+  mug doctor NAME                       Check commands, apps and recovery versions
   mug version                           Show the NixMug version and build
   mug completion fish                   Print fish completions for mug and nixmug
   mug update [--all | NAME...]          Check for updates without applying them

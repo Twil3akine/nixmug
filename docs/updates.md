@@ -16,13 +16,24 @@ Run `mug update` to see available releases, unexpected differences, and possible
 | Check for updates and show items needing attention | `mug update` |
 | Include matching and inconclusive results | `mug update --all` |
 | Check several names | `mug update codex rg "Visual Studio Code"` |
-| See every copy of one command | `mug doctor codex` |
+| Inspect a managed product | `mug doctor "Example Studio"` |
+| See every copy of one command | `mug doctor codex -v` |
 | Include public npm and PyPI lookups | `mug update --registries` |
 | Read the full result as JSON | `mug update --json` or `mug list --all --json` |
 
 Use `--all` to include more items. Add `-v` to inspect the sources, build numbers and commands selected on your PATH for the items shown. For example, `mug update --all -v` combines both. `--json` always returns the full structured result.
 
 Names can be package names, executable names, aliases, app names, bundle identifiers, or installed Cask tokens. Quote names that contain spaces. `--all` and an explicit list of names are mutually exclusive. So are `--offline` and `--registries`.
+
+## Inspect one product
+
+`mug doctor NAME` checks the matching command, app and recovery records. For an app with a saved PKG, the application line shows the signed copy on disk. The recovery line shows the version you can restore. `mug list NAME` includes matching installer records. Use `mug update --offline NAME` for the broader inventory and `-v` to see identifiers and builds.
+
+NixMug uses a recorded app location, the signing team and bundle identity to associate an app with a PKG. Receipt-only packages are searchable by receipt ID. Matching names can return several independent results. A match here never expands a removal, upgrade or restore.
+
+For supported system extensions, NixMug compares the version and build bundled with the app to the active macOS registration and, when visible, the signed bundle at the process path. The extension may use different version numbers from the host app. A pending change or a version difference can be temporary. Check again after the app finishes updating. An optional extension can have no active registration.
+
+These local checks use code signatures, `systemextensionsctl list` and executable paths from `ps`. They do not run the inspected programs, inspect their arguments, change services, or test network connectivity. A process path identifies a bundle on disk and cannot prove which code is in memory. In JSON, `extensions` belongs to the app. The installer retains its recovery `path` and `version`, with separate `application` and `installed` fields when available.
 
 ## Read the results
 

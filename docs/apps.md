@@ -170,6 +170,8 @@ mug pkg restore org.example.product --previous
 
 Adoption requires the original signing team, receipt IDs, app paths and bundle IDs. The primary package version must advance without downgrading any components. The same PKG can add signed app checks to a receipt-only record without creating another copy. NixMug retains one prior release. When the publisher no longer offers the matching file, the existing recovery package stays pinned.
 
+`mug doctor "Example App"` shows the installed version next to the saved PKG when the signed app can be identified. `mug sync --refresh-apps --dry-run` lists the recovery updates to verify and counts app and installer candidates separately. Use `-v` to inspect source URLs. The preview makes no downloads.
+
 To keep up with a publisher that uses versioned URLs, register a public HTTPS path for an existing recovery package. A direct PKG and a DMG containing one regular top-level PKG are supported.
 
 ```sh

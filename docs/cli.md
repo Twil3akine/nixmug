@@ -8,14 +8,14 @@ Use `mug version` or `nixmug version` to see the version and the first eight cha
 
 ## Install a release
 
-The [v0.4.2 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.4.2) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v0.5.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.5.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
 The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
 
 ```sh
-mkdir nixmug-v0.4.2 &&
-cd nixmug-v0.4.2 &&
-gh release download v0.4.2 --repo Twil3akine/nixmug
+mkdir nixmug-v0.5.0 &&
+cd nixmug-v0.5.0 &&
+gh release download v0.5.0 --repo Twil3akine/nixmug
 ```
 
 If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
@@ -108,6 +108,8 @@ In an interactive terminal, a search, catalog check or package build that takes 
 `mug search node` searches top-level package names on your configured Nix channel and shows up to 20 results with versions. It needs Nix and may fetch package metadata. If GitHub limits API requests, search and installation can use Git to look up the channel revision and retry. A match does not guarantee that the package provides a command. For a typo, `mug add` shows Nix's suggested spelling when available.
 
 Run `mug doctor` for one local report, or `mug doctor --json` for structured counts and findings. `Fix` indicates a problem and a nonzero exit code. `Review` includes session-specific PATH differences, app updates and ownership questions. Counts describe records and installation paths. One product can provide a CLI, an app and an installer. If you have saved backups, run `mug backup verify` for a deeper integrity check.
+
+For a product with a CLI and a Mac app, use `mug doctor NAME` or `mug list NAME`. A saved installer with a recorded app location can be found by its app name, including quoted names with spaces. Use `mug update --offline NAME` to include other copies and inspect local version differences. [Read about signed extensions and recovery checks](updates.md#inspect-one-product).
 
 `ripgrep` is a package name and `rg` is its command. After installation, use either with `list`, `doctor`, `run`, `upgrade`, `rollback` and `remove`. A command that belongs to a package selects that entire package for removal. If a CLI tool and an app share a name, `mug remove` asks you to choose `--cli` or `--app`.
 

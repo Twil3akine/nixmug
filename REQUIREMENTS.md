@@ -51,7 +51,7 @@ The same app or command can have multiple records. A matching name, store path, 
 - `mug doctor` summarizes local findings, separates problems from items to review and keeps CLI, app, service and recovery counts distinct.
 - Detect orphaned command links in preview and execution. `mug sync --recover` can save the current records after offline verification and explicit approval.
 - [Transfer current outputs](docs/transfer.md) to a fresh user setup. Verify saved media and reject conflicting files. Stage recovery files without activating apps or services. Only a verified transfer allows the separate `sync --restore-apps` step to publish compatible signed apps and register recovery records.
-- `mug doctor COMMAND` inspects ownership, links, versions, and selection order without executing the target.
+- `mug doctor NAME` inspects command selection, matching app and recovery versions, and supported system extensions without executing the target. Product lookup must never establish ownership for a change or imply that a background service is healthy.
 - `mug migrate COMMAND` previews the npm source, package, version, unselected copies, and predicted path. Switching requires an explicit absolute source path, `--apply`, and confirmation. A known downgrade needs another confirmation.
 - Reject an unsafe owner, a changed symlink, an occupied destination, or a Nix output that does not provide exactly the requested command. On failure, restore what can be safely restored and retain recovery information when needed.
 - Never remove an unselected installation. A diagnostic does not alter registrations. A Home Manager or Cask migration needs a separate preview, verification and confirmation.

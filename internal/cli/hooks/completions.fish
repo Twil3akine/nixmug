@@ -29,12 +29,14 @@ function __nixmug_candidates
         case run rollback
             test (count $words) -eq 1; or return
             set kind cli
-        case remove list update
+        case list update doctor
+            test "$words[1]" = doctor; and set -q project[1]; and return
+            set kind inspect
+        case remove
             set kind both
             contains -- --app $words; and set kind apps
             contains -- --cli $words; and set kind cli
-        case doctor upgrade
-            test "$words[1]" = doctor; and set -q project[1]; and return
+        case upgrade
             set kind cli
         case app
             if test (count $words) -eq 1

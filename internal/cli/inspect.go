@@ -42,6 +42,10 @@ func listManaged(args []string, appsOnly bool) int {
 		console.Error("Cannot list app records", appErr)
 		missing = true
 	}
+	var installers []inventoryItem
+	if !appsOnly {
+		installers = matchingInstallers(paths, args)
+	}
 	var names []string
 	showApps := len(args) == 0
 	if len(args) == 0 && !appsOnly {
@@ -50,12 +54,12 @@ func listManaged(args []string, appsOnly bool) int {
 	for _, filter := range args {
 		var matches []string
 		if !appsOnly {
-			matches = packageMatches(state, filter, true)
+			matches = packageMatches(state, inspectionTarget(state, filter), true)
 		}
 		names = append(names, matches...)
 		if len(matchingApps(apps, filter)) > 0 {
 			showApps = true
-		} else if len(matches) == 0 {
+		} else if len(matches) == 0 && !slices.ContainsFunc(installers, func(it inventoryItem) bool { return it.matchesName(filter) }) {
 			fmt.Fprintf(os.Stderr, "No managed package, command or app named %s\n", filter)
 			missing = true
 		}
@@ -73,6 +77,9 @@ func listManaged(args []string, appsOnly bool) int {
 	}
 	if showApps {
 		listApplications(apps, args, verbose)
+	}
+	for _, it := range installers {
+		printInstallerDetails(it)
 	}
 	if appsOnly && len(args) == 0 {
 		if verbose {
@@ -125,6 +132,53 @@ func doctorCommand(command string) int {
 		return 1
 	}
 
+	paths.config, err = readConfig(paths)
+	failed := err != nil
+	if err != nil {
+		console.Error("Cannot read configuration", err)
+	}
+	installers := matchingInstallers(paths, []string{command})
+	apps, err := managedApps(paths)
+	if err != nil {
+		console.Error("Cannot inspect app records", err)
+		failed = true
+	}
+	apps = matchingApps(apps, command)
+	target := inspectionTarget(state, command)
+	onlyCLI := len(apps)+len(installers) == 0
+	if onlyCLI && !validTarget(target) {
+		return console.UsageError("doctor requires one valid command name or managed app")
+	}
+	if onlyCLI || validTarget(target) && (len(packageMatches(state, target, false)) > 0 || len(pathCandidates(target)) > 0) {
+		if code := doctorCLI(paths, state, target); code != 0 {
+			failed = true
+		}
+	}
+	for _, app := range apps {
+		if !printAppCheck(app) {
+			failed = true
+		}
+	}
+	for _, it := range installers {
+		printInstallerDetails(it)
+		if it.Status == "missing" {
+			failed = true
+		}
+	}
+	return exitCode(failed)
+}
+
+// Product titles often capitalize a CLI name. Keep exact command names
+// first and never use this fallback to select a target for a change.
+func inspectionTarget(state lockState, name string) string {
+	lower := strings.ToLower(name)
+	if lower != name && len(packageMatches(state, name, true)) == 0 && len(packageMatches(state, lower, true)) != 0 {
+		return lower
+	}
+	return name
+}
+
+func doctorCLI(paths userPaths, state lockState, command string) int {
 	if matches := packageMatches(state, command, false); len(matches) > 0 {
 		if len(matches) > 1 {
 			console.Error("Select a package", fmt.Errorf("%s matches %s", command, strings.Join(matches, ", ")))

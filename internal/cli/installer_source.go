@@ -36,7 +36,11 @@ func installerSourceCommand(args []string) int {
 	if err != nil {
 		return console.UsageError("mug pkg fetch (--all | ID...) [--apply]")
 	}
-	return refreshInstallers(paths, names, apply)
+	count, status := refreshInstallers(paths, names, apply)
+	if !apply && count > 0 {
+		fmt.Println("Preview only. Add --apply to verify and record the selected installers.")
+	}
+	return status
 }
 
 func trackInstaller(paths userPaths, name, source string, apply bool) error {
@@ -87,9 +91,9 @@ func trackInstaller(paths userPaths, name, source string, apply bool) error {
 	return nil
 }
 
-func refreshInstallers(paths userPaths, names []string, apply bool) int {
+func refreshInstallers(paths userPaths, names []string, apply bool) (int, int) {
 	if paths.config == nil {
-		return 0
+		return 0, 0
 	}
 	records := paths.config.installers
 	if len(names) == 0 {
@@ -101,54 +105,65 @@ func refreshInstallers(paths userPaths, names []string, apply bool) int {
 	} else {
 		for _, name := range names {
 			if records[name].Source == "" {
-				return console.UsageError("select tracked installers from mug pkg list")
+				return 0, console.UsageError("select tracked installers from mug pkg list")
 			}
 		}
 	}
-	failed := false
+	candidates, failed := 0, 0
 	for _, name := range names {
-		if err := fetchChangedInstaller(paths, name, records[name], apply); err != nil {
+		changed, err := fetchChangedInstaller(paths, name, records[name], apply)
+		if err != nil {
 			console.Error("Kept "+name, err)
-			failed = true
+			failed++
+		} else if changed {
+			candidates++
 		}
 	}
 	if len(names) > 0 {
-		fmt.Printf("Checked %d tracked installers.\n", len(names))
+		label := "To verify"
+		if apply {
+			label = "Recorded"
+		}
+		fmt.Printf("Checked %d tracked installers. %s %d, need attention %d.\n", len(names), label, candidates, failed)
 	}
-	return exitCode(failed)
+	return candidates, exitCode(failed != 0)
 }
 
-func fetchChangedInstaller(paths userPaths, name string, rec macapp.Installer, apply bool) error {
+func fetchChangedInstaller(paths userPaths, name string, rec macapp.Installer, apply bool) (bool, error) {
 	if _, err := rec.StorePath(paths.StateDir); err != nil {
-		return err
+		return false, err
 	}
 	if rec.CheckInstalled() == nil {
-		return nil
+		return false, nil
 	}
 	version, err := rec.InstalledVersion(name)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if versions.UpdateStatus(rec.Receipts[name], "", version, "") != "available" {
-		return errors.New("installation differs without a comparable newer version")
+		return false, errors.New("installation differs without a comparable newer version")
 	}
 	url, err := macapp.InstallerURL(rec.Source, version)
 	if err != nil {
-		return err
+		return false, err
 	}
-	fmt.Println("  Fetch", url)
+	label := installerRecord(paths, name, rec).displayName(console.Verbose)
+	fmt.Printf("  %s  %s → %s\n", label, rec.Receipts[name], terminalText(version))
+	if console.Verbose {
+		fmt.Println("    Fetch", url)
+	}
 	if !apply {
-		fmt.Println("Preview only. Add --apply to verify and record this installer.")
-		return nil
+		return true, nil
 	}
 	dir, err := os.MkdirTemp("", "nixmug-publisher-")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.RemoveAll(dir)
 	path, err := macapp.FetchInstaller(dir, rec.Source, version)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return prepareSelectedInstaller("adopt", path, true, rec.App != "", &installerRequest{name, rec})
+	err = prepareSelectedInstaller("adopt", path, true, rec.App != "", &installerRequest{name, rec})
+	return err == nil, err
 }

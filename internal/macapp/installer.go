@@ -113,10 +113,27 @@ func installedReceipt(id string) (map[string]string, error) {
 }
 
 func (rec Installer) CheckInstalled() error {
+	_, err := rec.InspectInstalled()
+	return err
+}
+
+// InspectInstalled identifies a signed app separately from its recovery hash.
+// A self-update can keep the same path and team while changing the signed code.
+// Receipt-only registrations never identify an app.
+func (rec Installer) InspectInstalled() (bool, error) {
+	if len(rec.Receipts) == 0 {
+		return false, fmt.Errorf("missing installer receipt identity")
+	}
+	path := filepath.Join("/Applications", rec.App)
+	if rec.App != "" {
+		if err := verifyInstallerApp(path, rec.Team); err != nil {
+			return false, err
+		}
+	}
 	for id, version := range rec.Receipts {
 		fields, err := installedReceipt(id)
 		if err != nil {
-			return err
+			return false, err
 		}
 		location := fields["location"]
 		if rec.App != "" && location == "Applications" {
@@ -128,19 +145,16 @@ func (rec Installer) CheckInstalled() error {
 			}
 		}
 		if !rec.matchesReceipt(id, fields["version"], location) {
-			return fmt.Errorf("installed receipt %s does not match the recovery package %s", id, version)
-		}
-		if rec.App != "" {
-			path := filepath.Join("/Applications", rec.App)
-			if err := verifyInstallerApp(path, rec.Team); err != nil {
-				return err
-			}
-			if hash, err := bundleCDHash(path); err != nil || hash != rec.CDHash {
-				return fmt.Errorf("%s has changed since the recovery PKG was saved", rec.App)
-			}
+			verified := rec.App != "" && location == "Applications/"+rec.App
+			return verified, fmt.Errorf("installed receipt %s does not match the recovery package %s", id, version)
 		}
 	}
-	return nil
+	if rec.App != "" {
+		if hash, err := bundleCDHash(path); err != nil || hash != rec.CDHash {
+			return true, fmt.Errorf("%s has changed since the recovery PKG was saved", rec.App)
+		}
+	}
+	return rec.App != "", nil
 }
 
 // Read the component metadata from a flat installer without running scripts
@@ -181,8 +195,15 @@ func readComponents(dir string) ([]installerComponent, error) {
 	return parts, err
 }
 
+func signedPlist(path string) string {
+	if filepath.Ext(path) == ".dext" {
+		return filepath.Join(path, "Info.plist")
+	}
+	return filepath.Join(path, "Contents", "Info.plist")
+}
+
 func verifyInstallerApp(path, team string) error {
-	plist := filepath.Join(path, "Contents", "Info.plist")
+	plist := signedPlist(path)
 	if resolved, err := filepath.EvalSymlinks(plist); err != nil || resolved != plist {
 		return fmt.Errorf("cannot resolve a regular app identity for %s", filepath.Base(path))
 	}

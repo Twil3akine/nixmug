@@ -47,7 +47,7 @@ func fishQuote(value string) string {
 // never shell expressions or results from a provider or project hook.
 func completeTargets(paths userPaths, kind string) int {
 	choices := map[string]string{}
-	if kind == "cli" || kind == "both" {
+	if kind == "cli" || kind == "both" || kind == "inspect" {
 		state, err := loadState(paths)
 		if err != nil && kind == "cli" {
 			return 1
@@ -61,7 +61,7 @@ func completeTargets(paths userPaths, kind string) int {
 			}
 		}
 	}
-	if paths.project == nil && (kind == "apps" || kind == "both" || kind == "archives") {
+	if paths.project == nil && (kind == "apps" || kind == "both" || kind == "inspect" || kind == "archives") {
 		records, _ := macapp.InventoryRecords()
 		addApp := func(title, id string) {
 			choices[snapshotName(title+".app", id)] = title
@@ -89,6 +89,14 @@ func completeTargets(paths userPaths, kind string) int {
 						title := strings.TrimSuffix(filepath.Base(it.Path), ".app")
 						choices[name] = title
 						addApp(title, name)
+					}
+				}
+			}
+			if kind == "inspect" {
+				for id, rec := range cfg.installers {
+					choices[id] = "Recovery PKG"
+					if rec.App != "" {
+						choices[snapshotName(rec.App, id)] = rec.App
 					}
 				}
 			}

@@ -140,6 +140,11 @@ func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig, 
 			continue // Report command problems once, above.
 		}
 		name, detail := it.displayName(detailed), it.nextStep(detailed)
+		for _, check := range it.Extensions {
+			if check.State == "different" {
+				r.Review = append(r.Review, name+" · "+extensionSummary(check))
+			}
+		}
 		if detail == "" {
 			detail = strings.Join(it.Notes, ". ")
 		}
@@ -149,6 +154,8 @@ func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig, 
 		switch {
 		case it.Status == "missing" || it.Status == "conflict" || it.Status == "unknown" && it.Changed:
 			r.Issues = append(r.Issues, name+" · "+detail)
+		case it.Kind == "installer" && it.Changed && it.Installed != "":
+			r.Review = append(r.Review, fmt.Sprintf("%s · installed %s, recovery %s. %s", name, it.Installed, it.Version, detail))
 		case it.Changed && it.Kind == "app" && strings.HasPrefix(it.Source, "nixmug-"):
 			live, saved := it.Version, it.Recorded
 			if live == saved {
