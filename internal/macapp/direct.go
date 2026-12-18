@@ -32,7 +32,8 @@ func isDirectAppSource(value string) bool {
 	return strings.HasPrefix(value, "https://") || strings.HasSuffix(strings.ToLower(value), ".dmg") || strings.HasSuffix(strings.ToLower(value), ".zip")
 }
 
-func directAppManagedName(bundleID string) string {
+// DirectAppName is the registration name derived from an archive's bundle ID.
+func DirectAppName(bundleID string) string {
 	name := "direct-" + strings.ReplaceAll(strings.ToLower(bundleID), ".", "-")
 	if !validAppName(name) {
 		return "direct-app"

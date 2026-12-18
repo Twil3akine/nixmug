@@ -74,10 +74,7 @@ func stageBrewAssets(paths userPaths, token, stage string, expected []brewAsset,
 		return nil, err
 	}
 	line := fmt.Sprintf("%s = %q", toml.Key{token}.String(), id)
-	if local != nil {
-		return next.registerApp("recovery", token, line)
-	}
-	return next.edit("recovery", token, line)
+	return next.registerApp("recovery", token, line)
 }
 
 // Every rename fails closed on a collision, including rollback. A newer

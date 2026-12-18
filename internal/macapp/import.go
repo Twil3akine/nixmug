@@ -292,6 +292,18 @@ func WithCaskRecovery(path string, fn func(Record) error) error {
 	return fn(rec)
 }
 
+// ImportName predicts a registration name for conflict checks only. The
+// verified archive still determines the final name before any write.
+func ImportName(source, bundleID string) string {
+	if kind, name, _ := strings.Cut(source, ":"); kind == "cask" || kind == "catalog" {
+		return name
+	}
+	if bundleID != "" && isDirectAppSource(source) {
+		return DirectAppName(bundleID)
+	}
+	return ""
+}
+
 func importExternal(path, source string, confirmCask func(Record) bool, local ...SavedApp) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "app import is available only on Apple Silicon macOS")
@@ -319,10 +331,12 @@ func importExternal(path, source string, confirmCask func(Record) bool, local ..
 		console.Error("cannot read Nix records", err)
 		return 1
 	}
+	var bundleID string
 	if len(state.Archived)+len(local) != 0 {
 		// A local identity is enough to refuse a conflict, never to
 		// authorize an import. Some apps only identify themselves later.
 		identity, _ := diskBundleIdentity(path)
+		bundleID = identity.ID
 		if err := state.checkSavedApps("", path, identity.ID, local); err != nil {
 			console.Error("Cannot import app", err)
 			return 1
@@ -335,7 +349,7 @@ func importExternal(path, source string, confirmCask func(Record) bool, local ..
 			return 1
 		}
 	}
-	if kind, name, _ := strings.Cut(source, ":"); kind == "cask" || kind == "catalog" {
+	if name := ImportName(source, bundleID); name != "" {
 		if err := state.checkSavedApps(name, "", "", local); err != nil {
 			console.Error("Cannot import app", err)
 			return 1

@@ -197,6 +197,7 @@ func readAppState(path string) (appState, error) {
 type SavedApp struct {
 	Name, Path, BundleID string
 	Archived             bool
+	Transferred          bool
 }
 
 // CheckConflict accepts partial identities before a download. The verified
@@ -204,6 +205,9 @@ type SavedApp struct {
 func (saved SavedApp) CheckConflict(name, path, id string) error {
 	if name != "" && strings.EqualFold(name, saved.Name) ||
 		path != "" && path == saved.Path || id != "" && strings.EqualFold(id, saved.BundleID) {
+		if saved.Transferred {
+			return fmt.Errorf("a transferred copy named %s already exists. Review mug app recovery %s", saved.Name, saved.Name)
+		}
 		if saved.Archived {
 			return fmt.Errorf("a saved copy already exists. Review mug app recovery %s", saved.Name)
 		}

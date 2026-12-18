@@ -8,6 +8,22 @@ import (
 	"testing"
 )
 
+func TestBrewPreviewChecksDirectNameBeforeImport(t *testing.T) {
+	cfg, err := parseConfig([]byte("[transfer_apps]\ndirect-org-example-demo = \"archive\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := brewCask{token: "demo", app: "/Applications/Demo.app"}
+	saved := cfg.transferredNames()
+	if err := plan.checkImportNames("org.example.Demo", "", saved); err == nil ||
+		!strings.Contains(err.Error(), "already exists") || !strings.Contains(err.Error(), "mug app recovery direct-org-example-demo") {
+		t.Fatalf("missed the direct archive name: %v", err)
+	}
+	if err := plan.checkImportNames("org.example.Demo", "existing-import", saved); err != nil {
+		t.Fatalf("a retry keeps the existing name: %v", err)
+	}
+}
+
 func TestBrewConfigRemovesOnlyMatchingDeclaration(t *testing.T) {
 	for _, list := range []string{`["demo"]`, `['other', "demo"]`, "[\n  \"demo\",\n  \"other\",\n]", "[\n  \"demo\", # keep this comment\n  \"other\",\n]"} {
 		raw := []byte("[providers]\ncask = " + list + "\nnpm = [\"example\"]\n# \"demo\"\n")

@@ -224,6 +224,9 @@ func addExistingApp(path, from string, apply bool) error {
 		}
 	}
 	if from != "" {
+		if err := paths.config.checkTransferName(macapp.ImportName(from, meta.ID)); err != nil {
+			return err
+		}
 		if !apply {
 			fmt.Println("Preview only. Add --apply to verify the archive against the installed app before importing.")
 			return nil

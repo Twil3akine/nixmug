@@ -247,6 +247,46 @@ func TestMissingAppRecoveryChoicesAndTransfer(t *testing.T) {
 	if out := run(true, "export", dest); !strings.Contains(out, "Archive only") {
 		t.Fatal(out)
 	}
+	t.Run("same name different app", func(t *testing.T) {
+		other, tmp, path, cmd := localAppFixture(t)
+		cmd(true, "sync", "--from", dest, "--verify", digestBytes([]byte(read(filepath.Join(dest, "transfer.json")))))
+		plist := filepath.Join(path, "Contents", "Info.plist")
+		data := strings.Replace(read(plist), "org.example.nixmug-fixturedemo", "org.example.unrelated", 1)
+		if err := os.WriteFile(plist, []byte(data), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("/usr/bin/codesign", "--force", "--sign", "-", path).CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+		config := filepath.Join(other.home, ".config/nixmug/config.toml")
+		before := read(config)
+		for _, args := range [][]string{
+			{"add", path}, {"add", path, "--apply"},
+			{"app", "snapshot", strings.ToUpper(name), path, "--apply"},
+			{"add", path, "--from", "catalog:" + name}, {"add", path, "--from", "cask:" + name, "--apply"},
+			{"app", "install", name},
+		} {
+			out := cmd(false, args...)
+			if !strings.Contains(out, "already exists") || !strings.Contains(out, "mug app recovery "+name) || read(config) != before {
+				t.Fatalf("conflicting registration %v: %s", args, out)
+			}
+		}
+		cmd(true, "app", "snapshot", "other", path, "--apply")
+		next := filepath.Join(tmp, "both")
+		cmd(true, "export", next)
+		var m transferManifest
+		if err := json.Unmarshal([]byte(read(filepath.Join(next, "transfer.json"))), &m); err != nil {
+			t.Fatal(err)
+		}
+		if len(m.Media.Copies) != 2 || strings.Join(m.Media.ArchiveOnly, ",") != name {
+			t.Fatal("expected both apps and the original archive choice")
+		}
+		for _, g := range m.Media.Copies {
+			if err := g.Items[0].Match(filepath.Join(next, recoveryFolder, g.Name, g.Items[0].Path)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 	t.Run("destination", func(t *testing.T) {
 		other := newMugHarness(t)
 		other.setenv(t, "PATH", other.fakeBin+":/usr/bin:/bin")

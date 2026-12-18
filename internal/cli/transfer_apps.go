@@ -279,7 +279,7 @@ func (p *transferAppPlan) restore(a transferredApp) (err error) {
 				return false, err
 			}
 		}
-		next, err = cfg.registerApp(section, a.name, fmt.Sprintf("%s = %q", toml.Key{a.name}.String(), value))
+		next, err = cfg.recordRestoredApp(section, a.name, fmt.Sprintf("%s = %q", toml.Key{a.name}.String(), value))
 		if err != nil {
 			return false, err
 		}

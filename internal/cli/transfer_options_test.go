@@ -276,6 +276,14 @@ func TestStagedArchivesFollowDestinationChoices(t *testing.T) {
 	check("one,two", 2)
 	must(changeStagedRecovery(paths, "two", "include", true, false))
 	check("one", 2)
+	for _, name := range []string{"one", "two"} {
+		if _, err := paths.config.registerApp("apps", name, name+` = "dmg"`); err == nil {
+			t.Fatalf("ordinary registration replaced a transferred app: %s", name)
+		}
+		if err := (&transferMedia{}).collectStaged(paths, map[string]appChange{name: {}}); err == nil {
+			t.Fatalf("export silently skipped a conflicting copy: %s", name)
+		}
+	}
 	if code, out, se := h.invoke(t, h.home, "doctor", "two"); code != 0 || !strings.Contains(out, "Included in bulk restore") {
 		t.Fatalf("included transfer: %d %s %s", code, out, se)
 	}
@@ -298,12 +306,14 @@ func TestStagedArchivesFollowDestinationChoices(t *testing.T) {
 	}
 	must(changeStagedRecovery(paths, "two", "forget", true, false))
 	check("", 0)
+	_, err = paths.config.registerApp("apps", "two", `two = "dmg"`)
+	must(err)
 	if _, err := os.Stat(filepath.Join(root, "two.zip")); err != nil {
 		t.Fatal("forget deleted the original archive", err)
 	}
 	original, err := parseConfig(raw)
 	must(err)
-	registered, err := original.registerApp("apps", "one", `one = "dmg"`)
+	registered, err := original.recordRestoredApp("apps", "one", `one = "dmg"`)
 	must(err)
 	if registered.transferApps["one"] != "" || registered.transferApps["two"] != "archive" {
 		t.Fatal("a local registration must supersede only its own transferred copy")
@@ -313,7 +323,7 @@ func TestStagedArchivesFollowDestinationChoices(t *testing.T) {
 	}
 	// Simulate the records after successful named restores. A retry must
 	// skip both without even opening the now missing first archive.
-	registered, err = registered.registerApp("apps", "two", `two = "dmg"`)
+	registered, err = registered.recordRestoredApp("apps", "two", `two = "dmg"`)
 	must(err)
 	current, err := readConfigFile(paths)
 	must(err)

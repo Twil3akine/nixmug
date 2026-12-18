@@ -73,6 +73,8 @@ Use `mug app recovery NAME` to review the [current choice](apps.md#after-deletin
 
 If a transferred copy's name also matches an installed app's short name, the exact name selects the transferred copy. Use the bundle ID shown by `mug app list -v` to select the installed app.
 
+Both `archive` and `include` reserve the transferred name. If a new app would use it, NixMug stops before registration. To keep both, preview a separate local copy with `mug app snapshot other-name "/Applications/Example.app"`, then repeat with `--apply`. Check both entries with `mug app list -v` and `mug export --dry-run`. To restore the original, use `mug sync --restore-apps NAME --dry-run` and review the plan. Only a verified restore replaces the transfer entry, unless you explicitly release the name with `mug app recovery NAME forget --apply`.
+
 The preview checks saved contents, signatures, compatibility and local conflicts. The actual installation also requires writable storage and, for archives, a working Nix store.
 
 NixMug checks the staged files against the verified manifest in private state. Only compatible Developer ID apps go into `~/Applications/NixMug`. It preserves existing apps and registrations and skips running apps. Repeating the command keeps completed entries. If a file fails verification, review the error and the original transfer before retrying. No app opens and no installer runs.
@@ -114,7 +116,7 @@ For app-managed helpers, recreate the login item in the app, review `mug service
 | App Store | Tracked bundle IDs and names in the full transfer. Sign in with Apple and review `mug store sync --all`. |
 | DMGs and ZIPs | Staged in `~/NixMug Recovery`. The optional app step pins verified archives in Nix and registers them as local media. Original download URLs are omitted. |
 | Local and Nix-backed app copies | The optional app step restores eligible bundles and saves new, independent local recovery records. |
-| Archive-only apps | Verification creates `[transfer_apps]` entries in the destination configuration. Full exports retain these copies until you register the apps locally or choose `forget`. |
+| Archive-only apps | Verification creates `[transfer_apps]` entries in the destination configuration. Full exports retain these copies until you restore them with `mug sync --restore-apps` or choose `forget`. |
 | PKGs, fonts, completions and links | Staged for manual review. Use `mug pkg install` to review an installer. Check paths before restoring links. |
 | External tools | A verified transfer adds eligible provider declarations. Installations require separate confirmation. |
 | User services | A checklist by default. `--include-services` can save simple user login settings for individual restoration. |

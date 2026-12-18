@@ -94,6 +94,18 @@ func migrateBrew(args []string) int {
 	return exitCode(failed)
 }
 
+// A Cask handoff keeps an existing publisher record. A new handoff imports
+// the archive directly, so its managed name can differ from the Cask token.
+func (plan brewCask) checkImportNames(id, registeredName string, saved []macapp.SavedApp) error {
+	if err := macapp.CheckSavedApps(saved, plan.token, plan.app, id); err != nil {
+		return err
+	}
+	if registeredName == "" {
+		registeredName = macapp.DirectAppName(id)
+	}
+	return macapp.CheckSavedApps(saved, registeredName, "", "")
+}
+
 func transferBrewCask(paths userPaths, token, source string, apply, snapshot bool, input *bufio.Reader, index func() (map[string]json.RawMessage, error)) error {
 	if dir, err := pendingBrew(paths, token); err != nil {
 		return err
@@ -168,8 +180,12 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 		if cfg.archived[token] != "" {
 			return fmt.Errorf("a saved copy already exists. Review mug app recovery %s", token)
 		}
+		if err := cfg.checkTransferName(token); err != nil {
+			return err
+		}
 	}
 	var saved []macapp.SavedApp
+	var records map[string]macapp.Record
 	if plan.app != "" {
 		pathsForCheck := paths
 		pathsForCheck.config = cfg
@@ -182,7 +198,12 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 			if err != nil {
 				return err
 			}
-			if err := macapp.CheckSavedApps(saved, token, plan.app, app.ID); err != nil {
+			var warnings []string
+			records, warnings = macapp.InventoryRecords()
+			if len(warnings) != 0 {
+				return errors.New(strings.Join(warnings, ", "))
+			}
+			if err := plan.checkImportNames(app.ID, records[plan.app].Name, saved); err != nil {
 				return err
 			}
 		}
@@ -221,10 +242,6 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 	}
 	if plan.pkg != "" {
 		return transferBrewInstaller(paths, cfg, plan, confirm)
-	}
-	records, warnings := macapp.InventoryRecords()
-	if len(warnings) != 0 {
-		return errors.New(strings.Join(warnings, ", "))
 	}
 	var next *userConfig
 	var approved macapp.Record

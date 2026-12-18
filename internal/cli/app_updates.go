@@ -38,7 +38,7 @@ func savedAppIdentities(paths userPaths) ([]macapp.SavedApp, error) {
 	if err != nil {
 		return nil, err
 	}
-	var saved []macapp.SavedApp
+	saved := paths.config.transferredNames()
 	for _, ch := range changes {
 		if ch.record == nil || ch.archived {
 			saved = append(saved, ch.identity())
@@ -48,6 +48,9 @@ func savedAppIdentities(paths userPaths) ([]macapp.SavedApp, error) {
 }
 
 func checkSnapshot(paths userPaths, name, path, id string) error {
+	if err := paths.config.checkTransferName(name); err != nil {
+		return fmt.Errorf("%w. To keep both, preview mug app snapshot OTHER_NAME %s", err, console.ShellQuote(path))
+	}
 	changes, err := appChanges(paths)
 	if err != nil {
 		return err

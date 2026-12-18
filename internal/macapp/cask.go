@@ -198,7 +198,7 @@ func inspectSignedBundle(appPath string, candidate cask.Candidate, placement str
 	archs := strings.Fields(archOutput)
 	name := candidate.Token
 	if name == "" {
-		name = directAppManagedName(identity.ID)
+		name = DirectAppName(identity.ID)
 	}
 	version := candidate.Version
 	if version == "" {

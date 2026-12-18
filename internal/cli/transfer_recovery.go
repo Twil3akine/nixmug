@@ -8,12 +8,35 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"nixmug/internal/backup"
+	"nixmug/internal/macapp"
 	"nixmug/internal/userdir"
 )
 
-// Once an app has a local record, forgetting that record must not bring
-// back a previous transfer. Save both changes in the same config write.
+// Both archive and include reserve the name until the user forgets the
+// copy or restores it from the verified transfer.
+func (cfg *userConfig) transferredNames() []macapp.SavedApp {
+	var saved []macapp.SavedApp
+	if cfg != nil {
+		for name := range cfg.transferApps {
+			saved = append(saved, macapp.SavedApp{Name: name, Transferred: true})
+		}
+	}
+	return saved
+}
+
+func (cfg *userConfig) checkTransferName(name string) error {
+	return macapp.CheckSavedApps(cfg.transferredNames(), name, "", "")
+}
+
 func (cfg *userConfig) registerApp(section, name, line string) (*userConfig, error) {
+	if err := cfg.checkTransferName(name); err != nil {
+		return nil, err
+	}
+	return cfg.edit(section, name, line)
+}
+
+// Only a verified restore can replace the transfer choice in the same write.
+func (cfg *userConfig) recordRestoredApp(section, name, line string) (*userConfig, error) {
 	if cfg.transferApps[name] != "" {
 		var err error
 		cfg, err = cfg.edit("transfer_apps", name, "")
@@ -21,7 +44,7 @@ func (cfg *userConfig) registerApp(section, name, line string) (*userConfig, err
 			return nil, err
 		}
 	}
-	return cfg.edit(section, name, line)
+	return cfg.registerApp(section, name, line)
 }
 
 func stagedCopyError(name string, err error) error {
@@ -70,12 +93,14 @@ func (a transferredApp) files() transferMedia {
 
 func (m *transferMedia) collectStaged(paths userPaths, registered map[string]appChange) error {
 	cfg := paths.config
-	var names []string
-	for _, name := range sortedKeys(cfg.transferApps) {
-		if _, ok := registered[name]; !ok {
-			names = append(names, name)
+	// Never silently drop a transferred copy if records conflict on disk.
+	reserved := cfg.transferredNames()
+	for name := range registered {
+		if err := macapp.CheckSavedApps(reserved, name, "", ""); err != nil {
+			return err
 		}
 	}
+	names := sortedKeys(cfg.transferApps)
 	root, apps, err := stagedCopies(paths, names)
 	if err != nil || len(names) == 0 {
 		return err
