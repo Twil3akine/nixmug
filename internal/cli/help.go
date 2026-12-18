@@ -90,6 +90,16 @@ func commandHelp(name string) int {
 		if !found {
 			return console.UsageError("unknown command: " + name)
 		}
+		if name == "sync" {
+			fmt.Println(`
+On a fresh Mac, run mug sync --from DIRECTORY --verify SHA256 --dry-run.
+Use the digest saved separately on the source Mac to check that the transfer
+has not changed. Repeat without --dry-run to restore CLI tools and stage files.
+
+A verified full transfer enables these separate previews:
+  mug sync --restore-apps [NAME...] --dry-run   Skip archive-only apps unless named
+  mug sync --external [NAME...] --dry-run       Compare versions and plan missing tools`)
+		}
 	}
 	return 0
 }

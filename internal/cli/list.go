@@ -83,12 +83,7 @@ func printPackageSummary(out io.Writer, paths userPaths, state lockState, names 
 		fmt.Fprintf(table, "%s\t%s\t%s", pkg, version, commandSummary(name, record))
 		total += len(record.Commands)
 
-		var issues []string
-		for _, command := range record.Commands {
-			if !managedCommandSelected(paths, state, name, command, pathCandidates(command)) {
-				issues = append(issues, command)
-			}
-		}
+		issues := unselectedCommands(paths, state, name)
 		if len(issues) > 0 {
 			fmt.Fprintf(table, "\t! PATH mismatch  →  mug doctor %s", issues[0])
 			if len(issues) > 1 {
@@ -122,6 +117,16 @@ func commandSummary(name string, record packageRecord) string {
 		}
 	}
 	return fmt.Sprintf("%d commands", len(commands))
+}
+
+func unselectedCommands(paths userPaths, state lockState, name string) []string {
+	var issues []string
+	for _, cmd := range state.Packages[name].Commands {
+		if !managedCommandSelected(paths, state, name, cmd, pathCandidates(cmd)) {
+			issues = append(issues, cmd)
+		}
+	}
+	return issues
 }
 
 // A second link to the same executable is common after a migration.

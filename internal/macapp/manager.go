@@ -54,7 +54,6 @@ const githubReleaseAssetsHost = "release-assets.githubusercontent.com"
 var appSourceClientFactory = newAppSourceHTTPClient
 var appSourceURLValidator = validateAppSourceURL
 
-func installApp(name string) int { return mutateApp(name) }
 func syncApps(name string) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "app management is available only on Apple Silicon macOS")
@@ -213,9 +212,9 @@ func syncAppRecords(name, dir, roots, dest string, state appState) int {
 	}
 	return 0
 }
-func mutateApp(name string) int {
+func installApp(name string, local ...SavedApp) int {
 	if isDirectAppSource(name) {
-		return installDirectApp(name)
+		return installDirectApp(name, local...)
 	}
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "app management is available only on Apple Silicon macOS")
@@ -228,7 +227,7 @@ func mutateApp(name string) int {
 	}
 	d, ok := catalog[name]
 	if !ok {
-		return installCaskApp(name)
+		return installCaskApp(name, local...)
 	}
 	if err := d.validate(); err != nil {
 		fmt.Fprintf(os.Stderr, "%s: not installing because it is unverified: %v\n", name, err)
@@ -252,6 +251,10 @@ func mutateApp(name string) int {
 	state, err := readAppState(filepath.Join(dir, "apps.json"))
 	if err != nil {
 		console.Error("cannot read app records", err)
+		return 1
+	}
+	if err := state.checkSavedApps(name, filepath.Join(dest, d.BundleName), d.BundleID, local); err != nil {
+		console.Error("Cannot install "+name, err)
 		return 1
 	}
 	if rec, exists := state.Apps[name]; exists {

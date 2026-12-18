@@ -60,7 +60,7 @@ const Overview = `NixMug · CLI tools and Mac apps
   mug list               Show managed packages, versions and commands
   mug update             Check for updates without changing anything
   mug upgrade [NAME...]  Update selected or all managed CLI tools except pins
-  mug rollback NAME      Restore a previous version and its request
+  mug rollback NAME      Restore a previous CLI version and its request
   mug sync --dry-run     Preview changes from config.toml
   mug doctor             Check this terminal, installed apps and recovery records
 
@@ -96,11 +96,13 @@ Manage CLI tools
   mug import NAME --flake REF#ATTR      Match a custom flake output, add --apply to pin
   mug import NAME --store PATH          Pin an existing store output with --apply
   mug upgrade [NAME... | --all]         Update managed CLI tools, except pins
-  mug rollback NAME [--generation N]    Restore a saved version (1 or 2)
+  mug rollback NAME [--generation N]    Restore a saved CLI version (1 or 2)
   mug sync [--dry-run]                  Preview or apply config.toml and repair commands
   mug sync --recover [NAME...]          Verify surviving links, add --apply to recover
   mug export --dry-run | DIRECTORY      Plan or save a private transfer for another Mac
+             [--include-services]       Include eligible user login settings
   mug sync --from DIRECTORY [--dry-run] Restore exact CLI tools into a fresh setup
+             [--verify SHA256]          Check the source digest for recovery steps
   mug sync --restore-apps [--dry-run]   Restore missing apps after a verified transfer
                           [NAME...]     Optionally select entries by name
   mug run NAME [ARGS...]                Run the recorded package through Nix
@@ -120,12 +122,13 @@ Manage a project
 
 Use configured providers
   mug upgrade --external [NAME...]      Confirm updates through the current provider
-  mug sync --external [NAME...]         Confirm missing Homebrew Cask installs
+  mug sync --external [NAME...]         Review missing Casks and transferred tools
   Add --dry-run to either command to preview without running providers.
 
 Manage macOS apps
   mug add PATH [--apply]                Preview recovery for an installed .app or PKG
   mug sync --refresh-apps [--dry-run]   Record verified in-app updates and matching PKGs
+  mug app recovery NAME                 Choose what happens to a missing app's copy
   mug app help                          Install, import, adopt, sync, or restore
   mug pkg help                          Review signed installers and save recovery PKGs
   mug store help                        Track, update or reinstall App Store purchases

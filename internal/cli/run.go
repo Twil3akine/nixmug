@@ -28,6 +28,10 @@ func Run(args []string) int {
 	console.Verbose = verbose
 	defer func() { console.Verbose = previous }()
 	if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		if len(args) == 3 && args[1] == "app" && args[2] == "recovery" {
+			fmt.Println(appRecoveryHelp)
+			return 0
+		}
 		if len(args) > 1 {
 			return commandHelp(args[1])
 		}
@@ -35,6 +39,10 @@ func Run(args []string) int {
 		return 0
 	}
 	if wantsHelp(args) {
+		if len(args) > 1 && args[0] == "app" && args[1] == "recovery" {
+			fmt.Println(appRecoveryHelp)
+			return 0
+		}
 		return commandHelp(args[0])
 	}
 
@@ -145,6 +153,9 @@ func Run(args []string) int {
 		}
 		return syncPackages()
 	case "app":
+		if len(args) > 1 && args[1] == "recovery" {
+			return appRecoveryCommand(args[2:])
+		}
 		if len(args) > 1 && args[1] == "list" {
 			return listManaged(args[2:], true)
 		}

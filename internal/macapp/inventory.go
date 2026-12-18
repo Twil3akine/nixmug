@@ -11,6 +11,15 @@ import (
 
 // InventoryRecords returns verified restore records keyed by the app path.
 func InventoryRecords() (map[string]Record, []string) {
+	return inventoryRecords(false)
+}
+
+// ArchivedRecords keeps saved installers out of sync, adoption and live checks.
+func ArchivedRecords() (map[string]Record, []string) {
+	return inventoryRecords(true)
+}
+
+func inventoryRecords(archived bool) (map[string]Record, []string) {
 	dir, roots, dest, err := appStatePaths()
 	if err != nil {
 		return nil, []string{"Cannot read NixMug app records"}
@@ -20,10 +29,14 @@ func InventoryRecords() (map[string]Record, []string) {
 		return nil, []string{"Cannot read NixMug app records"}
 	}
 
-	managed := make(map[string]Record, len(state.Apps))
+	records := state.Apps
+	if archived {
+		records = state.Archived
+	}
+	managed := make(map[string]Record, len(records))
 	var warnings []string
-	for _, name := range sortedAppNames(state.Apps) {
-		rec := state.Apps[name]
+	for _, name := range sortedAppNames(records) {
+		rec := records[name]
 		if rec.Name != name || validateAppRecord(rec, roots, dest) != nil {
 			warnings = append(warnings, "Could not verify app restore record: "+name)
 			continue

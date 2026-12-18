@@ -3,6 +3,7 @@ package macapp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,6 +49,8 @@ type Record struct {
 type appState struct {
 	Version     int                        `json:"version"`
 	Apps        map[string]Record          `json:"apps"`
+	Archived    map[string]Record          `json:"archived,omitempty"`
+	History     []Record                   `json:"unmanaged_history,omitempty"`
 	extraFields map[string]json.RawMessage `json:"-"`
 }
 
@@ -103,6 +106,8 @@ func (s *appState) UnmarshalJSON(data []byte) error {
 	}
 	delete(all, "version")
 	delete(all, "apps")
+	delete(all, "archived")
+	delete(all, "unmanaged_history")
 	s.extraFields = all
 	return nil
 }
@@ -186,7 +191,53 @@ func readAppState(path string) (appState, error) {
 	}
 	return s, nil
 }
+
+// SavedApp holds only the identity needed to check a registration against
+// existing publisher archives and local copies. It grants no install rights.
+type SavedApp struct {
+	Name, Path, BundleID string
+	Archived             bool
+}
+
+// CheckConflict accepts partial identities before a download. The verified
+// identity is checked again before confirmation or a change to the store.
+func (saved SavedApp) CheckConflict(name, path, id string) error {
+	if name != "" && strings.EqualFold(name, saved.Name) ||
+		path != "" && path == saved.Path || id != "" && strings.EqualFold(id, saved.BundleID) {
+		if saved.Archived {
+			return fmt.Errorf("a saved copy already exists. Review mug app recovery %s", saved.Name)
+		}
+		return fmt.Errorf("already managed as %s. Check mug doctor %s", saved.Name, saved.Name)
+	}
+	return nil
+}
+
+func (s appState) checkSavedApps(name, path, id string, local []SavedApp) error {
+	for key, rec := range s.Archived {
+		saved := SavedApp{Name: key, Path: rec.InstalledPath, BundleID: rec.BundleID, Archived: true}
+		if err := saved.CheckConflict(name, path, id); err != nil {
+			return err
+		}
+	}
+	return CheckSavedApps(local, name, path, id)
+}
+
+// CheckSavedApps lets previews and imports use the same identity checks.
+func CheckSavedApps(copies []SavedApp, name, path, id string) error {
+	for _, saved := range copies {
+		if err := saved.CheckConflict(name, path, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func writeAppState(path string, s appState) error {
+	for key, app := range s.Apps {
+		if err := s.checkSavedApps(key, app.InstalledPath, app.BundleID, nil); err != nil {
+			return err
+		}
+	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err

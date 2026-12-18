@@ -144,6 +144,39 @@ func setupCaskInstallFixture(t *testing.T) caskInstallFixture {
 	return caskInstallFixture{home: home, dir: dir, roots: roots, dest: dest, statePath: filepath.Join(dir, "apps.json"), appTemplate: appTemplate, payload: payload, candidate: candidate, indexRaw: indexRaw, inspected: inspected}
 }
 
+func TestArchivedAppRefusesAnotherInstallBeforeDownloadOrConfirmation(t *testing.T) {
+	f := setupCaskInstallFixture(t)
+	rec := f.inspected
+	rec.InstalledPath = filepath.Join(f.dest, rec.BundleName)
+	if err := os.MkdirAll(f.dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAppState(f.statePath, appState{Version: 1, Apps: map[string]Record{}, Archived: map[string]Record{rec.Name: rec}}); err != nil {
+		t.Fatal(err)
+	}
+	appCaskIndexFetcher = func() (map[string]json.RawMessage, error) {
+		t.Fatal("looked up a known archived name")
+		return nil, nil
+	}
+	oldPrepare := appImportSourcePreparer
+	t.Cleanup(func() { appImportSourcePreparer = oldPrepare })
+	appImportSourcePreparer = func(string, string) (preparedImportSource, error) {
+		t.Fatal("tried to fetch an archived app")
+		return preparedImportSource{}, nil
+	}
+	if installCaskApp(rec.Name) == 0 || importApp(f.appTemplate, "cask:"+rec.Name) == 0 {
+		t.Fatal("accepted an archived name")
+	}
+	// Direct downloads may reveal a conflicting ID only after inspection.
+	rec.Name, rec.BundleName = "other", "Other.app"
+	if installPreparedApp(rec, "", func(Record) bool {
+		t.Fatal("asked for confirmation despite a duplicate bundle ID")
+		return false
+	}) == 0 {
+		t.Fatal("accepted an archived bundle ID")
+	}
+}
+
 func TestInstallCaskAppPinsAndRecordsOnlyAfterYes(t *testing.T) {
 	f := setupCaskInstallFixture(t)
 	if code := installCaskApp("demo"); code != 0 {

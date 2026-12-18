@@ -233,21 +233,6 @@ func inspectExternalApp(path string, expected Record) error {
 	return nil
 }
 
-func cleanupImportRoot(roots string, rec Record) error {
-	path := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
-	target, err := os.Readlink(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if target != rec.StorePath {
-		return errors.New("Nix root does not match the record. It will not be removed")
-	}
-	return os.Remove(path)
-}
-
 // Installation requires the app to be stopped. A read-only import can also
 // proceed when the signed process matches the exact executable on disk.
 func ensureImportAppStopped(bundleID string) error {
@@ -265,14 +250,14 @@ func checkImportRunningCode(rec Record) error {
 	return nil
 }
 
-func importApp(path, source string) int {
-	return importExternal(path, source, nil)
+func importApp(path, source string, local ...SavedApp) int {
+	return importExternal(path, source, nil, local...)
 }
 
 // ImportCask lets the CLI show the verified recovery input and the intended
 // Homebrew change in one confirmation. Normal app imports remain strict.
-func ImportCask(path, source string, confirm func(Record) bool) int {
-	return importExternal(path, source, confirm)
+func ImportCask(path, source string, confirm func(Record) bool, local ...SavedApp) int {
+	return importExternal(path, source, confirm, local...)
 }
 
 // WithCaskRecovery keeps the recovery record locked while the caller retires
@@ -307,7 +292,7 @@ func WithCaskRecovery(path string, fn func(Record) error) error {
 	return fn(rec)
 }
 
-func importExternal(path, source string, confirmCask func(Record) bool) int {
+func importExternal(path, source string, confirmCask func(Record) bool, local ...SavedApp) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "app import is available only on Apple Silicon macOS")
 		return 1
@@ -334,10 +319,25 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 		console.Error("cannot read Nix records", err)
 		return 1
 	}
+	if len(state.Archived)+len(local) != 0 {
+		// A local identity is enough to refuse a conflict, never to
+		// authorize an import. Some apps only identify themselves later.
+		identity, _ := diskBundleIdentity(path)
+		if err := state.checkSavedApps("", path, identity.ID, local); err != nil {
+			console.Error("Cannot import app", err)
+			return 1
+		}
+	}
 	if source == "" {
 		source, err = resolveImportSource(path)
 		if err != nil {
 			console.Error("cannot identify distribution source", err)
+			return 1
+		}
+	}
+	if kind, name, _ := strings.Cut(source, ":"); kind == "cask" || kind == "catalog" {
+		if err := state.checkSavedApps(name, "", "", local); err != nil {
+			console.Error("Cannot import app", err)
 			return 1
 		}
 	}
@@ -353,6 +353,10 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 		return 1
 	}
 	rec.InstalledPath, rec.Placement = path, "external"
+	if err := state.checkSavedApps(rec.Name, path, rec.BundleID, local); err != nil {
+		console.Error("Cannot import app", err)
+		return 1
+	}
 	err = inspectExternalApp(path, rec)
 	if err != nil && confirmCask != nil && !rec.AdHoc && rec.TeamID != "" {
 		// Homebrew may copy a signed bundle with different read permissions.
@@ -416,7 +420,7 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 	if !pinnedMatchesDistribution(pinned, d) {
 		cleanupErr := errors.New("pinner returned a record that does not match the distribution definition")
 		if pinned.Name == rec.Name && pinned.DMGSHA256 == rec.DMGSHA256 {
-			cleanupErr = cleanupImportRoot(roots, pinned)
+			cleanupErr = removeOwnedAppRootChecked(roots, pinned)
 		}
 		fmt.Fprintf(os.Stderr, "did not save record because pinned Nix result does not match distribution definition (root cleanup: %v)\n", cleanupErr)
 		return 1
@@ -426,29 +430,29 @@ func importExternal(path, source string, confirmCask func(Record) bool) int {
 	pinned.SignatureSubject, pinned.BundleCDHash, pinned.BundleDigest = rec.SignatureSubject, rec.BundleCDHash, rec.BundleDigest
 	pinned.SourceKind, pinned.SourceCatalog, pinned.SourceToken, pinned.SourceMetadataSHA256 = rec.SourceKind, rec.SourceCatalog, rec.SourceToken, rec.SourceMetadataSHA256
 	if err := validateAppRecord(pinned, roots, dest); err != nil {
-		cleanupErr := cleanupImportRoot(roots, pinned)
+		cleanupErr := removeOwnedAppRootChecked(roots, pinned)
 		fmt.Fprintf(os.Stderr, "did not save record because Nix record is invalid (record: %v, root cleanup: %v)\n", err, cleanupErr)
 		return 1
 	}
 	pinnedHash, pinnedDigest, err := appCandidateInspector(pinned.StorePath, pinned)
 	if err != nil || !strings.EqualFold(pinnedHash, rec.BundleCDHash) || pinnedDigest != rec.BundleDigest {
-		cleanupErr := cleanupImportRoot(roots, pinned)
+		cleanupErr := removeOwnedAppRootChecked(roots, pinned)
 		fmt.Fprintf(os.Stderr, "signed .app in Nix store DMG does not match the verified app. Record not saved (root cleanup: %v)\n", cleanupErr)
 		return 1
 	}
 	if err := inspectExternalApp(path, pinned); err != nil {
-		cleanupErr := cleanupImportRoot(roots, pinned)
+		cleanupErr := removeOwnedAppRootChecked(roots, pinned)
 		fmt.Fprintf(os.Stderr, "existing .app changed after pinning in Nix. Record not saved (existing .app check: %v, root cleanup: %v)\n", err, cleanupErr)
 		return 1
 	}
 	if err := checkImportRunningCode(rec); err != nil {
-		cleanupErr := cleanupImportRoot(roots, pinned)
+		cleanupErr := removeOwnedAppRootChecked(roots, pinned)
 		fmt.Fprintf(os.Stderr, "running state changed during confirmation. Record not saved (state: %v, root cleanup: %v)\n", err, cleanupErr)
 		return 1
 	}
 	state.Apps[pinned.Name] = pinned
 	if err := appImportStateWriter(statePath, state); err != nil {
-		cleanupErr := cleanupImportRoot(roots, pinned)
+		cleanupErr := removeOwnedAppRootChecked(roots, pinned)
 		fmt.Fprintf(os.Stderr, "cannot save import record (record: %v, root cleanup: %v)\n", err, cleanupErr)
 		return 1
 	}

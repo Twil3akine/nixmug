@@ -23,6 +23,7 @@ const addHelp = `Usage:
   mug add --app NAME                         Look up a catalog app or Cask
 
 Adding an existing app or PKG previews the recovery method. Add --apply to save it.
+After an in-app update, use the same app path again to preview a new recovery copy.
 A new app still needs confirmation. Your existing app and its data stay in place.`
 
 func addCommand(args []string) int {
@@ -129,8 +130,12 @@ func addExistingApp(path, from string, apply bool) error {
 	if err != nil {
 		return err
 	}
+	name := snapshotName(path, meta.ID)
 	for _, ch := range changes {
-		if ch.path != path {
+		if ch.path != path || ch.archived {
+			if err := ch.identity().CheckConflict(name, path, meta.ID); err != nil {
+				return err
+			}
 			continue
 		}
 		if ch.bundleID != meta.ID || meta.Version == "" || meta.Build == "" && ch.oldBuild != "" {
@@ -187,7 +192,13 @@ func addExistingApp(path, from string, apply bool) error {
 				return err
 			}
 		}
-		return manageStore(paths, "import", []string{meta.ID}, apply)
+		if err := manageStore(paths, "import", []string{meta.ID}, apply); err != nil {
+			return err
+		}
+		if apply {
+			fmt.Println("A full export keeps the App Store registration. Sign in on the new Mac to download the app.")
+		}
+		return nil
 	}
 	if paths.config != nil {
 		for name, rec := range paths.config.installers {
@@ -220,9 +231,9 @@ func addExistingApp(path, from string, apply bool) error {
 		if registerApp([]string{"import", path, "--from", from}) != 0 {
 			return errors.New("could not verify the archive")
 		}
+		fmt.Println("A full export includes the verified archive. Preview with mug export --dry-run.")
 		return nil
 	}
-	name := snapshotName(path, meta.ID)
 	if paths.config == nil && apply {
 		if err := ensureAddConfig(paths); err != nil {
 			return err

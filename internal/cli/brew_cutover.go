@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -37,6 +38,19 @@ func stageBrewAssets(paths userPaths, token, stage string, expected []brewAsset,
 	if len(expected) == 0 && local == nil {
 		return next, nil
 	}
+	if next.archived[token] != "" {
+		return nil, fmt.Errorf("a saved copy already exists. Review mug app recovery %s", token)
+	}
+	if local != nil {
+		app, err := readInventoryPlist(context.Background(), local.Source)
+		if err != nil {
+			return nil, err
+		}
+		paths.config = next
+		if err := checkSnapshot(paths, token, local.Source, app.ID); err != nil {
+			return nil, err
+		}
+	}
 	inputs := make([]backup.Input, 0, len(expected)+1)
 	for _, a := range expected {
 		inputs = append(inputs, a.input)
@@ -59,7 +73,11 @@ func stageBrewAssets(paths userPaths, token, stage string, expected []brewAsset,
 	if err := store.Restore(g, stage); err != nil {
 		return nil, err
 	}
-	return next.edit("recovery", token, fmt.Sprintf("%s = %q", toml.Key{token}.String(), id))
+	line := fmt.Sprintf("%s = %q", toml.Key{token}.String(), id)
+	if local != nil {
+		return next.registerApp("recovery", token, line)
+	}
+	return next.edit("recovery", token, line)
 }
 
 // Every rename fails closed on a collision, including rollback. A newer

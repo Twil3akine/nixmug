@@ -144,27 +144,51 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 	for _, a := range assets {
 		fmt.Printf("    Keep  ~/%s\n", a.input.Path)
 	}
-	if !apply {
-		return nil
-	}
-	if plan.tap != "homebrew/cask" && !snapshot {
+	if apply && plan.tap != "homebrew/cask" && !snapshot {
 		return errors.New("custom tap. Inspect the existing app and retry with --snapshot")
 	}
-	paths, unlock, _, code := beginMutation()
+	paths, unlock, _, code := openPackages(!apply)
 	if code != 0 {
-		return errors.New("cannot lock NixMug state")
+		return errors.New("cannot check NixMug state")
 	}
 	defer unlock()
-	if paths.config == nil {
+	if paths.config == nil && apply {
 		return errors.New("run mug config init before migrating")
 	}
 	declared := token
 	if plan.tap != "homebrew/cask" {
 		declared = plan.tap + "/" + token
 	}
-	cfg, err := paths.config.withoutCask(declared)
-	if err != nil {
-		return err
+	cfg := paths.config
+	if cfg != nil {
+		cfg, err = cfg.withoutCask(declared)
+		if err != nil {
+			return err
+		}
+		if cfg.archived[token] != "" {
+			return fmt.Errorf("a saved copy already exists. Review mug app recovery %s", token)
+		}
+	}
+	var saved []macapp.SavedApp
+	if plan.app != "" {
+		pathsForCheck := paths
+		pathsForCheck.config = cfg
+		if snapshot {
+			if err := checkSnapshot(pathsForCheck, token, plan.app, app.ID); err != nil {
+				return err
+			}
+		} else {
+			saved, err = savedAppIdentities(pathsForCheck)
+			if err != nil {
+				return err
+			}
+			if err := macapp.CheckSavedApps(saved, token, plan.app, app.ID); err != nil {
+				return err
+			}
+		}
+	}
+	if !apply {
+		return nil
 	}
 	lock, err := lockBrewCask(brewPrefix, token)
 	if err != nil {
@@ -177,9 +201,6 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 	if plan.fonts || snapshot && plan.app != "" {
 		var local *backup.Input
 		if plan.app != "" {
-			if records, warnings := macapp.InventoryRecords(); len(warnings) > 0 || records[plan.app].Name != "" {
-				return errors.New("existing app record or unreadable app state")
-			}
 			in, err := backup.Inspect(plan.app, strings.TrimPrefix(plan.app, "/"), "bundle")
 			if err != nil {
 				return err
@@ -213,7 +234,7 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 		}
 		next = cfg
 		if kind, ok := cfg.apps[r.Name]; !ok {
-			next, err = cfg.edit("apps", r.Name, toml.Key{r.Name}.String()+` = "import"`)
+			next, err = cfg.registerApp("apps", r.Name, toml.Key{r.Name}.String()+` = "import"`)
 			if err != nil {
 				console.Error("Cannot edit config.toml", err)
 				return false
@@ -245,7 +266,7 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 		}
 		fmt.Printf("    Checking publisher archive %s\n", source)
 	}
-	if !registered && macapp.ImportCask(plan.app, source, approve) != 0 {
+	if !registered && macapp.ImportCask(plan.app, source, approve, saved...) != 0 {
 		return errors.New("app transfer canceled or verification failed. Use --from with the exact archive or --snapshot for an explicit local copy")
 	}
 	return macapp.WithCaskRecovery(plan.app, func(rec macapp.Record) error {

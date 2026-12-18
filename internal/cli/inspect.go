@@ -51,7 +51,7 @@ func listManaged(args []string, appsOnly bool) int {
 		installers = matchingInstallers(ctx, &macapp.ExtensionSnapshot{}, paths, args)
 	}
 	var names []string
-	showApps := len(args) == 0
+	selectedApps := make(map[managedApp]bool)
 	if len(args) == 0 && !appsOnly {
 		names = sortedNames(state.Packages)
 	}
@@ -61,8 +61,10 @@ func listManaged(args []string, appsOnly bool) int {
 			matches = packageMatches(state, inspectionTarget(state, filter), true)
 		}
 		names = append(names, matches...)
-		if len(matchingApps(apps, filter)) > 0 {
-			showApps = true
+		if found := matchingApps(apps, filter); len(found) > 0 {
+			for _, app := range found {
+				selectedApps[app] = true
+			}
 		} else if len(matches) == 0 && !slices.ContainsFunc(installers, func(it inventoryItem) bool { return it.matchesName(filter) }) {
 			fmt.Fprintf(os.Stderr, "No managed package, command or app named %s\n", filter)
 			missing = true
@@ -79,8 +81,8 @@ func listManaged(args []string, appsOnly bool) int {
 	if appsOnly && verbose && len(args) == 0 && appErr == nil {
 		fmt.Printf("Managed apps (%d)\n", len(apps))
 	}
-	if showApps {
-		listApplications(apps, args, verbose)
+	if len(args) == 0 || len(selectedApps) > 0 {
+		listApplications(paths, apps, selectedApps, verbose)
 	}
 	for _, it := range installers {
 		printInstallerDetails(it)
@@ -145,12 +147,12 @@ func doctorCommand(command string) int {
 	defer cancel()
 	var extensions macapp.ExtensionSnapshot
 	installers := matchingInstallers(ctx, &extensions, paths, []string{command})
-	apps, err := managedApps(paths)
+	allApps, err := managedApps(paths)
 	if err != nil {
 		console.Error("Cannot inspect app records", err)
 		failed = true
 	}
-	apps = matchingApps(apps, command)
+	apps := matchingApps(allApps, command)
 	target := inspectionTarget(state, command)
 	onlyCLI := len(apps)+len(installers) == 0
 	if onlyCLI && !validTarget(target) {
@@ -165,7 +167,7 @@ func doctorCommand(command string) int {
 		}
 	}
 	for _, app := range apps {
-		if !printAppCheck(ctx, &extensions, paths, app) {
+		if !printAppCheck(ctx, &extensions, paths, app, allApps) {
 			failed = true
 		}
 	}

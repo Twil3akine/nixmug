@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -78,12 +79,21 @@ func backupCommand(args []string) int {
 	return 0
 }
 
+func (cfg *userConfig) savedCopies() map[string]string {
+	if cfg == nil {
+		return nil
+	}
+	if len(cfg.archived) == 0 {
+		return cfg.recovery
+	}
+	copies := maps.Clone(cfg.archived)
+	maps.Copy(copies, cfg.recovery)
+	return copies
+}
+
 func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 	store := backupStore(paths)
-	active := map[string]string{}
-	if paths.config != nil {
-		active = paths.config.recovery
-	}
+	active := paths.config.savedCopies()
 	switch args[0] {
 	case "create":
 		id, err := saveConfigBackup(paths)
@@ -117,6 +127,9 @@ func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 			mark := ""
 			if active[v.Name] == v.ID {
 				mark = "  configured"
+				if paths.config.archived[v.Name] == v.ID {
+					mark = "  archive only"
+				}
 			}
 			if console.Verbose {
 				mark = " " + v.ID + mark
@@ -146,7 +159,7 @@ func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 			}
 			verified++
 			console.Debugf("Verified %s %s (%d items)\n", v.Name, v.ID[:12], len(g.Items))
-			if active[v.Name] == v.ID {
+			if active[v.Name] == v.ID && paths.config.archived[v.Name] == "" {
 				if err := checkLocalRecovery(paths, g, true); err != nil {
 					failures = errors.Join(failures, fmt.Errorf("%s: stored copy verified, live files differ or could not be checked: %w. Review mug doctor", v.Name, err))
 				}

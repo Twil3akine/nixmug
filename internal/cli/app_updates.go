@@ -20,6 +20,112 @@ type appChange struct {
 	name, path, oldVersion, oldBuild string
 	bundleID, savedPath              string
 	record                           *macapp.Record
+	archived                         bool
+}
+
+func archiveChange(rec macapp.Record) appChange {
+	return appChange{name: rec.Name, path: rec.InstalledPath, oldVersion: rec.BundleVersion, oldBuild: rec.BundleBuild, bundleID: rec.BundleID, record: &rec}
+}
+
+func (ch appChange) identity() macapp.SavedApp {
+	return macapp.SavedApp{Name: ch.name, Path: ch.path, BundleID: ch.bundleID, Archived: ch.archived}
+}
+
+// Normal publisher records support reinstalling a missing app. The other
+// records reserve their identities, even while there is no app on disk.
+func savedAppIdentities(paths userPaths) ([]macapp.SavedApp, error) {
+	changes, err := appChanges(paths)
+	if err != nil {
+		return nil, err
+	}
+	var saved []macapp.SavedApp
+	for _, ch := range changes {
+		if ch.record == nil || ch.archived {
+			saved = append(saved, ch.identity())
+		}
+	}
+	return saved, nil
+}
+
+func checkSnapshot(paths userPaths, name, path, id string) error {
+	changes, err := appChanges(paths)
+	if err != nil {
+		return err
+	}
+	for _, ch := range changes {
+		// Only a refresh of the same active local copy can reuse its name.
+		if ch.record == nil && !ch.archived && ch.name == name && ch.path == path && ch.bundleID == id {
+			continue
+		}
+		if err := ch.identity().CheckConflict(name, path, id); err != nil {
+			return err
+		}
+	}
+	cfg := paths.config
+	if cfg != nil && (cfg.apps[name] != "" || cfg.archived[name] != "" || cfg.providers[name].name != "") {
+		return errors.New("conflicting management record")
+	}
+	return nil
+}
+
+func localChange(paths userPaths, name string, it backup.Item) (appChange, error) {
+	saved, err := backupStore(paths).BundlePath(it)
+	if err != nil {
+		return appChange{}, err
+	}
+	meta, err := snapshotMetadata(context.Background(), saved)
+	if err != nil {
+		return appChange{}, err
+	}
+	return appChange{name: name, path: snapshotLocation(paths, it), oldVersion: meta.Version, oldBuild: meta.Build, bundleID: meta.ID, savedPath: saved}, nil
+}
+
+const (
+	appMissing          = "Not found at recorded path"
+	appUnreadable       = "Cannot read app"
+	appDifferentID      = "Bundle ID differs"
+	appDifferentVersion = "Version differs"
+	appDifferentBuild   = "Build differs"
+	appSameVersion      = "Version matches"
+)
+
+// Plist metadata helps explain a difference. Only the existing signature
+// and content checks may authorize a refresh, removal or restore.
+func (ch appChange) installed(ctx context.Context) (inventoryPlist, string) {
+	info, err := os.Lstat(ch.path)
+	if errors.Is(err, os.ErrNotExist) && ch.path != "" {
+		return inventoryPlist{}, appMissing
+	}
+	if err != nil || !info.IsDir() {
+		return inventoryPlist{}, appUnreadable
+	}
+	meta, err := snapshotMetadata(ctx, ch.path)
+	if err != nil {
+		return inventoryPlist{}, appUnreadable
+	}
+	return ch.compareInstalled(meta)
+}
+
+func (ch appChange) compareInstalled(meta inventoryPlist) (inventoryPlist, string) {
+	switch {
+	case meta.ID != ch.bundleID:
+		return inventoryPlist{}, appDifferentID
+	case meta.Version == "" || meta.Build == "" && ch.oldBuild != "":
+		return inventoryPlist{}, appUnreadable
+	case meta.Version != ch.oldVersion:
+		return meta, appDifferentVersion
+	case meta.Build != ch.oldBuild:
+		return meta, appDifferentBuild
+	default:
+		return meta, appSameVersion
+	}
+}
+
+func appRefreshHint(paths ...string) string {
+	if len(paths) == 1 && paths[0] != "" {
+		return "mug add " + console.ShellQuote(paths[0])
+	}
+	return "mug sync --refresh-apps --dry-run"
 }
 
 func appChanges(paths userPaths) (map[string]appChange, error) {
@@ -28,12 +134,24 @@ func appChanges(paths userPaths) (map[string]appChange, error) {
 		return nil, errors.New(strings.Join(warnings, ", "))
 	}
 	changes := make(map[string]appChange)
-	for path, rec := range records {
-		changes[rec.Name] = appChange{name: rec.Name, path: path, oldVersion: rec.BundleVersion, oldBuild: rec.BundleBuild, bundleID: rec.BundleID, record: &rec}
+	for _, rec := range records {
+		changes[rec.Name] = archiveChange(rec)
+	}
+	stored, warnings := macapp.ArchivedRecords()
+	if len(warnings) > 0 {
+		return nil, errors.New(strings.Join(warnings, ", "))
+	}
+	for _, rec := range stored {
+		if _, exists := changes[rec.Name]; exists {
+			return nil, fmt.Errorf("duplicate app name %s", rec.Name)
+		}
+		ch := archiveChange(rec)
+		ch.archived = true
+		changes[rec.Name] = ch
 	}
 	if paths.config != nil {
 		store := backupStore(paths)
-		for name, id := range paths.config.recovery {
+		for name, id := range paths.config.savedCopies() {
 			g, err := store.Load(name, id)
 			if err != nil {
 				return nil, err
@@ -42,18 +160,15 @@ func appChanges(paths userPaths) (map[string]appChange, error) {
 				if it.Kind != "bundle" {
 					continue
 				}
-				path, err := store.BundlePath(it)
-				if err != nil {
-					return nil, err
-				}
-				meta, err := snapshotMetadata(context.Background(), path)
+				change, err := localChange(paths, name, it)
 				if err != nil {
 					return nil, err
 				}
 				if _, exists := changes[name]; exists {
 					return nil, fmt.Errorf("duplicate app name %s", name)
 				}
-				changes[name] = appChange{name: name, path: snapshotLocation(paths, it), oldVersion: meta.Version, oldBuild: meta.Build, bundleID: meta.ID, savedPath: path}
+				change.archived = paths.config.archived[name] != ""
+				changes[name] = change
 			}
 		}
 	}
@@ -114,9 +229,13 @@ func appAdoptAll(args []string) int {
 		console.Error("Cannot read recovery records", err)
 		return 1
 	}
-	failed, changed, adopted, eligible := 0, 0, 0, 0
+	checked, failed, changed, adopted, eligible := 0, 0, 0, 0, 0
 	for _, key := range sortedKeys(changes) {
 		ch := changes[key]
+		if ch.archived {
+			continue
+		}
+		checked++
 		meta, err := readInventoryPlist(context.Background(), ch.path)
 		if err != nil || meta.Version == "" || (meta.Build == "" && ch.oldBuild != "") || ch.bundleID != meta.ID {
 			fmt.Fprintf(os.Stderr, "  Check %s: missing or unrecognized app\n", ch.displayName())
@@ -156,7 +275,7 @@ func appAdoptAll(args []string) int {
 		}
 		adopted++
 	}
-	fmt.Printf("Checked %d apps. Changed %d, completed %d, need attention %d.\n", len(changes), changed, adopted, failed)
+	fmt.Printf("Checked %d apps. Changed %d, completed %d, need attention %d.\n", checked, changed, adopted, failed)
 	candidates, pkgStatus := refreshInstallers(paths, nil, apply)
 	if !apply && (eligible > 0 || candidates > 0) {
 		fmt.Println("Preview only. Run mug sync --refresh-apps to verify and save matching releases.")
@@ -218,29 +337,23 @@ func saveLocalApp(paths userPaths, name, path, output string, apply, batch bool)
 	if _, err := os.Lstat(filepath.Join(path, "Contents/_MASReceipt/receipt")); !os.IsNotExist(err) {
 		return errors.New("use mug store for App Store software")
 	}
-	records, warnings := macapp.InventoryRecords()
-	if len(warnings) > 0 || records[path].Name != "" || cfg.apps[name] != "" || cfg.providers[name].name != "" {
-		return errors.New("conflicting management record")
-	}
 	meta, err := readInventoryPlist(context.Background(), path)
 	if err != nil || (meta.Build == "" && output == "") || meta.Version == "" {
 		return errors.New("no app identity, version or build")
 	}
+	paths.config = cfg
+	if err := checkSnapshot(paths, name, path, meta.ID); err != nil {
+		return err
+	}
 	store := backupStore(paths)
 	var inputs []backup.Input
 	previous := ""
-	for key, id := range cfg.recovery {
-		g, err := store.Load(key, id)
+	if id := cfg.recovery[name]; id != "" {
+		g, err := store.Load(name, id)
 		if err != nil {
 			return err
 		}
 		for _, it := range g.Items {
-			if it.Kind == "bundle" && it.Path == rel && key != name {
-				return fmt.Errorf("already managed as %s", key)
-			}
-			if key != name {
-				continue
-			}
 			if it.Kind == "bundle" {
 				if it.Path != rel || previous != "" {
 					return errors.New("a different app is registered under this name")
@@ -340,7 +453,7 @@ func saveLocalApp(paths userPaths, name, path, output string, apply, batch bool)
 			return err
 		}
 	}
-	next, err = next.edit("recovery", name, fmt.Sprintf("%s = %q", toml.Key{name}.String(), id))
+	next, err = next.registerApp("recovery", name, fmt.Sprintf("%s = %q", toml.Key{name}.String(), id))
 	if err != nil {
 		return err
 	}
@@ -348,6 +461,9 @@ func saveLocalApp(paths userPaths, name, path, output string, apply, batch bool)
 		return err
 	}
 	fmt.Printf("Saved a local recovery copy for %s.\n", name)
+	if previous == "" {
+		fmt.Println("To take the app to another Mac, preview a full transfer with mug export --dry-run. The configuration alone contains no app files.")
+	}
 	console.Debugf("Backup ID: %s\n", id)
 	return nil
 }

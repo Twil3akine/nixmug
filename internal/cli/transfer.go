@@ -19,16 +19,18 @@ import (
 )
 
 const transferHelp = `Usage:
-  mug export --dry-run [--lock-only]
-  mug export NEW_DIRECTORY [--lock-only]
+  mug export --dry-run [--lock-only | --include-services]
+  mug export NEW_DIRECTORY [--lock-only | --include-services]
   mug sync --from DIRECTORY [--dry-run] [--verify SHA256] [--allow-shadow]
   mug sync --restore-apps [--dry-run] [NAME...]
 
-A full export saves the current CLI closure, active app recovery files and a
-manual checklist. --lock-only saves exact CLI requests and outputs without
-their bytes. Keep the directory private. Use only exports you trust.
---from requires an empty NixMug setup. Use --verify for optional app recovery.
---restore-apps installs missing verified apps without launching them or services.`
+A full export saves recorded CLI builds, active and archived recovery files,
+external tool versions and a manual checklist. --lock-only saves exact CLI
+requests and outputs without their bytes. Keep the directory private. Use only exports you trust.
+--include-services includes eligible user login settings for separate review.
+--from requires a fresh setup. Save the SHA-256 separately on the source Mac.
+Use it with --verify for app, external tool and service recovery.
+--restore-apps skips archive-only copies unless you select them by name.`
 
 const transferVersion = 1
 
@@ -60,10 +62,12 @@ func exportCommand(args []string) int {
 		return 0
 	}
 	var dest string
-	var compact, preview bool
+	var compact, preview, services bool
 	for _, arg := range args {
 		switch {
-		case arg == "--lock-only" && !compact:
+		case arg == "--include-services" && !services && !compact:
+			services = true
+		case arg == "--lock-only" && !compact && !services:
 			compact = true
 		case arg == "--dry-run" && !preview:
 			preview = true
@@ -78,7 +82,7 @@ func exportCommand(args []string) int {
 	}
 	paths, err := pathsForUser()
 	if err == nil {
-		err = exportTransfer(paths, dest, preview, compact)
+		err = exportTransfer(paths, dest, preview, compact, services)
 	}
 	if err != nil {
 		console.Error("Cannot export", err)
@@ -112,7 +116,28 @@ func transferConfig(state lockState, cfg *userConfig, compact bool) ([]byte, err
 	return data, err
 }
 
-func exportTransfer(paths userPaths, dest string, preview, compact bool) error {
+// The recorded output is the only export source. A different command on
+// PATH is worth reporting, but it must never be run or added to the export.
+func exportCLIWarning(paths userPaths, state lockState, name string) (string, error) {
+	rec := state.Packages[name]
+	if err := verifyPackageRoot(paths, name, rec); err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	if !matchesRecordedCommands(rec) {
+		return "", fmt.Errorf("cannot verify recorded output for %s. Run mug sync --dry-run", name)
+	}
+	var reason string
+	if repair, err := checkCommandLinks(paths, name, rec); err != nil || repair {
+		reason = "a managed link is missing or different"
+	} else if len(unselectedCommands(paths, state, name)) > 0 {
+		reason = "PATH selects a different copy or misses a command"
+	} else {
+		return "", nil
+	}
+	return fmt.Sprintf("%s · %s. Export uses the recorded NixMug package. Check mug doctor %s -v.", name, reason, name), nil
+}
+
+func exportTransfer(paths userPaths, dest string, preview, compact, services bool) error {
 	if !macos.HasExclusiveRename {
 		if !preview {
 			return errors.New("saving an export requires macOS with cgo enabled. Use the Apple Silicon release")
@@ -156,11 +181,12 @@ func exportTransfer(paths userPaths, dest string, preview, compact bool) error {
 		if err := cfg.checkRecord(name, r); err != nil {
 			return err
 		}
-		if err := verifyPackageRoot(paths, name, r); err != nil {
+		warning, err := exportCLIWarning(paths, state, name)
+		if err != nil {
 			return err
 		}
-		if _, err := os.Stat(r.Output); err != nil {
-			return fmt.Errorf("missing output for %s. Run mug sync", name)
+		if warning != "" {
+			fmt.Println("  Review  " + warning)
 		}
 	}
 	portable, pinned, err := portableState(state)
@@ -207,7 +233,7 @@ func exportTransfer(paths userPaths, dest string, preview, compact bool) error {
 			sign = true
 			fmt.Printf("Signing   %d local paths need a transfer signature. Keep the digest from this Mac for --verify.\n", unsigned)
 		}
-		if err := manifest.Media.collect(paths, cfg); err != nil {
+		if err := manifest.Media.collect(paths, cfg, state, services); err != nil {
 			return err
 		}
 		manifest.Media.summary()

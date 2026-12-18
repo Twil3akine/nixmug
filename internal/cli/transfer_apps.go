@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -48,12 +49,13 @@ func restoreAppsCommand(args []string) int {
 type transferredApp struct {
 	name, source string
 	archive      *transferArchive
+	group        *backup.Generation
 	bundle       *backup.Item
 }
 
 // Only top-level application records are eligible. Extra files, shell
 // completions and command links remain in the recovery folder for review.
-func (m transferMedia) applications(root string) (map[string]transferredApp, error) {
+func (m transferMedia) applications(root string, selected ...string) (map[string]transferredApp, error) {
 	apps := map[string]transferredApp{}
 	for i, a := range m.Archives {
 		if !a.valid() {
@@ -78,7 +80,17 @@ func (m transferMedia) applications(root string) (map[string]transferredApp, err
 				!(strings.HasPrefix(item.Path, "Home/Applications/") || strings.HasPrefix(item.Path, "Applications/")) {
 				return nil, errors.New("invalid or duplicate recovery bundle")
 			}
-			apps[g.Name] = transferredApp{name: g.Name, source: filepath.Join(root, g.Name, item.Path), bundle: &g.Items[i]}
+			apps[g.Name] = transferredApp{name: g.Name, source: filepath.Join(root, g.Name, item.Path), group: &g, bundle: &g.Items[i]}
+		}
+	}
+	seen := map[string]bool{}
+	for _, name := range m.ArchiveOnly {
+		if _, ok := apps[name]; !ok || seen[name] {
+			return nil, errors.New("invalid or duplicate archive-only app")
+		}
+		seen[name] = true
+		if !slices.Contains(selected, name) {
+			delete(apps, name)
 		}
 	}
 	return apps, nil
@@ -89,6 +101,7 @@ type transferAppPlan struct {
 	dest                string
 	preview             bool
 	byID, byName        map[string]string
+	registered          map[string]appChange
 	ready, kept, manual int
 }
 
@@ -111,24 +124,33 @@ func restoreTransferredApps(paths userPaths, names map[string]bool, preview bool
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(home, ".local", "share", stateDirName)
-	real, err := filepath.EvalSymlinks(dir)
-	if cfg == nil || err != nil || real != dir || userdir.VerifyDirectory(dir, true) != nil {
-		return errors.New("app recovery needs a full transfer restored with mug sync --from DIRECTORY --verify SHA256")
-	}
-	data, err := readTransferFile(dir, verifiedTransfer, 16<<20)
+	media, err := verifiedRecovery(paths)
 	if err != nil {
-		return errors.New("missing verified transfer record. Restore a full transfer with --verify first")
+		return err
 	}
-	var t transferManifest
-	if err := decodeTransfer(data, &t); err != nil || t.Version != transferVersion || t.Platform != "darwin-arm64" || t.Compact {
-		return errors.New("invalid verified transfer record")
+	if cfg == nil {
+		return errors.New("missing configuration for the restored transfer")
 	}
 	root := filepath.Join(home, recoveryFolder)
 	if err := userdir.VerifyDirectory(root, true); err != nil {
 		return err
 	}
-	apps, err := t.Media.applications(root)
+	paths.config = cfg
+	registered, err := appChanges(paths)
+	if err != nil {
+		return err
+	}
+	plan := transferAppPlan{paths: paths, dest: filepath.Join(paths.Home, "Applications", "NixMug"), preview: preview,
+		registered: registered, byID: map[string]string{}, byName: map[string]string{}}
+	// A successful restore replaces the transfer choice with a local record.
+	// A named retry should keep that app, but never revive a forgotten one.
+	selected := sortedKeys(cfg.transferApps)
+	for name := range names {
+		if plan.alreadyRegistered(name) {
+			selected = append(selected, name)
+		}
+	}
+	apps, err := media.applications(root, selected...)
 	if err != nil {
 		return err
 	}
@@ -137,9 +159,18 @@ func restoreTransferredApps(paths userPaths, names map[string]bool, preview bool
 			return fmt.Errorf("no transferred app named %s", name)
 		}
 	}
-	paths.config = cfg
-	plan := transferAppPlan{paths: paths, dest: filepath.Join(paths.Home, "Applications", "NixMug"), preview: preview,
-		byID: map[string]string{}, byName: map[string]string{}}
+	if len(names) == 0 {
+		for _, name := range media.ArchiveOnly {
+			if cfg.transferApps[name] == "archive" {
+				delete(apps, name)
+				fmt.Printf("  Archive only  %s · skipped. Preview with mug sync --restore-apps %s --dry-run\n", name, name)
+			}
+		}
+	}
+	if len(apps) == 0 {
+		fmt.Println("No eligible apps to restore. No changes made.")
+		return nil
+	}
 	if err := plan.inventory(); err != nil {
 		return err
 	}
@@ -180,20 +211,22 @@ func (p *transferAppPlan) inventory() error {
 			p.byID[strings.ToLower(meta.ID)] = path
 		}
 	}
-	managed, err := appChanges(p.paths)
-	if err != nil {
-		return err
-	}
-	for _, app := range managed {
+	for _, app := range p.registered {
 		p.byID[strings.ToLower(app.bundleID)] = app.path
 		p.byName[strings.ToLower(filepath.Base(app.path))] = app.path
 	}
 	return nil
 }
 
+func (p *transferAppPlan) alreadyRegistered(name string) bool {
+	cfg := p.paths.config
+	_, found := p.registered[name]
+	return found || cfg.apps[name] != "" || cfg.recovery[name] != "" || cfg.archived[name] != "" || cfg.providers[name].name != ""
+}
+
 func (p *transferAppPlan) restore(a transferredApp) (err error) {
 	cfg := p.paths.config
-	if cfg.apps[a.name] != "" || cfg.recovery[a.name] != "" || cfg.providers[a.name].name != "" {
+	if p.alreadyRegistered(a.name) {
 		fmt.Printf("  Keep     %s (already registered)\n", a.name)
 		p.kept++
 		return nil
@@ -246,7 +279,7 @@ func (p *transferAppPlan) restore(a transferredApp) (err error) {
 				return false, err
 			}
 		}
-		next, err = cfg.edit(section, a.name, fmt.Sprintf("%s = %q", toml.Key{a.name}.String(), value))
+		next, err = cfg.registerApp(section, a.name, fmt.Sprintf("%s = %q", toml.Key{a.name}.String(), value))
 		if err != nil {
 			return false, err
 		}

@@ -341,6 +341,20 @@ func TestFetchAndPinAppUsesFixedHashAndIndirectRoot(t *testing.T) {
 	if got, err := os.Readlink(root); err != nil || got != store {
 		t.Fatalf("pre-existing root lost on failed pin: %q, %v", got, err)
 	}
+	state := appState{Version: 1, Apps: map[string]Record{}, History: []Record{rec}}
+	if err := writeAppState(filepath.Join(dir, "apps.json"), state); err != nil {
+		t.Fatal(err)
+	}
+	again, err := fetchAndPinApp(dir, roots, d)
+	if err != nil || again.StorePath != store {
+		t.Fatalf("cannot reuse the retained release: %v", err)
+	}
+	if err := removeOwnedAppRootChecked(roots, again); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(root); err != nil || got != store {
+		t.Fatalf("removal lost the retained copy: %q, %v", got, err)
+	}
 }
 
 func TestEnsureAppPinnedRefetchPreservesExternalRecord(t *testing.T) {

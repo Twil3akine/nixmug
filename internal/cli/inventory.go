@@ -100,7 +100,9 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 	report.Warnings = append(report.Warnings, warnings...)
 	items, warnings = collectInstalledApps(ctx, paths, items)
 	report.Warnings = append(report.Warnings, warnings...)
-	if cfg, err := readConfig(paths); err != nil {
+	cfg, err := readConfig(paths)
+	paths.config = cfg
+	if err != nil {
 		report.Warnings = append(report.Warnings, "Cannot read recovery records from config.toml")
 	} else if cfg != nil {
 		items = collectRecovery(ctx, paths, cfg, &report, items)
@@ -111,6 +113,7 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 		}
 		linkInstallerAliases(items)
 	}
+	missingAppHints(paths, items)
 
 	// Detect two owners before filtering, so asking for a single package
 	// still tells the user about a competing copy under another name.
@@ -284,12 +287,8 @@ func (it inventoryItem) nextStep(detailed bool) string {
 		switch it.Kind {
 		case "flake":
 			return "System changes pending. Compare with mug update --offline -v " + it.Name
-		case "installer":
+		case "installer", "app":
 			if it.refreshCandidate {
-				return "Preview recovery updates with mug sync --refresh-apps --dry-run"
-			}
-		case "app":
-			if it.Recorded != "" && (it.Source == "nixmug-local" || it.Source == "nixmug-output") {
 				return "Preview recovery updates with mug sync --refresh-apps --dry-run"
 			}
 		}

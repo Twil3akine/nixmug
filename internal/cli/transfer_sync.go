@@ -15,6 +15,7 @@ import (
 	"nixmug/internal/macapp"
 	"nixmug/internal/macos"
 	"nixmug/internal/nix"
+	"nixmug/internal/userdir"
 )
 
 func restoreTransferCommand(args []string) int {
@@ -114,13 +115,21 @@ func (t *transfer) load(dir, expectedDigest string) error {
 		return errors.New("configuration differs from portable lock")
 	}
 	t.config = config
-	if t.Compact && t.Media.present() {
+	if err := t.Media.validateRequests(); err != nil {
+		return err
+	}
+	hasOptions := t.Media.present() || t.Media.RefreshApps
+	if t.Compact && hasOptions {
 		return errors.New("unexpected recovery files in lock-only transfer")
 	}
-	if expectedDigest != "" && t.Media.present() {
+	if expectedDigest != "" && hasOptions {
 		// Keep the verified manifest in private state, separate from the
 		// recovery files. Never infer permission from a loose .app or DMG.
 		t.verifiedMedia = raw
+		t.config, err = t.Media.verifiedConfig(cfg)
+		if err != nil {
+			return err
+		}
 	}
 	if !t.Compact && len(t.state.Packages) > 0 {
 		sum, err := cacheDigest(dir)
@@ -136,6 +145,29 @@ func (t *transfer) load(dir, expectedDigest string) error {
 	return nil
 }
 
+// Only sync --from --verify writes this private record. A loose recovery
+// directory never authorizes commands, app restoration or login settings.
+func verifiedRecovery(paths userPaths) (transferMedia, error) {
+	home, err := filepath.EvalSymlinks(paths.Home)
+	if err != nil {
+		return transferMedia{}, err
+	}
+	dir := filepath.Join(home, ".local", "share", stateDirName)
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil || real != dir || userdir.VerifyDirectory(dir, true) != nil {
+		return transferMedia{}, errors.New("recovery needs a full transfer restored with mug sync --from DIRECTORY --verify SHA256")
+	}
+	data, err := readTransferFile(dir, verifiedTransfer, 16<<20)
+	if err != nil {
+		return transferMedia{}, errors.New("missing verified transfer record. Restore a full transfer with --verify first")
+	}
+	var t transferManifest
+	if err := decodeTransfer(data, &t); err != nil || t.Version != transferVersion || t.Platform != "darwin-arm64" || t.Compact {
+		return transferMedia{}, errors.New("invalid verified transfer record")
+	}
+	return t.Media, t.Media.validateRequests()
+}
+
 func (t transfer) preflight(paths userPaths, shadow, report bool) error {
 	for _, path := range []string{paths.LockFile, configPath(paths), filepath.Join(paths.StateDir, verifiedTransfer)} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
@@ -144,6 +176,9 @@ func (t transfer) preflight(paths userPaths, shadow, report bool) error {
 	}
 	if apps, warnings := macapp.InventoryRecords(); len(apps) > 0 || len(warnings) > 0 {
 		return errors.New("review existing app records before restoring")
+	}
+	if apps, warnings := macapp.ArchivedRecords(); len(apps) > 0 || len(warnings) > 0 {
+		return errors.New("review existing archive-only apps before restoring")
 	}
 	if t.Media.present() {
 		if _, err := os.Lstat(filepath.Join(paths.Home, recoveryFolder)); !os.IsNotExist(err) {
@@ -210,8 +245,21 @@ func restoreTransfer(paths userPaths, dir string, preview, shadow bool, verify s
 		}
 	}
 	fmt.Printf("Restore %d CLI packages from the exact outputs in %s\n", len(t.state.Packages), dir)
-	if t.Media.present() {
+	if len(t.Media.Archives)+len(t.Media.Copies) > 0 {
 		fmt.Printf("Stage %d archives and %d recovery groups in ~/%s. Apps and services will stay inactive.\n", len(t.Media.Archives), len(t.Media.Copies), recoveryFolder)
+	}
+	if t.verifiedMedia != nil {
+		if len(t.Media.Tools) > 0 {
+			fmt.Printf("Restore %d provider declarations. Existing tools stay in place.\n", len(t.Media.Tools))
+		}
+		if len(t.Media.Services) > 0 {
+			fmt.Printf("Keep %d eligible login settings for individual review with mug service restore LABEL.\n", len(t.Media.Services))
+		}
+		if t.Media.RefreshApps {
+			fmt.Println("Enable app recovery refresh on full upgrades.")
+		}
+	} else if len(t.Media.Tools)+len(t.Media.Services) > 0 || t.Media.RefreshApps {
+		fmt.Println("Without --verify, native tool declarations, login settings and automatic refresh are excluded.")
 	}
 	if !preview {
 		unlock, err := lockUser(paths)
@@ -258,9 +306,23 @@ func restoreTransfer(paths userPaths, dir string, preview, shadow bool, verify s
 	}
 	fmt.Printf("Restored %d CLI packages. Run mug doctor in a new terminal.\n", len(t.state.Packages))
 	if stage != "" {
-		fmt.Printf("Review ~/%s/NEXT-STEPS.txt before installing any apps.\n", recoveryFolder)
+		fmt.Printf("Review ~/%s/NEXT-STEPS.txt for remaining steps.\n", recoveryFolder)
 		if t.verifiedMedia != nil {
-			fmt.Println("Preview app restoration with mug sync --restore-apps --dry-run.")
+			if apps, _ := t.Media.applications(""); len(apps) > 0 {
+				fmt.Println("Preview app restoration with mug sync --restore-apps --dry-run. Select apps by name before applying.")
+			}
+			for _, name := range t.Media.ArchiveOnly {
+				fmt.Printf("Archive only  %s · skipped during bulk restore. Preview with mug sync --restore-apps %s --dry-run\n", name, name)
+			}
+			if len(t.Media.ArchiveOnly) > 0 {
+				fmt.Printf("Keep ~/%s for future exports. Review a choice with mug app recovery NAME.\n", recoveryFolder)
+			}
+			if len(t.Media.Tools) > 0 {
+				fmt.Println("Compare external tools with mug sync --external --dry-run.")
+			}
+			for _, s := range t.Media.Services {
+				fmt.Printf("Preview the login item with mug service restore %s.\n", s.Label)
+			}
 		}
 	}
 	return nil

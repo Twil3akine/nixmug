@@ -1,6 +1,6 @@
 # Move NixMug to another Mac
 
-Use a full transfer for an Apple Silicon Mac with a fresh NixMug setup. It keeps the exact CLI builds you use today. It also gives you a private folder of recovery files for apps you may want to reinstall.
+Use a full transfer for an Apple Silicon Mac with a fresh NixMug setup. It keeps the CLI builds recorded by NixMug and a private folder of recovery files for apps you may want to reinstall.
 
 Use the [Apple Silicon release](cli.md#install-a-release) or a macOS build with cgo enabled. Saving an export and restoring recovery files rely on a native operation that prevents replacing an existing directory. Builds without it can still estimate export size.
 
@@ -11,7 +11,11 @@ mug doctor
 mug export --dry-run
 ```
 
-Review any missing records or pending CLI changes. If an app updated itself, `mug sync --refresh-apps --dry-run` previews recovery updates. Omit `--dry-run` to verify and save matching releases first. Otherwise the transfer contains the last recorded copies.
+If a command points elsewhere, check `mug doctor NAME -v`. The transfer uses the recorded build. A different path alone does not establish a version difference. An unverifiable recorded output stops the export.
+
+Compare installed and saved versions with `mug app list`. For one in-app update, preview `mug add "/Applications/Example.app"` and add `--apply` to save it. To review several, use `mug sync --refresh-apps --dry-run`. Otherwise the transfer keeps the last saved copies.
+
+An app deleted in Finder stays eligible for restore by default. Use [`mug app recovery NAME`](apps.md#after-deleting-an-app-in-finder) to decide before exporting. A missing app, unreadable metadata and a different bundle ID each warrant review. None of them automatically changes the record.
 
 The size estimate counts shared Nix dependencies once before compression. App copies are measured separately. Their actual size can differ after NixMug expands links in Nix-backed apps. A source URL may later serve different bytes or disappear. Full exports include the recorded archives even when a URL is known.
 
@@ -21,12 +25,14 @@ mug export "$HOME/Mug Transfer"
 
 Choose a new directory. Save the **manifest SHA-256** printed on the source Mac separately from the transfer. Copy the entire directory over a trusted channel. Keep it private. Use a Mac filesystem or a copy method that preserves permissions, extended attributes and symbolic links. Nix outputs and bundled applications can contain private data.
 
+By default, the checklist names registered user services. To include login settings, add `--include-services` to the estimate and the full export. Only a registered LaunchAgent running a single NixMug command can be included. Extra arguments, environment variables, other settings or a changed definition keep a job on the manual checklist. The original plist stays on this Mac.
+
 For a smaller CLI-only transfer use `mug export "$HOME/Mug Lock" --lock-only`. It includes the package requests and exact outputs without the actual packages or recovery media. It can fail if an output is unavailable on the destination and cannot be fetched or rebuilt exactly.
 
 ## On the destination Mac
 
 1. [Install NixMug](../README.md#quick-start), run `mug setup` and put `~/.local/bin` first on `PATH`. Leave `mug config init` for later. The transfer creates the configuration.
-2. Replace `SOURCE_DIGEST` below with the 64 hexadecimal characters saved on the source Mac. Use the actual path to your copy.
+2. Replace `SOURCE_DIGEST` below with the 64 hexadecimal characters saved separately on the source Mac. This checks the manifest against your original even if someone changed the whole folder. Use the actual path to your copy.
 3. Preview the transfer.
 
 ```sh
@@ -44,19 +50,60 @@ The preview checks file integrity and local conflicts. Nix checks signatures and
 
 ## Restore missing apps
 
-After a full transfer with `--verify`, keep `~/NixMug Recovery` in place. You can disconnect the source disk. Preview the apps, then restore all eligible entries or choose names from the preview.
+After a full transfer with `--verify`, keep `~/NixMug Recovery` in place. You can disconnect the source disk. Preview the apps first.
 
 ```sh
 mug sync --restore-apps --dry-run
-mug sync --restore-apps
+```
+
+Choose the names you want from the preview, especially if an app was missing on the source Mac.
+
+```sh
+mug sync --restore-apps NAME OTHER_NAME
 mug doctor
 ```
 
-For a smaller selection, use `mug sync --restore-apps NAME OTHER_NAME`. The preview checks saved contents, signatures, compatibility and local conflicts. The actual installation also requires writable storage and, for archives, a working Nix store.
+Omitting names restores **all eligible apps**, including missing apps that were still included on the source Mac. **Archive only** entries travel with the full export and stay out of bulk restoration. To review one explicitly, use `mug sync --restore-apps NAME --dry-run`. Omit `--dry-run` to restore that selection.
+
+**Keep `~/NixMug Recovery` while you have archive-only apps.** After `sync --from` with `--verify`, each subsequent full export includes these saved bundles, DMGs and ZIPs. NixMug checks them against the verified transfer even during `export --dry-run`. If a copy is missing or damaged, recover it from the original export before trying again.
+
+On the destination Mac, `mug app list` and `mug list NAME` show these entries as **Transferred copy**. Run `mug doctor NAME` to verify the saved files. You can repeat a named restore after a partial success. NixMug keeps the apps it already registered.
+
+Use `mug app recovery NAME` to review the [current choice](apps.md#after-deleting-an-app-in-finder). Choose `include` to allow bulk restoration or `forget` to exclude the app from future exports and restore selections. Add `--apply` to save the choice. The staged files stay in place.
+
+If a transferred copy's name also matches an installed app's short name, the exact name selects the transferred copy. Use the bundle ID shown by `mug app list -v` to select the installed app.
+
+The preview checks saved contents, signatures, compatibility and local conflicts. The actual installation also requires writable storage and, for archives, a working Nix store.
 
 NixMug checks the staged files against the verified manifest in private state. Only compatible Developer ID apps go into `~/Applications/NixMug`. It preserves existing apps and registrations and skips running apps. Repeating the command keeps completed entries. If a file fails verification, review the error and the original transfer before retrying. No app opens and no installer runs.
 
-Review the remaining items in `~/NixMug Recovery/NEXT-STEPS.txt`. Intel-only apps, ad-hoc signatures, installer scripts, logins and services require separate attention. Check the apps before removing the recovery folder.
+Review the remaining items in `~/NixMug Recovery/NEXT-STEPS.txt`. Intel-only apps, ad-hoc signatures, installer scripts, logins and services require separate attention.
+
+## Restore external tools
+
+A full transfer with `--verify` can register npm, uv and Cargo tools. This step runs no native installers. Set up the providers and check which registries they use on this Mac. Preview the version requests.
+
+```sh
+mug sync --external --dry-run
+```
+
+Use `mug sync --external NAME` to select one tool. With no names, NixMug skips missing providers and lists npm tools for individual review. Global npm records can lack their original registry. Check that this Mac uses the correct source, then explicitly name each npm package you want to restore. You can pass several names together. A skipped npm package or missing provider makes the batch report an incomplete result. The provider runs after confirmation and may download dependencies or run scripts. NixMug checks the installed version and command names afterward. Existing installations stay in place.
+
+If a tool already exists, both preview and restore compare its version, command names and any requested uv extras with the verified transfer. A mismatch or failed check leaves the installation in place and returns a nonzero status. Other results remain visible. Ordinary provider declarations do not require a transfer record.
+
+The version is a request to the provider. Dependency versions, build results and registry availability can vary. NixMug cannot roll back a provider install. Follow `NEXT-STEPS.txt` for other tools.
+
+## Review one login item
+
+If the source export included services, use the label in `NEXT-STEPS.txt` after restoring with `--verify`.
+
+```sh
+mug service restore org.example.agent
+```
+
+Review the executable, Nix output and whether the program runs at login. Use `mug service restore org.example.agent --apply` and confirm to save that one definition in `~/Library/LaunchAgents`. NixMug requires the original CLI output, an unused label and a free destination. The service stays unloaded. It can run on the next login.
+
+For app-managed helpers, recreate the login item in the app, review `mug service import LABEL`, then add `--apply` if the definition is correct. System daemons, macOS login approvals and app-specific settings remain manual.
 
 ## What moves automatically?
 
@@ -67,10 +114,13 @@ Review the remaining items in `~/NixMug Recovery/NEXT-STEPS.txt`. Intel-only app
 | App Store | Tracked bundle IDs and names in the full transfer. Sign in with Apple and review `mug store sync --all`. |
 | DMGs and ZIPs | Staged in `~/NixMug Recovery`. The optional app step pins verified archives in Nix and registers them as local media. Original download URLs are omitted. |
 | Local and Nix-backed app copies | The optional app step restores eligible bundles and saves new, independent local recovery records. |
+| Archive-only apps | Verification creates `[transfer_apps]` entries in the destination configuration. Full exports retain these copies until you register the apps locally or choose `forget`. |
 | PKGs, fonts, completions and links | Staged for manual review. Use `mug pkg install` to review an installer. Check paths before restoring links. |
-| External providers and user services | A checklist for manual review. No service starts, provider updates or login changes. |
+| External tools | A verified transfer adds eligible provider declarations. Installations require separate confirmation. |
+| User services | A checklist by default. `--include-services` can save simple user login settings for individual restoration. |
+| App recovery setting | A verified full transfer preserves `refresh_apps_on_upgrade`. A lock-only transfer omits it. |
 
-The generated `config.toml` describes the portable requests. It omits comments, provider permissions, local app registrations and raw machine paths. Rollback history, previous media, npm migration backups, credentials, app data, system settings and your Nix configuration are outside the transfer. Keep your original Mac and [private backups](cli.md#private-backups) until you have verified the result.
+The exported `config.toml` describes the portable CLI and App Store requests. After verification, NixMug adds eligible provider declarations and the app refresh setting from the manifest. Comments, registry configuration and original home directory paths stay on the source Mac. Rollback history, previous media, npm migration backups, credentials, app data, system settings and your Nix configuration are outside the transfer. Testing so far has used separate user directories on one Mac. A complete move to a second Mac still needs verification. Keep your original Mac and [private backups](cli.md#private-backups) until you have verified the result.
 
 ## Verification and trust
 

@@ -21,6 +21,20 @@ function __nixmug_candidates
         printf '%s\n' $commands
         return
     end
+    if not set -q project[1]
+        if contains -- "$words[1]" sync upgrade; and test "$words[2]" = --external
+            @MUG@ completion --targets providers 2>/dev/null
+            return
+        end
+        if test "$words[1]" = sync; and test "$words[2]" = --restore-apps
+            @MUG@ completion --targets transferred 2>/dev/null
+            return
+        end
+        if test "$words[1]" = service; and test "$words[2]" = restore
+            @MUG@ completion --targets login 2>/dev/null
+            return
+        end
+    end
     if test (count $words) -gt 1; and contains -- "$words[1]" config backup pkg store service hook completion
         return
     end
@@ -40,7 +54,13 @@ function __nixmug_candidates
             set kind cli
         case app
             if test (count $words) -eq 1
-                printf '%s\n' list install import adopt sync snapshot restore
+                printf '%s\n' list install import adopt sync snapshot restore recovery
+            else if test "$words[2]" = recovery
+                if test (count $words) -eq 2
+                    set kind recovery
+                else if test (count $words) -eq 3
+                    printf '%s\n' include archive forget
+                end
             else if contains -- "$words[2]" list restore
                 set kind apps
             else if contains -- "$words[2]" adopt sync
@@ -55,7 +75,7 @@ function __nixmug_candidates
         case store
             printf '%s\n' list import upgrade sync
         case service
-            printf '%s\n' list import start stop restart
+            printf '%s\n' list import start stop restart restore
         case hook
             printf '%s\n' fish zsh bash
         case completion
@@ -72,6 +92,9 @@ for name in mug nixmug
     complete -c $name -l project -x -a '(__fish_complete_directories)' -n '__fish_use_subcommand' -d 'Use project tools'
     complete -c $name -n '__fish_seen_subcommand_from add install' -l as -x -d 'Alias the main command'
     complete -c $name -n '__fish_seen_subcommand_from add export' -F
+    complete -c $name -n '__fish_seen_subcommand_from export; and not contains -- --lock-only (commandline -opc)' -l include-services -d 'Include eligible login settings'
+    complete -c $name -n '__fish_seen_subcommand_from export; and not contains -- --include-services (commandline -opc)' -l lock-only -d 'Save only CLI requests and outputs'
+    complete -c $name -n '__fish_seen_subcommand_from service; and __fish_seen_subcommand_from restore start stop restart' -l apply -d 'Confirm this service change'
     complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from add remove' -l app -d 'Select a Mac app'
     complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from remove' -l cli -d 'Select a CLI tool'
     complete -c $name -n 'not __fish_seen_subcommand_from run; and not __fish_seen_argument -s v -l verbose' -s v -l verbose -d 'Show details'
@@ -80,11 +103,13 @@ for name in mug nixmug
     complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from update' -l registries -d 'Check external registries'
     complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from update' -l offline -d 'Skip network checks'
     complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from upgrade sync' -l external -d 'Use the registered provider'
-    complete -c $name -n '__fish_seen_subcommand_from remove sync export; or contains -- --external (commandline -opc)' -l dry-run -d 'Preview without changes'
+    complete -c $name -n '__fish_seen_subcommand_from remove sync export recovery; or contains -- --external (commandline -opc)' -l dry-run -d 'Preview without changes'
+    complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from sync' -l restore-apps -d 'Restore verified transferred apps'
+    complete -c $name -n '__fish_seen_subcommand_from recovery; and __fish_seen_subcommand_from archive forget' -l unlink -d 'Ask before removing recorded command links'
     complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from sync' -l refresh-apps -d 'Refresh recovery records'
     complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from sync' -l recover -d 'Recover missing records'
-    complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from add import migrate adopt' -l apply -d 'Apply the reviewed changes'
+    complete -c $name -n 'not contains -- --project (commandline -opc); and __fish_seen_subcommand_from add import migrate adopt recovery' -l apply -d 'Apply the reviewed changes'
     complete -c $name -n '__fish_seen_subcommand_from rollback; or begin; __fish_seen_subcommand_from app pkg; and __fish_seen_subcommand_from restore; end' -l generation -x -a '1 2' -d 'Choose a saved version'
     complete -c $name -n '__fish_seen_subcommand_from app pkg; and __fish_seen_subcommand_from restore' -l previous -d 'Use the previous version'
-    complete -c $name -n '__fish_seen_subcommand_from restore' -l to -r -d 'New restore directory'
+    complete -c $name -n '__fish_seen_subcommand_from restore; and __fish_seen_subcommand_from app backup' -l to -r -d 'New restore directory'
 end

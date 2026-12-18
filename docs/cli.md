@@ -8,14 +8,14 @@ Use `mug version` or `nixmug version` to see the version and the first eight cha
 
 ## Install a release
 
-The [v0.6.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.6.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v0.7.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.7.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
 The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
 
 ```sh
-mkdir nixmug-v0.6.0 &&
-cd nixmug-v0.6.0 &&
-gh release download v0.6.0 --repo Twil3akine/nixmug
+mkdir nixmug-v0.7.0 &&
+cd nixmug-v0.7.0 &&
+gh release download v0.7.0 --repo Twil3akine/nixmug
 ```
 
 If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
@@ -123,7 +123,7 @@ mug remove rg --dry-run
 
 Use `mug list` for one row per managed CLI package. The version comes from the record or the Nix output name. A suffix like `+2` counts additional commands. If another executable takes priority or the managed link is missing, the row suggests a `mug doctor` command. Multiple paths to the same managed executable count as one selection.
 
-The Mac app table combines in-place apps, NixMug installations, local copies and App Store records. It shows the recorded restore version when available and a name you can use with `mug remove`. Use `mug app list` for just the apps and `mug app list -v` for detailed archive and running-version checks. [Removing a managed app](apps.md#remove-a-mac-app) moves its bundle to the Trash. Provider counts reflect the declarations in your configuration. Check their availability with `mug config check`.
+The Mac app table compares installed and saved versions for in-place apps, NixMug installations, local copies and App Store records. Use `mug app list` for just the apps and `mug app list -v` for names, paths and detailed archive checks. [Removing a managed app](apps.md#remove-a-mac-app) moves its bundle to the Trash. If you already deleted it, [`mug app recovery NAME`](apps.md#after-deleting-an-app-in-finder) shows how to keep or retire its saved copy. Provider counts reflect the declarations in your configuration. Check their availability with `mug config check`.
 
 ```sh
 mug list codex rg
@@ -230,7 +230,7 @@ mug sync --external --dry-run
 
 - `mug upgrade --external` prints the native commands and asks for `yes`. With no names, it considers every declared provider package. A preview shows proposed commands even if a provider may find no updates. Cask upgrades require a single verifiable app in `/Applications` matching its Homebrew receipt. A version difference after an in-app update leaves the app untouched.
 - Supported locations are `/opt/homebrew` for Casks, `~/.npm-global` for npm, the default uv tools directory with entry points in `~/.local/bin`, and crates.io installations in `~/.cargo`. Specify a custom Cask as `owner/tap/token` in the file and select it by `token` at the command line.
-- `mug sync --external` can ask Homebrew to install missing official Casks. After confirmation it checks the signed catalog and refuses an existing app or an unverifiable destination. Restore custom taps, fonts, PKG-only Casks, npm, uv, and Cargo tools with their original managers first. Check individual names to limit the scope.
+- `mug sync --external` can ask Homebrew to install missing official Casks. After confirmation it checks the signed catalog and refuses an existing app or an unverifiable destination. After a [verified transfer](transfer.md#restore-external-tools), this command can also install missing npm, uv and Cargo tools at their saved versions. Reinstall custom taps, fonts, PKG-only Casks and tools without suitable records with their original managers. Check the registry and explicitly name npm tools. You can pass several names together.
 - Normal `mug sync` and `mug upgrade` never invoke these providers. Missing imports or provider installations make the sync result incomplete and return a nonzero status. Independent Nix packages can still sync.
 
 Native package managers can run scripts, request administrator access, and restart apps. Review the proposed commands before confirming. Provider updates have no NixMug version pin or rollback.
@@ -247,6 +247,8 @@ mug service restart local.example
 NixMug reads existing macOS LaunchAgents under `~/Library/LaunchAgents`. It saves only a label and a SHA-256 digest under `[services]`. It never copies launch arguments or environment variables to the configuration. `mug update` reports changes to registered definitions. Review the plist and run `mug service import LABEL --apply` to approve a change. A bulk import only adds new labels.
 
 `start`, `stop` and `restart` preview a single job in the current GUI session. Add `--apply` and confirm to use `launchctl`. Stopping a job unloads it until it is started or the user logs in again. These commands leave the plist, login settings and system daemons alone. A job loaded from a different definition stays with its existing owner. The digest covers the plist, not the executable or referenced files.
+
+After a [verified transfer](transfer.md#review-one-login-item), `mug service restore LABEL` previews a saved user agent. Add `--apply` and confirm to save a new plist. This does not load the job.
 
 ## Versions and aliases
 
@@ -366,7 +368,7 @@ merging them, especially machine-specific paths and Nix roots.
 
 Pruning is a preview until you add `--apply`. It preserves the requested
 number of recent generations per group and every generation referenced in
-`[recovery]`. Pruning can release an [app recovery root](apps.md#recover-a-home-manager-app-from-nix)
+`[recovery]` or `[archived]`. Pruning can release an [app recovery root](apps.md#recover-a-home-manager-app-from-nix)
 when its last generation is removed. Manual backups, migration receipts
 and other Nix roots stay in place.
 This local recovery store cannot protect against loss of the disk.

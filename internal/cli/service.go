@@ -24,14 +24,17 @@ import (
 const serviceHelp = `mug service list
 mug service import (--all | LABEL...) [--apply]
 mug service start|stop|restart LABEL [--apply]
+mug service restore LABEL [--apply]
 
 Manage existing LaunchAgents in your own GUI login session. Import saves
 only the label and a digest. Start and stop leave login settings unchanged.
+Restore previews one verified login item. Applying it never starts the service.
 `
 
 type userService struct {
 	label, path, digest, state, loadedPath string
 	loaded, onLoad                         bool
+	portableCommand                        string
 }
 
 func validServiceLabel(name string) bool {
@@ -96,11 +99,13 @@ func inspectService(home, label string) (userService, error) {
 	}
 	s.digest = fmt.Sprintf("%x", sha256.Sum256(data))
 	s.onLoad = job.RunAtLoad
+	if simpleAgent(b, program, job.ProgramArguments) && filepath.Dir(program) == filepath.Join(home, ".local", "bin") {
+		s.portableCommand = filepath.Base(program)
+	}
 	// launchctl print includes environment variables. Do not log or save it.
 	output, err := exec.Command("/bin/launchctl", "print", serviceDomain()+"/"+label).Output()
 	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() == 113 && bytes.Contains(exit.Stderr, []byte("Could not find service")) {
+		if absentService(err) {
 			s.state = "unloaded"
 			return s, nil
 		}
@@ -124,6 +129,11 @@ func inspectService(home, label string) (userService, error) {
 	return s, nil
 }
 
+func absentService(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 113 && bytes.Contains(exit.Stderr, []byte("Could not find service"))
+}
+
 func serviceCommand(args []string) int {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		fmt.Print(serviceHelp)
@@ -138,7 +148,7 @@ func serviceCommand(args []string) int {
 		}
 		err = nil
 	case "import":
-	case "start", "stop", "restart":
+	case "start", "stop", "restart", "restore":
 		if len(names) != 1 {
 			return console.UsageError(serviceHelp)
 		}
@@ -152,6 +162,8 @@ func serviceCommand(args []string) int {
 	if err == nil {
 		if action == "list" || action == "import" {
 			err = discoverServices(paths, names, action, apply)
+		} else if action == "restore" {
+			err = restoreService(paths, names[0], apply)
 		} else {
 			err = controlService(paths, names[0], action, apply)
 		}

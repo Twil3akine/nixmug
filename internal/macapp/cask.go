@@ -228,33 +228,9 @@ func bundleExecutable(path string) string {
 	return strings.TrimSpace(output)
 }
 
-func installCaskApp(token string) int {
+func installCaskApp(token string, local ...SavedApp) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "Homebrew Cask app management is available only on Apple Silicon macOS")
-		return 1
-	}
-	index, err := appCaskIndexFetcher()
-	if err != nil {
-		console.Error("could not verify the signed Homebrew Cask catalog", err)
-		return 1
-	}
-	raw, ok := index[token]
-	if !ok {
-		fmt.Fprintf(os.Stderr, "%s: token not found in the signed Homebrew Cask catalog\n", token)
-		return 1
-	}
-	macOS, err := appCaskSystemVersion()
-	if err != nil {
-		console.Error("cannot determine the macOS version", err)
-		return 1
-	}
-	candidate, err := appCaskParser(raw, token, macOS)
-	if err != nil {
-		console.Error("could not select a safe Cask with a single .app", err)
-		return 1
-	}
-	if err := appSourceURLValidator(candidate.URL); err != nil {
-		fmt.Fprintln(os.Stderr, "Cask DMG URL is not a safe HTTPS source. Nothing was downloaded")
 		return 1
 	}
 	dir, roots, dest, err := appStatePaths()
@@ -282,6 +258,38 @@ func installCaskApp(token string) int {
 		fmt.Fprintf(os.Stderr, "%s: already has a management record. It was not overwritten. Check `mug app sync %s`\n", token, token)
 		return 1
 	}
+	if err := state.checkSavedApps(token, "", "", local); err != nil {
+		console.Error("Cannot install "+token, err)
+		return 1
+	}
+	index, err := appCaskIndexFetcher()
+	if err != nil {
+		console.Error("could not verify the signed Homebrew Cask catalog", err)
+		return 1
+	}
+	raw, ok := index[token]
+	if !ok {
+		fmt.Fprintf(os.Stderr, "%s: token not found in the signed Homebrew Cask catalog\n", token)
+		return 1
+	}
+	macOS, err := appCaskSystemVersion()
+	if err != nil {
+		console.Error("cannot determine the macOS version", err)
+		return 1
+	}
+	candidate, err := appCaskParser(raw, token, macOS)
+	if err != nil {
+		console.Error("could not select a safe Cask with a single .app", err)
+		return 1
+	}
+	if err := appSourceURLValidator(candidate.URL); err != nil {
+		fmt.Fprintln(os.Stderr, "Cask DMG URL is not a safe HTTPS source. Nothing was downloaded")
+		return 1
+	}
+	if err := state.checkSavedApps(token, filepath.Join(dest, candidate.BundleName), "", local); err != nil {
+		console.Error("Cannot install "+token, err)
+		return 1
+	}
 	path, size, err := appCaskDownloader(candidate)
 	if err != nil {
 		console.Error("could not download the signed Cask DMG", err)
@@ -304,6 +312,10 @@ func installCaskApp(token string) int {
 		return 1
 	}
 	rec.InstalledPath = filepath.Join(dest, rec.BundleName)
+	if err := state.checkSavedApps(rec.Name, rec.InstalledPath, rec.BundleID, local); err != nil {
+		console.Error("Cannot install "+token, err)
+		return 1
+	}
 	for existingName, existing := range state.Apps {
 		if existing.BundleID == rec.BundleID || existing.BundleName == rec.BundleName || filepath.Clean(existing.InstalledPath) == filepath.Clean(rec.InstalledPath) {
 			fmt.Fprintf(os.Stderr, "%s: conflicts with managed app %s by bundle ID, name, or install location. The existing record is unchanged\n", token, existingName)

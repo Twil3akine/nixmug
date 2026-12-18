@@ -580,3 +580,58 @@ func TestRestoreSecondGenerationPreservesFirst(t *testing.T) {
 		t.Fatal("accepted another app's history")
 	}
 }
+
+func TestMissingAppRecoveryPreservesHistoryAndRollsBackOnConfigError(t *testing.T) {
+	f := setupRestoreFixture(t)
+	if err := os.RemoveAll(f.target); err != nil {
+		t.Fatal(err)
+	}
+	read := func() appState {
+		t.Helper()
+		state, err := readAppState(f.statePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	name := f.current.Name
+	rec := read().Apps[name]
+	fail := errors.New("configuration changed")
+	if err := SetRecovery(rec, false, "archive", func() error { return fail }); !errors.Is(err, fail) {
+		t.Fatal(err)
+	}
+	if s := read(); len(s.Archived) != 0 || s.Apps[name].Previous == nil {
+		t.Fatal("failed configuration write lost the active record")
+	}
+	save := func() error { return nil }
+	if err := SetRecovery(rec, false, "archive", save); err != nil {
+		t.Fatal(err)
+	}
+	if records, w := InventoryRecords(); len(records)+len(w) != 0 {
+		t.Fatal("archive treated as a missing installation")
+	}
+	archives, w := ArchivedRecords()
+	if len(w) > 0 || archives[f.target].Previous == nil {
+		t.Fatalf("missing archive or history: %v", w)
+	}
+	if code := restoreApp(name, 1); code != 0 {
+		t.Fatalf("archive inspection failed: %d", code)
+	}
+	if _, err := os.Lstat(f.target); !os.IsNotExist(err) {
+		t.Fatal("archive inspection installed an app")
+	}
+	if err := SetRecovery(rec, false, "forget", save); err == nil {
+		t.Fatal("accepted stale selection")
+	}
+	if err := SetRecovery(archives[f.target], true, "forget", save); err != nil {
+		t.Fatal(err)
+	}
+	if s := read(); len(s.Apps)+len(s.Archived) != 0 || len(s.History) != 1 || s.History[0].Previous == nil {
+		t.Fatal("forget must preserve history outside the active and archived records")
+	}
+	for _, r := range []Record{f.current, f.previous} {
+		if target, err := os.Readlink(filepath.Join(f.roots, name+"-"+r.DMGSHA256)); err != nil || target != r.StorePath {
+			t.Fatal("saved image root changed")
+		}
+	}
+}

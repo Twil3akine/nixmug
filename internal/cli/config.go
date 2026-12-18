@@ -35,6 +35,8 @@ type userConfig struct {
 	installers           map[string]macapp.Installer
 	providers            map[string]providerTarget
 	recovery             map[string]string
+	archived             map[string]string
+	transferApps         map[string]string
 	storeApps            map[string]string
 	services             map[string]string
 }
@@ -184,7 +186,7 @@ func parseScopedConfig(data []byte, project bool) (*userConfig, error) {
 			if !project {
 				return nil, errors.New("[env] is only available in a project")
 			}
-		case "apps", "providers", "installers", "recovery", "app_store", "services":
+		case "apps", "providers", "installers", "recovery", "archived", "transfer_apps", "app_store", "services":
 			if project {
 				return nil, fmt.Errorf("[%s] belongs to the user configuration", section)
 			}
@@ -240,6 +242,23 @@ func parseScopedConfig(data []byte, project bool) (*userConfig, error) {
 	cfg.recovery, err = parseRecovery(tables["recovery"])
 	if err != nil {
 		return nil, err
+	}
+	cfg.archived, err = parseRecovery(tables["archived"])
+	if err != nil {
+		return nil, err
+	}
+	for name := range cfg.archived {
+		if cfg.recovery[name] != "" {
+			return nil, fmt.Errorf("both active and archived recovery records for %s", name)
+		}
+	}
+	cfg.transferApps = make(map[string]string)
+	for name, value := range tables["transfer_apps"] {
+		mode, ok := value.(string)
+		if !ok || !validAppSource(name, "dmg") || (mode != "archive" && mode != "include") {
+			return nil, fmt.Errorf("invalid transfer app choice for %q", name)
+		}
+		cfg.transferApps[name] = mode
 	}
 	cfg.storeApps, err = parseStoreApps(tables["app_store"])
 	if err != nil {

@@ -214,7 +214,7 @@ func confirmDirectAppInstall(rec Record) bool {
 	return err == nil && strings.TrimSpace(line) == "yes"
 }
 
-func installDirectApp(source string) int {
+func installDirectApp(source string, local ...SavedApp) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "app management is available only on Apple Silicon macOS")
 		return 1
@@ -225,7 +225,7 @@ func installDirectApp(source string) int {
 		return 1
 	}
 	defer cleanup()
-	return installPreparedApp(rec, stage, appDirectConfirmer)
+	return installPreparedApp(rec, stage, appDirectConfirmer, local...)
 }
 
 // RestoreArchive checks the exact bytes before mounting or extracting them.
@@ -250,7 +250,7 @@ func RestoreArchive(path, name, hash string, review func(Record) (bool, error)) 
 	return nil
 }
 
-func installPreparedApp(rec Record, stage string, confirm func(Record) bool) int {
+func installPreparedApp(rec Record, stage string, confirm func(Record) bool, local ...SavedApp) int {
 	dir, roots, dest, err := appStatePaths()
 	if err != nil {
 		console.Error("cannot inspect the app directories", err)
@@ -273,6 +273,10 @@ func installPreparedApp(rec Record, stage string, confirm func(Record) bool) int
 		return 1
 	}
 	rec.InstalledPath = filepath.Join(dest, rec.BundleName)
+	if err := state.checkSavedApps(rec.Name, rec.InstalledPath, rec.BundleID, local); err != nil {
+		console.Error("Cannot install "+rec.Name, err)
+		return 1
+	}
 	for existingName, existing := range state.Apps {
 		if existingName == rec.Name || existing.BundleID == rec.BundleID || existing.BundleName == rec.BundleName || filepath.Clean(existing.InstalledPath) == filepath.Clean(rec.InstalledPath) {
 			fmt.Fprintf(os.Stderr, "%s: name, bundle ID, or install path conflicts with managed app %s. The existing Nix record was preserved.\n", rec.Name, existingName)

@@ -17,6 +17,17 @@ import (
 var moveAppToTrash = macos.TrashBundle
 
 func removeApp(paths userPaths, app managedApp, preview bool, output io.Writer) error {
+	if app.section == "transfer_apps" {
+		return fmt.Errorf("transferred copy only. Review mug app recovery %s", app.name)
+	}
+	if app.archived {
+		return fmt.Errorf("archive only. Review mug app recovery %s", app.name)
+	}
+	if app.section != "app_store" {
+		if _, err := os.Lstat(app.path); errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("app not found at the recorded path. Choose what to keep with mug app recovery %s", app.name)
+		}
+	}
 	if !macos.HasExclusiveRename {
 		return errors.New("app removal requires macOS with native support")
 	}

@@ -7,9 +7,8 @@ import (
 	"testing"
 )
 
-func TestProviderPreviewAndConsent(t *testing.T) {
-	h := newMugHarness(t)
-	paths, _ := pathsForUser()
+func installDemoNPM(t *testing.T, h *mugHarness) string {
+	t.Helper()
 	_, _ = addNPMPrefix(t, h.home, "@demo/tool", "demo", "1.2.3")
 	// The fixture uses absolute symlinks, so publish one within the selected prefix.
 	prefix := filepath.Join(h.home, ".npm-global")
@@ -23,6 +22,13 @@ func TestProviderPreviewAndConsent(t *testing.T) {
 	if err := os.Symlink("../lib/node_modules/@demo/tool/dist/cli.js", bin); err != nil {
 		t.Fatal(err)
 	}
+	return prefix
+}
+
+func TestProviderPreviewAndConsent(t *testing.T) {
+	h := newMugHarness(t)
+	paths, _ := pathsForUser()
+	prefix := installDemoNPM(t, h)
 	if err := writeConfig(paths, nil, []byte("[providers]\nnpm = [\"@demo/tool\"]\n")); err != nil {
 		t.Fatal(err)
 	}

@@ -52,10 +52,21 @@ func pinVerifiedAppDMG(dir, roots string, d Distribution, download string) (Reco
 		return Record{}, errors.New("nix-store returned an invalid store path")
 	}
 	rootPath := filepath.Join(roots, d.Name+"-"+d.DMGSHA256)
+	rec := pinnedAppRecord(d, storePath)
+	if target, err := os.Readlink(rootPath); err == nil && target == storePath {
+		if kept, err := historyKeepsRoot(roots, rec); err != nil {
+			return Record{}, err
+		} else if kept {
+			if err := userdir.VerifyDirectory(roots, true); err != nil {
+				return Record{}, err
+			}
+			return rec, nil
+		}
+	}
 	if err := addExistingAppRoot(roots, rootPath, storePath); err != nil {
 		return Record{}, err
 	}
-	return pinnedAppRecord(d, storePath), nil
+	return rec, nil
 }
 
 func pinnedAppRecord(d Distribution, storePath string) Record {
@@ -209,10 +220,7 @@ func addExistingAppRoot(roots, root, storePath string) error {
 }
 
 func removeOwnedAppRoot(roots string, rec Record) {
-	path := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
-	if target, err := os.Readlink(path); err == nil && target == rec.StorePath {
-		_ = os.Remove(path)
-	}
+	_ = removeOwnedAppRootChecked(roots, rec)
 }
 
 func rollbackUnverifiedAppInstall(statePath, roots string, rec Record, writeState func(string, appState) error) error {
@@ -259,6 +267,9 @@ func checkOwnedAppRoot(roots string, rec Record) error {
 }
 
 func removeOwnedAppRootChecked(roots string, rec Record) error {
+	if kept, err := historyKeepsRoot(roots, rec); err != nil || kept {
+		return err
+	}
 	if err := checkOwnedAppRoot(roots, rec); err != nil {
 		return err
 	}

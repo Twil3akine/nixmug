@@ -52,6 +52,14 @@ func doctorAll(asJSON bool) int {
 		report.Issues = append(report.Issues, cfgErr.Error())
 	}
 	report.inspectInventory(local.Items, cfg, asJSON || console.Verbose)
+	for _, it := range local.Items {
+		if it.Status == "missing" && it.app != nil {
+			if err := verifyArchivedInput(*it.app); err != nil {
+				report.Issues = append(report.Issues, err.Error())
+			}
+		}
+	}
+	report.Issues = append(report.Issues, archiveProblems(paths, cfg)...)
 	if asJSON {
 		if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
 			return 1
@@ -71,7 +79,7 @@ func doctorAll(asJSON bool) int {
 			fmt.Println("  Review  " + line)
 		}
 		fmt.Printf("\nLocal check: %d issues, %d to review.\n", len(report.Issues), len(report.Review))
-		if cfg != nil && len(cfg.recovery) > 0 {
+		if len(cfg.savedCopies()) > 0 {
 			fmt.Println("Check saved copies: mug backup verify")
 		}
 	}
@@ -93,12 +101,7 @@ func (r *healthReport) inspectCLI(paths userPaths, state lockState, cfg *userCon
 			r.Issues = append(r.Issues, name+" · missing managed link. Run mug sync --dry-run")
 			continue
 		}
-		var shadowed []string
-		for _, cmd := range rec.Commands {
-			if !managedCommandSelected(paths, state, name, cmd, pathCandidates(cmd)) {
-				shadowed = append(shadowed, cmd)
-			}
-		}
+		shadowed := unselectedCommands(paths, state, name)
 		if len(shadowed) > 0 {
 			r.Review = append(r.Review, fmt.Sprintf("%s · PATH in this session selects another copy or misses %s. Run mug doctor %s", name, strings.Join(shadowed, ", "), shadowed[0]))
 		}
@@ -114,6 +117,8 @@ func (r *healthReport) inspectCLI(paths userPaths, state lockState, cfg *userCon
 
 func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig, detailed bool) {
 	archives := map[string]bool{}
+	var refresh []string
+	var lastUpdate int
 	for _, it := range items {
 		if it.Kind == "app" && it.Status != "missing" && it.Path != "" {
 			r.Apps++
@@ -164,12 +169,17 @@ func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig, 
 				live += " (" + it.Build + ")"
 				saved += " (" + it.RecordedBuild + ")"
 			}
-			r.Review = append(r.Review, fmt.Sprintf("%s · installed %s, recovery %s. Preview with mug sync --refresh-apps --dry-run", name, live, saved))
+			refresh = append(refresh, it.Path)
+			lastUpdate = len(r.Review)
+			r.Review = append(r.Review, fmt.Sprintf("%s · installed %s, recovery %s", name, live, saved))
 		case it.Duplicate:
 			r.Review = append(r.Review, name+" · multiple sources. Check mug list --all")
 		case it.Changed || it.Status == "unknown":
 			r.Review = append(r.Review, name+" · "+detail)
 		}
+	}
+	if len(refresh) > 0 {
+		r.Review[lastUpdate] += ". Preview with " + appRefreshHint(refresh...)
 	}
 	if cfg != nil {
 		for _, name := range sortedKeys(cfg.apps) {

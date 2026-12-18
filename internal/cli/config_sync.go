@@ -87,7 +87,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 	var changes []installRequest
 	var repair []string
 	planned := cloneState(state)
-	failed := false
+	blocked := 0
 	for _, name := range sortedKeys(cfg.packages) {
 		spec := cfg.packages[name]
 		rec, exists := state.Packages[name]
@@ -103,7 +103,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			}
 			if err != nil {
 				console.Error("Cannot install "+name, err)
-				failed = true
+				blocked++
 				continue
 			}
 			planned.Packages[name] = packageRecord{Commands: append(append([]string{}, rec.Commands...), commands...)}
@@ -124,7 +124,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		needs, err := needsRepair(paths, name, rec)
 		if err != nil {
 			console.Error("Cannot sync "+name, err)
-			failed = true
+			blocked++
 			continue
 		}
 		if spec.canReplace(old) {
@@ -132,7 +132,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		}
 		if spec != old {
 			fmt.Fprintf(os.Stderr, "%s changes package identity or source. Restore its declaration or import it under a new name.\n", name)
-			failed = true
+			blocked++
 			continue
 		}
 		if needs {
@@ -151,22 +151,27 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		return 1
 	}
 	var addApps []string
+	var saved []macapp.SavedApp
 	var catalog map[string]macapp.Distribution
 	// On a new Mac, local restore records and native tools may still be
 	// missing. Report them without blocking unrelated Nix installations.
-	incomplete := false
+	incomplete := 0
+	for _, issue := range archiveProblems(paths, cfg) {
+		fmt.Fprintln(os.Stderr, issue)
+		incomplete++
+	}
 	for _, name := range sortedKeys(cfg.apps) {
 		want := cfg.apps[name]
 		if source, ok := apps[name]; ok {
 			if source != want {
 				fmt.Fprintf(os.Stderr, "App %s uses %s, config.toml requests %s. Keeping the existing copy.\n", name, source, want)
-				failed = true
+				blocked++
 			}
 			continue
 		}
 		if want == "import" || want == "dmg" {
 			fmt.Fprintf(os.Stderr, "Missing restore record for %s. Use mug app import or mug app install with the original source.\n", name)
-			incomplete = true
+			incomplete++
 			continue
 		}
 		if catalog == nil {
@@ -175,22 +180,35 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 				console.Error("Cannot read personal catalog", err)
 				return 1
 			}
+			saved, err = savedAppIdentities(paths)
+			if err != nil {
+				console.Error("Cannot check saved apps", err)
+				return 1
+			}
 		}
 		entry, inCatalog := catalog[name]
 		if inCatalog != (want == "catalog") {
 			fmt.Fprintf(os.Stderr, "Cannot verify the requested %s source for %s.\n", want, name)
-			failed = true
+			blocked++
 			continue
 		}
-		if inCatalog && existingApp(paths.Home, entry.BundleName) {
-			fmt.Fprintf(os.Stderr, "%s is already installed. Use mug app import with the existing path.\n", name)
-			failed = true
+		var installPath string
+		if inCatalog {
+			if existingApp(paths.Home, entry.BundleName) {
+				fmt.Fprintf(os.Stderr, "%s is already installed. Use mug app import with the existing path.\n", name)
+				blocked++
+				continue
+			}
+			installPath = filepath.Join(paths.Home, "Applications", "NixMug", entry.BundleName)
+		}
+		if err := macapp.CheckSavedApps(saved, name, installPath, entry.BundleID); err != nil {
+			console.Error("Cannot install "+name, err)
+			blocked++
 			continue
 		}
 		fmt.Printf("  Install app  %s (%s)\n", name, want)
 		addApps = append(addApps, name)
 	}
-	fmt.Printf("Configured: %d CLI packages, %d app archives. Pending: %d installs, %d repairs, %d changes.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair), len(changes))
 	if len(cfg.services) > 0 {
 		if console.Verbose {
 			fmt.Printf("  LaunchAgents  %d declarations. Inspect with mug service list.\n", len(cfg.services))
@@ -198,7 +216,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		for _, it := range serviceInventory(paths, cfg) {
 			if it.Changed {
 				fmt.Printf("  Service  %s  %s\n", it.Name, it.Next)
-				incomplete = true
+				incomplete++
 			}
 		}
 	}
@@ -206,7 +224,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		apps, err := storeApps(paths)
 		if err != nil {
 			console.Error("Check App Store apps", err)
-			incomplete = true
+			incomplete++
 		}
 		if console.Verbose {
 			fmt.Printf("  App Store  %d declarations. Preview missing apps with mug store sync --all.\n", len(cfg.storeApps))
@@ -214,14 +232,14 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		for _, it := range apps {
 			if it.Managed && it.Status != "" {
 				fmt.Printf("  App Store  %s  %s  ·  mug store list\n", it.Name, it.Status)
-				incomplete = true
+				incomplete++
 			}
 		}
 	}
 	for _, name := range sortedKeys(cfg.installers) {
 		if err := installerStatus(paths, cfg.installers[name]); err != nil {
 			console.Error("Check installer "+name, err)
-			incomplete = true
+			incomplete++
 		} else if !console.Verbose {
 			continue
 		} else if rec := cfg.installers[name]; rec.App != "" {
@@ -238,7 +256,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		}
 		if err != nil {
 			console.Error("Check local recovery "+name, err)
-			incomplete = true
+			incomplete++
 		} else {
 			checked++
 			for _, item := range g.Items {
@@ -259,7 +277,7 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		items, warnings := collectLocalTools(paths, nil)
 		for _, w := range warnings {
 			fmt.Fprintln(os.Stderr, w)
-			incomplete = true
+			incomplete++
 		}
 		if console.Verbose {
 			fmt.Printf("Via existing providers: %d. Preview with mug upgrade --external --dry-run.\n", len(cfg.providers))
@@ -269,16 +287,18 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 				fmt.Printf("  Keep %s (%s): %s.\n", key, cfg.providers[key].kind, err)
 			} else if err != nil {
 				console.Error("  Check "+key+" ("+cfg.providers[key].kind+")", err)
-				incomplete = true
+				incomplete++
 			}
 		}
 	}
+	fmt.Printf("Configured: %d CLI packages, %d app archives. Pending: %d installs, %d repairs, %d changes. Unresolved: %d.\n", len(cfg.packages), len(cfg.apps), len(missing)+len(addApps), len(repair), len(changes), blocked+incomplete)
 	if preview {
 		fmt.Println("Preview only. No changes made.")
 	}
-	if preview || failed {
-		return exitCode(failed || incomplete)
+	if preview || blocked != 0 {
+		return exitCode(blocked+incomplete != 0)
 	}
+	failed := incomplete != 0
 	if len(repair) > 0 && rebuildPackages(paths, &state, repair) != 0 {
 		failed = true
 	}
@@ -286,11 +306,11 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		failed = true
 	}
 	for _, name := range addApps {
-		if macapp.Run([]string{"install", name}) != 0 {
+		if macapp.Run([]string{"install", name}, saved...) != 0 {
 			failed = true
 		}
 	}
-	return exitCode(failed || incomplete)
+	return exitCode(failed)
 }
 
 // Inspect available local outputs without realizing a package. The channel
@@ -327,6 +347,10 @@ func needsRepair(paths userPaths, name string, rec packageRecord) (bool, error) 
 	if err := verifyPackageRoot(paths, name, rec); err != nil {
 		return false, err
 	}
+	return checkCommandLinks(paths, name, rec)
+}
+
+func checkCommandLinks(paths userPaths, name string, rec packageRecord) (bool, error) {
 	repair := false
 	for _, cmd := range rec.Commands {
 		path := filepath.Join(paths.BinDir, cmd)
@@ -368,18 +392,22 @@ func recordedApps() (map[string]string, error) {
 	}
 	out := make(map[string]string)
 	for _, r := range records {
-		switch {
-		case r.Placement == "external":
-			out[r.Name] = "import"
-		case r.SourceKind == "homebrew-cask" || r.SourceToken != "":
-			out[r.Name] = "cask"
-		case r.SourceKind == "catalog" || r.SourceCatalog == "personal":
-			out[r.Name] = "catalog"
-		default:
-			out[r.Name] = "dmg"
-		}
+		out[r.Name] = recordedAppSource(r)
 	}
 	return out, nil
+}
+
+func recordedAppSource(r macapp.Record) string {
+	switch {
+	case r.Placement == "external":
+		return "import"
+	case r.SourceKind == "homebrew-cask" || r.SourceToken != "":
+		return "cask"
+	case r.SourceKind == "catalog" || r.SourceCatalog == "personal":
+		return "catalog"
+	default:
+		return "dmg"
+	}
 }
 
 func existingApp(home, bundle string) bool {
@@ -399,6 +427,12 @@ func registerApp(args []string) int {
 		console.Error("Cannot locate configuration", err)
 		return 1
 	}
+	unlock, err := lockUser(paths)
+	if err != nil {
+		console.Error("Cannot lock user state", err)
+		return 1
+	}
+	defer unlock()
 	cfg, err := readConfig(paths)
 	if err != nil {
 		console.Error("Cannot read config.toml", err)
@@ -407,18 +441,18 @@ func registerApp(args []string) int {
 	if cfg == nil {
 		return macapp.Run(args)
 	}
-	unlock, err := lockUser(paths)
+	paths.config = cfg
+	saved, err := savedAppIdentities(paths)
 	if err != nil {
-		console.Error("Cannot lock user state", err)
+		console.Error("Cannot check saved apps", err)
 		return 1
 	}
-	defer unlock()
 	before, err := recordedApps()
 	if err != nil {
 		console.Error("Cannot read app records", err)
 		return 1
 	}
-	if code := macapp.Run(args); code != 0 {
+	if code := macapp.Run(args, saved...); code != 0 {
 		return code
 	}
 	after, err := recordedApps()
@@ -438,7 +472,7 @@ func registerApp(args []string) int {
 			continue
 		}
 		line := fmt.Sprintf("%s = %q", toml.Key{name}.String(), source)
-		next, err := cfg.edit("apps", name, line)
+		next, err := cfg.registerApp("apps", name, line)
 		if err == nil {
 			err = writeConfig(paths, cfg.raw, next.raw)
 		}

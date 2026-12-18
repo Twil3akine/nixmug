@@ -34,14 +34,14 @@ func TestLockOnlyTransferChecksIntegrityAndRefusesOverwrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "new folder")
-	if err := exportTransfer(paths, out, true, true); err != nil {
+	if err := exportTransfer(paths, out, true, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Lstat(out); !os.IsNotExist(err) {
 		t.Fatal("wrote preview")
 	}
 	if !macos.HasExclusiveRename {
-		if err := exportTransfer(paths, out, false, true); err == nil || !strings.Contains(err.Error(), "cgo enabled") {
+		if err := exportTransfer(paths, out, false, true, false); err == nil || !strings.Contains(err.Error(), "cgo enabled") {
 			t.Fatalf("expected an unsupported export: %v", err)
 		}
 		for _, path := range []string{out, paths.LockPath} {
@@ -51,10 +51,10 @@ func TestLockOnlyTransferChecksIntegrityAndRefusesOverwrite(t *testing.T) {
 		}
 		return
 	}
-	if err := exportTransfer(paths, out, false, true); err != nil {
+	if err := exportTransfer(paths, out, false, true, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := exportTransfer(paths, out, false, true); err == nil {
+	if err := exportTransfer(paths, out, false, true, false); err == nil {
 		t.Fatal("overwrote an export")
 	}
 	if err := restoreTransfer(paths, out, false, false, strings.Repeat("0", 64)); err == nil || !strings.Contains(err.Error(), "digest") {
@@ -143,6 +143,22 @@ func TestTransferAppSelectionExcludesInstallersAndLooseFiles(t *testing.T) {
 		apps["local"].source != "/private/recovery/local/Home/Applications/Local.app" {
 		t.Fatalf("unexpected selection: %v %v", apps, err)
 	}
+	media.ArchiveOnly = []string{"first", "local"}
+	apps, err = media.applications("/private/recovery")
+	if err != nil || len(apps) != 1 || apps["second"].archive == nil {
+		t.Fatalf("bulk restore included archived apps: %v %v", apps, err)
+	}
+	apps, err = media.applications("/private/recovery", "first")
+	if err != nil || apps["first"].archive == nil || apps["local"].bundle != nil {
+		t.Fatalf("wrong archive-only selection: %v %v", apps, err)
+	}
+	for _, invalid := range [][]string{{"third"}, {"local", "local"}, {"launcher"}} {
+		media.ArchiveOnly = invalid
+		if media.validateRequests() == nil {
+			t.Fatalf("accepted invalid archive-only entries %q", invalid)
+		}
+	}
+	media.ArchiveOnly = nil
 	media.Copies[0].Name = "second"
 	if _, err := media.applications("/private/recovery"); err == nil {
 		t.Fatal("accepted an ambiguous selection")
@@ -151,5 +167,58 @@ func TestTransferAppSelectionExcludesInstallersAndLooseFiles(t *testing.T) {
 	media.Copies[0].Items[0].Path = "Applications/../Other/Local.app"
 	if _, err := media.applications("/private/recovery"); err == nil {
 		t.Fatal("accepted a redirected app")
+	}
+}
+
+func TestExportWarnsAboutSelectedCommandsAndCountsSyncProblems(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	installRipgrep(t, h, dir)
+	paths, _ := pathsForUser()
+	if err := initConfig(paths); err != nil {
+		t.Fatal(err)
+	}
+	state, err := loadState(paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := state.Packages["ripgrep"]
+	before, _ := os.ReadFile(h.stateFile)
+	check := func(want string) {
+		t.Helper()
+		msg, err := exportCLIWarning(paths, state, "ripgrep")
+		if err != nil || (want == "" && msg != "") || (want != "" && (!strings.Contains(msg, want) || !strings.Contains(msg, "mug doctor ripgrep -v") || !strings.Contains(msg, "recorded"))) {
+			t.Fatalf("expected %q: %s %v", want, msg, err)
+		}
+	}
+	h.setenv(t, "PATH", h.publicBin+":"+h.fakeBin)
+	check("")
+	writeAttributionExecutable(t, filepath.Join(h.fakeBin, "rg"))
+	h.setenv(t, "PATH", h.fakeBin+":"+h.publicBin)
+	check("PATH")
+	h.setenv(t, "PATH", h.publicBin+":"+h.fakeBin)
+	public := filepath.Join(h.publicBin, "rg")
+	if err := os.Remove(public); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(public, []byte("#!/bin/sh\n/usr/bin/touch \"$HOME/ran\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	check("link")
+	if code, out, se := h.invoke(t, dir, "sync", "--dry-run"); code != 1 || !strings.Contains(out, "0 changes") || !strings.Contains(out, "Unresolved: 1") || !strings.Contains(se, "ripgrep") {
+		t.Fatalf("%d: %s%s", code, out, se)
+	}
+	after, _ := os.ReadFile(h.stateFile)
+	if !bytes.Equal(before, after) {
+		t.Fatal("preview changed the lock")
+	}
+	if _, err := os.Lstat(filepath.Join(h.home, "ran")); !os.IsNotExist(err) {
+		t.Fatal("ran the replacement")
+	}
+	if err := os.Remove(filepath.Join(pkg.Output, "bin", "rg")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exportCLIWarning(paths, state, "ripgrep"); err == nil {
+		t.Fatal("export accepted a missing recorded executable")
 	}
 }

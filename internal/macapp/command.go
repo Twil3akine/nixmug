@@ -13,10 +13,10 @@ import (
 )
 
 // Run handles the arguments following the app subcommand.
-func Run(args []string) int {
+func Run(args []string, local ...SavedApp) int {
 	if len(args) == 0 || args[0] == "help" {
 		fmt.Println(`Manage macOS apps
-  mug app list [-v] [NAME...]         Show apps and local copies, add -v for checks
+  mug app list [-v] [NAME...]         Compare installed and saved versions
   mug remove NAME [--dry-run]         Move a managed app to the Trash and unregister it
   mug app install NAME                Use a catalog name or supported Cask token
   mug app install ./Example.dmg       Verify and install a local DMG or ZIP
@@ -27,14 +27,17 @@ func Run(args []string) int {
   mug app snapshot NAME PATH [--store OUTPUT] [--apply]
                                       Keep a local copy or a matching Nix output
   mug app sync [NAME]                 Check apps and restore missing managed copies
+  mug app recovery NAME [include | archive | forget] [--unlink] [--apply]
+                                      Preview how to keep a missing app's copy
   mug app restore NAME [--generation N] --to NEW_DIR
                                       Restore a saved local copy separately
   mug app restore NAME [--previous | --generation N]
-                                      Verify or restore a saved release
+                                      Restore a managed release after confirmation
 
 Import leaves the app in place and verifies its contents against a matching DMG or ZIP.
 Use --from with cask:TOKEN, catalog:NAME, a local archive, or an HTTPS URL.
-Restore prints the verified archive path for an imported app.
+For imported or archive-only apps, restore shows the verified archive path.
+For a saved PKG, use mug pkg restore NAME to retrieve the installer.
 
 Adopt checks an existing record against the publisher's Sparkle or Electron
 feed. Without a feed it can check a direct versioned URL or --from archive.`)
@@ -50,7 +53,7 @@ feed. Without a feed it can check a direct versioned URL or --from archive.`)
 		if len(args) != 2 || (!validAppName(args[1]) && !isDirectAppSource(args[1])) {
 			return console.UsageError("app install requires one app name, DMG or ZIP path, or HTTPS URL")
 		}
-		return installApp(args[1])
+		return installApp(args[1], local...)
 	case "adopt":
 		if len(args) == 4 && args[2] == "--from" && validAppName(args[1]) && isDirectAppSource(args[3]) {
 			return adoptRelease(args[1], args[3], nil)
@@ -67,7 +70,7 @@ feed. Without a feed it can check a direct versioned URL or --from archive.`)
 		if len(args) == 4 {
 			source = args[3]
 		}
-		return importApp(args[1], source)
+		return importApp(args[1], source, local...)
 	case "restore":
 		if len(args) < 2 || !validAppName(args[1]) || console.RestoreGeneration(args[2:]) < 0 {
 			return console.UsageError("app restore requires an app name and optional --previous or --generation 1 or 2")

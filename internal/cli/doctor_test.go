@@ -156,7 +156,7 @@ func TestDoctorSeparatesAppUpdatesFromRecoveryFailures(t *testing.T) {
 	}, nil, false)
 	if r.Apps != 2 || r.Snapshots != 1 || r.NixCopies != 1 || r.Store != 1 ||
 		len(r.Issues) != 1 || !strings.Contains(r.Issues[0], "B") ||
-		len(r.Review) != 1 || !strings.Contains(r.Review[0], "installed 2, recovery 1") {
+		len(r.Review) != 1 || !strings.Contains(r.Review[0], "installed 2, recovery 1") || !strings.Contains(r.Review[0], "mug add '/Apps/A.app'") {
 		t.Fatalf("mixed up installed apps, records or live changes: %+v", r)
 	}
 }

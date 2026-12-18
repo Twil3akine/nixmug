@@ -15,7 +15,31 @@ NixMug keeps a verified disk image (DMG) or ZIP archive in the Nix store so a su
 | Recover a missing managed copy | `mug app sync NAME` | Recreates only a missing NixMug-installed app. |
 | Return to the previous recorded version | `mug app restore NAME --previous` | Asks before replacing a matching managed copy. For imports it prints a verified archive path. |
 
-An app's settings, documents, keychain entries, and other user data are outside this recovery process. Keep a separate backup of those files. `mug list` and `mug app list` include local copies and App Store registrations. Use the name in the last column. For a local copy, `mug app restore example --to "$HOME/Recovered Example"` restores into a new directory without replacing the live app.
+An app's settings, documents, keychain entries, and other user data are outside this recovery process. Keep a separate backup of those files.
+
+`mug list NAME` and `mug app list` compare the installed version and build with the saved release. A version match only compares metadata. Saving, restoring and removing apps still require the relevant identity and content checks. An App Store registration has no saved copy.
+
+After an in-app update, preview `mug add "/Applications/Example.app"` again. Add `--apply` to verify and record the new release. To compare several apps at once, use `mug sync --refresh-apps --dry-run`.
+
+- For a NixMug installation, `mug app restore NAME --previous` asks before switching releases.
+- For a local copy, `mug app restore NAME --to "$HOME/Recovered Example"` extracts the files into a new directory.
+- For an imported app, `mug app restore NAME` shows the verified DMG or ZIP path. For a PKG, `mug pkg restore ID` verifies and locates the installer. Neither command runs an installer.
+
+## After deleting an app in Finder
+
+`mug app recovery NAME` shows the current choice. A missing app remains eligible for restoration until you change its record. Preview one of these choices.
+
+| Preview | What changes after `--apply` |
+| --- | --- |
+| `mug app recovery NAME include` | Keep the saved app in the normal restore selection, or bring an archived app back into that selection. |
+| `mug app recovery NAME archive` | Keep the copy and verify its integrity without requesting a repair. A [full transfer](transfer.md#restore-missing-apps) carries it to the new Mac, where restoration requires its name. |
+| `mug app recovery NAME forget` | End management and omit the app from future exports. Leave saved history in place. |
+
+For example, after reviewing the archive preview, run `mug app recovery NAME archive --apply`. Existing exports stay unchanged. These choices do not move an app or erase its data. Use `mug remove NAME --dry-run` if the app is still installed.
+
+If you put the same app back at its recorded location, run `mug app recovery NAME include` to preview returning it to active management. Add `--apply` to confirm. If the name, location or bundle ID conflicts with a saved copy, review that record before adding another copy.
+
+Recorded command links stay in place by default. Add `--unlink` to the archive or forget preview to see which links could be removed. With `--apply`, NixMug asks separately before removing a link and skips missing or replaced links.
 
 ## Remove a Mac app
 
@@ -30,7 +54,7 @@ Use `mug remove example --dry-run -v` to see the exact app path, bundle ID and r
 
 To uninstall, quit the app and run `mug remove example`. This moves the verified bundle to the macOS Trash, removes its NixMug registration and releases the associated archive roots. For a local copy, the saved backup remains in `mug backup list`. The app's settings and documents stay in place. This also applies to apps you originally imported in place.
 
-You can use the display name in quotes, a unique first word, the short name from the list, or the bundle ID. A conflict between app and CLI names requires `--app` or `--cli`. If several apps match, choose a bundle ID. An app discovered only by `mug list --all` is outside this operation.
+You can use the display name in quotes, a unique first word, the short name shown by `mug app list -v`, or the bundle ID. A conflict between app and CLI names requires `--app` or `--cli`. If several apps match, choose a bundle ID. An app discovered only by `mug list --all` is outside this operation.
 
 NixMug checks the recorded location under `/Applications` or `~/Applications` and refuses to remove a running, ambiguous or changed bundle. Review changed recovery files with `mug sync --refresh-apps --dry-run`. NixMug does not force-quit apps, run vendor uninstallers, remove system extensions or uninstall the contents of a PKG.
 

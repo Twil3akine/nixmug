@@ -1,7 +1,7 @@
 # ![NixMug](docs/assets/banner.png)
 
 <p align="center">
-  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.6.0"><img alt="Release v0.6.0" src="https://img.shields.io/badge/release-v0.6.0-2563EB?style=flat&amp;labelColor=152747"></a>
+  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.7.0"><img alt="Release v0.7.0" src="https://img.shields.io/badge/release-v0.7.0-2563EB?style=flat&amp;labelColor=152747"></a>
   <a href="go.mod"><img alt="Go 1.22+" src="https://img.shields.io/badge/Go-1.22%2B-007D9C?style=flat&amp;labelColor=152747"></a>
   <a href="#quick-start"><img alt="macOS 13+ on Apple Silicon" src="https://img.shields.io/badge/macOS-13%2B_arm64-2362D3?style=flat&amp;labelColor=152747"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-B94D09?style=flat&amp;labelColor=152747"></a>
@@ -98,7 +98,17 @@ mug add "/Applications/Example.app" --apply
 mug list example
 ```
 
-For a **Local copy**, run `mug backup verify example`. To recover it in a new directory, use `mug app restore example --to "$HOME/Recovered Example"`. [Other recovery options](docs/apps.md) include verified downloads and App Store purchases. Keep a separate backup of settings and documents.
+Compare **Installed** with **Saved**. After an in-app update, preview a new recovery copy with the same path.
+
+```sh
+mug add "/Applications/Example.app"
+```
+
+Add `--apply` after reviewing the version. A [full export](#move-to-another-mac) carries the saved copy to a new Mac. The configuration alone contains no app files. App Store purchases require a new download.
+
+For a **Local copy**, use `mug app restore example --to "$HOME/Recovered Example"` to extract it to a new directory. Keep a separate backup of settings and documents.
+
+Already deleted the app in Finder? Run `mug app recovery example` to [keep it for restore, archive it or stop managing it](docs/apps.md#after-deleting-an-app-in-finder).
 
 ## Update, undo or remove
 
@@ -152,7 +162,7 @@ Choose a **new, private directory** with enough space for the tools, dependencie
 mug export "$HOME/Mug Transfer"
 ```
 
-Save the printed digest separately. Follow the [transfer guide](docs/transfer.md) to verify the copy and restore your tools. Preview app recovery with `mug sync --restore-apps --dry-run`.
+Save the printed SHA-256 separately. On the new Mac, follow the [transfer guide](docs/transfer.md) to check the copy with `--verify` and restore your CLI tools. Preview app recovery with `mug sync --restore-apps --dry-run`, then select the names you want. [External tools](docs/transfer.md#restore-external-tools) and [login items](docs/transfer.md#review-one-login-item) have separate confirmation steps.
 
 ## More ways to use Nix
 

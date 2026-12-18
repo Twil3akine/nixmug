@@ -450,6 +450,11 @@ func (s Store) StoredSize(it Item) (int64, error) {
 	} else if !s.ownedPath(path) {
 		return 0, errors.New("missing backup data")
 	}
+	return MaterializedSize(path)
+}
+
+// MaterializedSize counts regular bytes in an already expanded copy.
+func MaterializedSize(path string) (int64, error) {
 	var size int64
 	err := filepath.WalkDir(path, func(_ string, d os.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {

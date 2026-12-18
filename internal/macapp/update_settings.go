@@ -27,6 +27,44 @@ type trustedUpdaterSettings struct {
 	RequireSignedFeed bool
 }
 
+// VerifyPinnedArchive checks the recorded Nix root and exact distribution
+// bytes without mounting the image or inspecting a live application.
+func VerifyPinnedArchive(rec Record) error {
+	if err := verifyPinnedRoot(rec); err != nil {
+		return err
+	}
+	if err := appRestoreDMGVerifier(rec.StorePath, appDistributionFromRecord(rec)); err != nil {
+		return fmt.Errorf("could not re-verify the recorded pinned DMG: %w", err)
+	}
+	return nil
+}
+
+func verifyPinnedRoot(rec Record) error {
+	dir, roots, dest, err := appStatePaths()
+	if err != nil {
+		return err
+	}
+	if err := validateAppRecord(rec, roots, dest); err != nil {
+		return fmt.Errorf("existing app record is not trusted: %w", err)
+	}
+	if err := verifyTrustedAppRoots(os.Getenv("HOME"), dir, roots); err != nil {
+		return err
+	}
+	root := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
+	rootInfo, err := os.Lstat(root)
+	if err != nil || rootInfo.Mode()&os.ModeSymlink == 0 {
+		return errors.New("existing Nix GC root is not a regular symlink")
+	}
+	rootTarget, err := os.Readlink(root)
+	if err != nil || rootTarget != rec.StorePath {
+		return errors.New("existing Nix GC root does not point to the recorded pinned DMG")
+	}
+	if _, err := appStorePathStat(rec.StorePath); err != nil {
+		return errors.New("recorded DMG is missing from the Nix store")
+	}
+	return nil
+}
+
 // trustedUpdaterSettingsFromPinnedApp is read-only. Its caller must hold the
 // app-operation lock and must already have established that rec is the managed
 // app being adopted; this function independently validates its record, GC root,
@@ -34,31 +72,8 @@ type trustedUpdaterSettings struct {
 // updater configuration. It never reads settings from the mutable installed app.
 func trustedUpdaterSettingsFromPinnedApp(rec Record) (trustedUpdaterSettings, error) {
 	var empty trustedUpdaterSettings
-	dir, roots, dest, err := appStatePaths()
-	if err != nil {
+	if err := VerifyPinnedArchive(rec); err != nil {
 		return empty, err
-	}
-	if err := validateAppRecord(rec, roots, dest); err != nil {
-		return empty, fmt.Errorf("existing app record is not trusted: %w", err)
-	}
-	if err := verifyTrustedAppRoots(os.Getenv("HOME"), dir, roots); err != nil {
-		return empty, err
-	}
-	root := filepath.Join(roots, rec.Name+"-"+rec.DMGSHA256)
-	rootInfo, err := os.Lstat(root)
-	if err != nil || rootInfo.Mode()&os.ModeSymlink == 0 {
-		return empty, errors.New("existing Nix GC root is not a regular symlink")
-	}
-	rootTarget, err := os.Readlink(root)
-	if err != nil || rootTarget != rec.StorePath {
-		return empty, errors.New("existing Nix GC root does not point to the recorded pinned DMG")
-	}
-	if _, err := appStorePathStat(rec.StorePath); err != nil {
-		return empty, errors.New("recorded DMG is missing from the Nix store")
-	}
-	d := appDistributionFromRecord(rec)
-	if err := appRestoreDMGVerifier(rec.StorePath, d); err != nil {
-		return empty, fmt.Errorf("could not re-verify the recorded pinned DMG: %w", err)
 	}
 	var settings trustedUpdaterSettings
 	hash, digest, err := inspectCandidateAppDMGWith(rec.StorePath, rec, func(appPath, cdhash, bundleDigest string) error {

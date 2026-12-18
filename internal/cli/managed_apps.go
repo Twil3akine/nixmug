@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -15,8 +14,8 @@ import (
 	"nixmug/internal/macapp"
 )
 
-// This view is derived from the active records, never from a scan of arbitrary
-// applications on the machine. A discovery result does not grant ownership.
+// Only recorded apps and transfer choices belong here. A transferred copy
+// has no installed path and never authorizes changes to an installed app.
 type managedApp struct {
 	appChange
 	title, section string
@@ -37,6 +36,12 @@ func managedApps(paths userPaths) ([]managedApp, error) {
 		apps = append(apps, managedApp{ch, title, section})
 	}
 	if paths.config != nil {
+		for name, mode := range paths.config.transferApps {
+			if _, registered := changes[name]; !registered {
+				ch := appChange{name: name, archived: mode == "archive"}
+				apps = append(apps, managedApp{ch, name, "transfer_apps"})
+			}
+		}
 		for id, title := range paths.config.storeApps {
 			apps = append(apps, managedApp{appChange{name: id, bundleID: id}, title, "app_store"})
 		}
@@ -54,6 +59,8 @@ func (app managedApp) label() string {
 		return "NixMug"
 	case "app_store":
 		return "App Store"
+	case "transfer_apps":
+		return "Transferred copy"
 	default:
 		return "Local copy"
 	}
@@ -75,6 +82,9 @@ func validAppFilter(s string) bool {
 }
 
 func (app managedApp) matches(target string) bool {
+	if app.section == "transfer_apps" {
+		return app.name == target
+	}
 	if strings.EqualFold(app.name, target) {
 		return true
 	}
@@ -90,6 +100,11 @@ func matchingApps(apps []managedApp, target string) []managedApp {
 	var out []managedApp
 	for _, app := range apps {
 		if app.matches(target) {
+			// A transferred copy has no bundle ID to fall back to. Its exact
+			// name takes precedence over another app's display-name aliases.
+			if app.section == "transfer_apps" {
+				return []managedApp{app}
+			}
 			out = append(out, app)
 		}
 	}
@@ -111,38 +126,112 @@ func appChoice(matches []managedApp, target string) (managedApp, error) {
 }
 
 func (app managedApp) lookupKey(apps []managedApp) string {
+	if app.section == "transfer_apps" {
+		return app.name
+	}
 	key := snapshotName(app.title+".app", app.bundleID)
-	if len(matchingApps(apps, key)) != 1 {
+	if matches := matchingApps(apps, key); len(matches) != 1 || matches[0] != app {
 		return app.bundleID
 	}
 	return key
 }
 
-func listApplications(apps []managedApp, names []string, verbose bool) {
+func listApplications(paths userPaths, apps []managedApp, selected map[managedApp]bool, verbose bool) {
 	if len(apps) == 0 {
 		return
 	}
-	table := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	defer table.Flush()
-	fmt.Fprintln(table, "\nMAC APP\tRESTORE VERSION\tSOURCE\tNAME")
+	// The App Store lookup already reads metadata to detect duplicate bundle
+	// IDs. Reuse it for this listing only. Mutations always inspect fresh files.
+	store := map[string]inventoryItem{}
+	installedApps := map[string]inventoryPlist{}
 	for _, app := range apps {
-		if len(names) > 0 && !slices.ContainsFunc(names, app.matches) {
+		if app.section != "app_store" || len(selected) > 0 && !selected[app] {
 			continue
 		}
-		version := app.oldVersion
-		if version == "" {
-			version = "—"
+		items, warnings := collectInstalledApps(context.Background(), paths, nil)
+		for _, it := range storeInventory(items, paths.config.storeApps, false) {
+			if it.Managed && len(warnings) == 0 {
+				store[it.BundleID] = it
+			}
+			if it.BundleID != "" && it.Version != "" && it.Status != "unknown" {
+				installedApps[it.Path] = inventoryPlist{ID: it.BundleID, Version: it.Version, Build: it.Build}
+			}
+		}
+		break
+	}
+	var changes []string
+	var missing []managedApp
+	table := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "\nMAC APP\tINSTALLED\tSAVED\tSTATUS\tSOURCE")
+	for _, app := range apps {
+		if len(selected) > 0 && !selected[app] {
+			continue
 		}
 		key := app.lookupKey(apps)
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", app.title, version, app.label(), key)
+		installed, saved := "—", app.oldVersion
+		var status string
+		if app.section == "transfer_apps" {
+			saved, status = "—", recoveryMode(app.archived)
+		} else if app.section == "app_store" {
+			saved = "—"
+			it, ok := store[app.bundleID]
+			switch {
+			case !ok:
+				status = "Cannot check App Store"
+			case it.Status == "missing":
+				status = "Not installed"
+			case it.Status == "conflict":
+				status = "Check installed copies"
+			default:
+				installed, status = it.Version, "No saved copy"
+			}
+		} else {
+			var live inventoryPlist
+			var state string
+			if meta, ok := installedApps[app.path]; ok {
+				live, state = app.compareInstalled(meta)
+			} else {
+				live, state = app.installed(context.Background())
+			}
+			status = state
+			if live.Version != "" {
+				installed = live.Version
+			}
+			if state == appDifferentBuild {
+				installed += " (" + live.Build + ")"
+				if app.oldBuild != "" {
+					saved += " (" + app.oldBuild + ")"
+				}
+			}
+			switch {
+			case app.archived:
+				status = "Archive only"
+			case state == appMissing:
+				missing = append(missing, app)
+			case state == appDifferentVersion || state == appDifferentBuild:
+				changes = append(changes, app.path)
+			}
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", terminalText(app.title), terminalText(installed), terminalText(saved), status, app.label())
 		if verbose {
-			fmt.Fprintf(table, "  %s  %s  %s\n", app.name, app.bundleID, app.path)
+			if app.section == "transfer_apps" {
+				fmt.Fprintf(table, "  ~/%s  ·  mug app recovery %s\n", recoveryFolder, app.name)
+				continue
+			}
+			fmt.Fprintf(table, "  %s  %s  %s\n", app.name, app.bundleID, terminalText(app.path))
 			if app.record != nil {
 				for older, n := app.record.Previous, 1; older != nil; older, n = older.Previous, n+1 {
 					fmt.Fprintf(table, "  Generation %d  %s  ·  mug app restore %s --generation %d\n", n, terminalText(older.BundleVersion), key, n)
 				}
 			}
 		}
+	}
+	table.Flush()
+	if len(changes) > 0 {
+		fmt.Println("Preview recovery updates:", appRefreshHint(changes...))
+	}
+	for _, app := range missing {
+		fmt.Println("Review the saved copy: mug app recovery", app.lookupKey(apps))
 	}
 }
 
@@ -168,6 +257,12 @@ func restoreManagedApp(args []string) int {
 		return 1
 	}
 	switch app.section {
+	case "transfer_apps":
+		if len(args) != 1 {
+			return console.UsageError("preview a transferred copy with mug sync --restore-apps " + app.name + " --dry-run")
+		}
+		fmt.Printf("Preview restoring the transferred copy: mug sync --restore-apps %s --dry-run\n", app.name)
+		return 0
 	case "recovery":
 		if len(args) == 1 {
 			fmt.Printf("%s has a saved copy. Choose an empty destination with mug app restore %s --to NEW_DIRECTORY\n", app.title, app.lookupKey(apps))
@@ -196,7 +291,7 @@ func restoreManagedApp(args []string) int {
 // A local backup group can outlive a registration. Only offer copies of the
 // same app at the same location, and pass its exact generation ID to restore.
 func localAppGeneration(paths userPaths, app managedApp, generation int) (string, error) {
-	current := paths.config.recovery[app.name]
+	current := paths.config.savedCopies()[app.name]
 	if generation == 0 {
 		return current, nil
 	}

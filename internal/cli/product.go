@@ -140,7 +140,26 @@ func printInstallerDetails(it inventoryItem) bool {
 	return printExtensions(os.Stdout, it.Extensions) && it.Status != "missing" && it.Status != "unknown"
 }
 
-func printAppCheck(ctx context.Context, extensions *macapp.ExtensionSnapshot, paths userPaths, app managedApp) bool {
+func printAppCheck(ctx context.Context, extensions *macapp.ExtensionSnapshot, paths userPaths, app managedApp, apps []managedApp) bool {
+	if app.section == "transfer_apps" {
+		if _, _, err := stagedCopies(paths, []string{app.name}); err != nil {
+			console.Error("Cannot verify transferred copy", err)
+			return false
+		}
+		fmt.Printf("%s  %s  ·  transferred copy verified. Review with mug app recovery %s\n", recoveryMode(app.archived), app.name, app.name)
+		return true
+	}
+	if app.archived {
+		if err := app.verifyStoredCopy(paths); err != nil {
+			console.Error("Cannot verify archived copy", err)
+			return false
+		}
+		fmt.Printf("Archive only  %s  %s  ·  saved copy verified\n", terminalText(app.title), terminalText(app.oldVersion))
+		if live, _ := app.installed(ctx); live.ID != "" {
+			fmt.Printf("Preview adding it back: mug app recovery %s include\n", app.name)
+		}
+		return true
+	}
 	if app.section == "app_store" {
 		items, err := storeAppsContext(ctx, paths)
 		if err != nil {
@@ -161,18 +180,20 @@ func printAppCheck(ctx context.Context, extensions *macapp.ExtensionSnapshot, pa
 		fmt.Printf("App Store    %s  ·  Cannot verify installed app\n", terminalText(app.title))
 		return false
 	}
-	live, err := snapshotMetadata(ctx, app.path)
-	if err != nil || live.ID != app.bundleID {
-		fmt.Printf("Application  %s  ·  Cannot verify installed app\n", terminalText(app.title))
+	live, status := app.installed(ctx)
+	if live.ID == "" {
+		fmt.Printf("Application  %s  ·  %s\n", terminalText(app.title), status)
 	} else {
 		fmt.Printf("Application  %s  %s\n", terminalText(app.title), terminalText(live.Version))
 	}
 	fmt.Printf("Recovery     %s  %s", app.label(), terminalText(app.oldVersion))
-	if err == nil && live.ID == app.bundleID && (live.Version != app.oldVersion || live.Build != app.oldBuild) {
-		fmt.Print("  ·  Review with mug sync --refresh-apps --dry-run")
+	if status == appDifferentVersion || status == appDifferentBuild {
+		fmt.Print("  ·  ", status, ". Preview with ", appRefreshHint(app.path))
+	} else if status == appMissing {
+		fmt.Print("  ·  Review with mug app recovery ", app.lookupKey(apps))
 	}
 	fmt.Println()
-	if err == nil && live.ID == app.bundleID {
+	if live.ID != "" {
 		var team string
 		if app.record != nil {
 			team = app.record.TeamID

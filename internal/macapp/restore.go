@@ -253,6 +253,10 @@ func restoreApp(name string, generation int) int {
 		return 1
 	}
 	current, ok := state.Apps[name]
+	archived := !ok
+	if archived {
+		current, ok = state.Archived[name]
+	}
 	if !ok {
 		fmt.Fprintf(os.Stderr, "%s: no app record exists\n", name)
 		return 1
@@ -268,6 +272,20 @@ func restoreApp(name string, generation int) int {
 			return 1
 		}
 		selected = *selected.Previous
+	}
+	if archived {
+		// Recheck the same image, signature and contents as a normal restore.
+		// Archive-only records never authorize publishing or swapping an app.
+		if err := verifyPinnedRoot(selected); err != nil {
+			console.Error("Cannot verify the saved archive", err)
+			return 1
+		}
+		if _, _, err := inspectPinnedApp(selected); err != nil {
+			console.Error("Cannot verify the archived app", err)
+			return 1
+		}
+		fmt.Println("Verified archive:", selected.StorePath)
+		return 0
 	}
 	previous := generation > 0
 	if current.Placement != "external" {

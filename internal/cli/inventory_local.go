@@ -153,7 +153,12 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 	}
 	cargo := filepath.Join(home, ".cargo")
 	var crates struct {
-		Installs map[string]struct{ Bins []string }
+		Installs map[string]struct {
+			Bins, Features    []string
+			Profile           string
+			AllFeatures       bool `json:"all_features"`
+			NoDefaultFeatures bool `json:"no_default_features"`
+		}
 	}
 	if inventoryJSON(filepath.Join(cargo, ".crates2.json"), &crates) == nil {
 		for spec, meta := range crates.Installs {
@@ -177,6 +182,8 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 				seen[p] = true
 			}
 			if it.Path != "" {
+				it.defaultBuild = len(meta.Features) == 0 && !meta.AllFeatures && !meta.NoDefaultFeatures &&
+					meta.Profile == "release" && len(it.Commands) == len(meta.Bins)
 				items = append(items, it)
 			}
 		}
@@ -184,6 +191,8 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 	uvRoot := filepath.Join(home, ".local/share/uv/tools")
 	tools, _ := os.ReadDir(uvRoot)
 	uv := map[string]int{}
+	// Match resolved executable paths even when HOME has an alias such as /var.
+	realHome, _ := filepath.EvalSymlinks(home)
 	for _, tool := range tools {
 		if !tool.IsDir() || strings.HasPrefix(tool.Name(), ".") {
 			continue
@@ -192,8 +201,11 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 		if fi, err := os.Lstat(filepath.Join(root, "uv-receipt.toml")); err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		uv[root] = len(items)
-		items = append(items, inventoryItem{Source: "uv", Kind: "cli", Path: root, Name: tool.Name(), Version: uvToolVersion(root, tool.Name()), Next: "Check with `uv tool list --outdated`"})
+		if realHome != "" {
+			uv[filepath.Join(realHome, ".local/share/uv/tools", tool.Name())] = len(items)
+		}
+		version, registry := uvToolVersion(root, tool.Name())
+		items = append(items, inventoryItem{Source: "uv", Kind: "cli", Path: root, Name: tool.Name(), Version: version, defaultBuild: registry, Next: "Check with `uv tool list --outdated`"})
 	}
 	mise := filepath.Join(home, ".local/share/mise/installs")
 	plugins, _ := os.ReadDir(mise)
@@ -282,7 +294,8 @@ func appendUserTools(paths userPaths, items []inventoryItem) []inventoryItem {
 	return items
 }
 
-func uvToolVersion(root, name string) string {
+func uvToolVersion(root, name string) (string, bool) {
+	registry := false
 	// A version belongs to the requested tool only, not its dependencies.
 	libs, _ := os.ReadDir(filepath.Join(root, "lib"))
 	var versions []string
@@ -291,17 +304,19 @@ func uvToolVersion(root, name string) string {
 			continue
 		}
 		entries, _ := os.ReadDir(filepath.Join(root, "lib", lib.Name(), "site-packages"))
-		prefix := strings.ReplaceAll(strings.ToLower(name), "-", "_") + "-"
+		prefix := strings.NewReplacer("-", "_", ".", "_").Replace(strings.ToLower(name)) + "-"
 		for _, e := range entries {
 			n := strings.ToLower(e.Name())
 			if e.IsDir() && strings.HasPrefix(n, prefix) && strings.HasSuffix(n, ".dist-info") {
 				versions = append(versions, strings.TrimSuffix(strings.TrimPrefix(n, prefix), ".dist-info"))
+				_, err := os.Lstat(filepath.Join(root, "lib", lib.Name(), "site-packages", e.Name(), "direct_url.json"))
+				registry = os.IsNotExist(err)
 			}
 		}
 	}
 	sort.Strings(versions)
 	if len(versions) == 1 {
-		return versions[0]
+		return versions[0], registry
 	}
-	return ""
+	return "", false
 }

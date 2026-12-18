@@ -39,6 +39,7 @@ type inventoryItem struct {
 	cask, tap, brewPrefix string
 	feedHint              bool
 	publicRegistry        bool
+	defaultBuild          bool
 	nixAttr, nixRef       string
 	customSource          string
 	major                 string

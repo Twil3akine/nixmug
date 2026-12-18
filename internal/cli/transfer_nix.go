@@ -241,12 +241,21 @@ func realizeTransfer(paths userPaths, name string, record packageRecord, compact
 	if err != nil || actual != record.Output {
 		return record, errors.New("Nix returned a different output")
 	}
-	commands, err := packageCommands(actual)
-	if err != nil || record.Alias == "" && !slices.Equal(commands, record.Commands) ||
-		record.Alias != "" && !slices.Contains(commands, record.MainProgram) {
+	if !matchesRecordedCommands(record) {
 		return record, errors.Join(errors.New("command list differs from the portable lock"), forgetRoot(paths, root, actual))
 	}
 	return record, nil
+}
+
+func matchesRecordedCommands(record packageRecord) bool {
+	commands, err := packageCommands(record.Output)
+	if err != nil {
+		return false
+	}
+	if record.Alias != "" {
+		return slices.Contains(commands, record.MainProgram)
+	}
+	return slices.Equal(commands, record.Commands)
 }
 
 // A transfer may contain multi-gigabyte disk images. Stream each file once,

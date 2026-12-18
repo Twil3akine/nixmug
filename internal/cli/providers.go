@@ -78,7 +78,7 @@ func validProviderName(kind, name string) bool {
 	return false
 }
 
-func (t providerTarget) command(paths userPaths, items []inventoryItem, restore bool) (*exec.Cmd, error) {
+func (t providerTarget) installed(items []inventoryItem) (*inventoryItem, error) {
 	name := t.name
 	source := t.kind
 	if source == "cask" {
@@ -96,14 +96,41 @@ func (t providerTarget) command(paths userPaths, items []inventoryItem, restore 
 		}
 		found = it
 	}
+	return found, nil
+}
+
+func (t providerTarget) command(paths userPaths, items []inventoryItem, restore bool) (*exec.Cmd, error) {
+	name := t.name
+	if t.kind == "cask" {
+		name = filepath.Base(name)
+	}
+	found, err := t.installed(items)
+	if err != nil {
+		return nil, err
+	}
 	if found == nil && !restore {
 		return nil, errors.New("missing installation")
 	}
 	if restore && t.kind != "cask" {
-		if found == nil {
-			return nil, errRestoreManual
+		tool, err := t.transferred(paths)
+		if found != nil && errors.Is(err, errRestoreManual) {
+			return nil, nil
 		}
-		return nil, nil
+		if err != nil {
+			return nil, err
+		}
+		if found != nil {
+			if err := tool.checkInventory(paths, items); err != nil {
+				return nil, fmt.Errorf("%w. Keeping the existing installation", err)
+			}
+			fmt.Printf("  %s %s matches the transfer.\n", t.name, tool.Version)
+			return nil, nil
+		}
+		cmd, err := tool.installCommand(paths)
+		if err != nil {
+			return nil, err
+		}
+		return prepareProviderCommand(paths, cmd)
 	}
 	var cmd *exec.Cmd
 	switch t.kind {
@@ -174,6 +201,10 @@ func (t providerTarget) command(paths userPaths, items []inventoryItem, restore 
 	default:
 		return nil, errors.New("unsupported provider")
 	}
+	return prepareProviderCommand(paths, cmd)
+}
+
+func prepareProviderCommand(paths userPaths, cmd *exec.Cmd) (*exec.Cmd, error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
 	}
@@ -214,7 +245,8 @@ func externalChanges(args []string, restore bool) int {
 		}
 		selected[arg] = t
 	}
-	if len(selected) == 0 {
+	named := len(selected) > 0
+	if !named {
 		selected = cfg.providers
 	}
 	items, warnings := collectLocalTools(paths, nil)
@@ -223,36 +255,85 @@ func externalChanges(args []string, restore bool) int {
 		return 1
 	}
 	commands := map[string]*exec.Cmd{}
-	failed := false
+	destinations := map[string]string{}
+	unresolved := 0
 	for _, key := range sortedKeys(selected) {
 		t := selected[key]
+		if restore && !named && t.kind == "npm" {
+			if found, err := t.installed(items); err == nil && found == nil {
+				if _, err := t.transferred(paths); err == nil {
+					fmt.Printf("  Review the original npm registry before running mug sync --external %s.\n", t.name)
+					unresolved++
+					continue
+				}
+			}
+		}
 		cmd, err := t.command(paths, items, restore)
+		if restore && !named && errors.Is(err, exec.ErrNotFound) {
+			fmt.Printf("  Skip %s. Install %s first.\n", key, t.kind)
+			unresolved++
+			continue
+		}
 		if skipCask(err) || errors.Is(err, errRestoreManual) {
 			fmt.Printf("  Skip %s: %s.\n", key, err)
-			failed = failed || errors.Is(err, errRestoreManual)
+			if errors.Is(err, errRestoreManual) {
+				unresolved++
+			}
 			continue
 		}
 		if err != nil {
 			console.Error("Cannot manage "+t.name, err)
+			if restore && t.kind != "cask" {
+				unresolved++
+				continue
+			}
 			return 1
 		}
 		if cmd == nil {
 			continue
 		}
+		if restore && t.kind != "cask" {
+			tool, err := t.transferred(paths)
+			if err != nil {
+				console.Error("Cannot restore "+t.name, err)
+				return 1
+			}
+			for _, name := range tool.Commands {
+				k := strings.ToLower(name)
+				if other := destinations[k]; other != "" {
+					fmt.Fprintf(os.Stderr, "Both %s and %s provide %s. Select one package by name.\n", other, key, name)
+					return 1
+				}
+				destinations[k] = key
+			}
+			if t.kind == "npm" {
+				fmt.Println("  Check the original npm registry. The source is not guaranteed by a package name and version.")
+			}
+		}
 		fmt.Println("  " + cmd.String())
 		commands[key] = cmd
 	}
 	if len(commands) == 0 {
+		if unresolved != 0 {
+			fmt.Printf("Unresolved: %d. No provider ran.\n", unresolved)
+			return 1
+		}
 		fmt.Println("No provider commands to run.")
-		return exitCode(failed)
+		return 0
+	}
+	if restore {
+		fmt.Println("Check the registries on this Mac. Package downloads and dependencies come from those providers.")
+	}
+	if unresolved != 0 {
+		fmt.Printf("Unresolved: %d. Only the listed commands can run.\n", unresolved)
 	}
 	if preview {
-		return exitCode(failed)
+		return exitCode(unresolved != 0)
 	}
 	fmt.Fprint(os.Stderr, "These providers may run package scripts, request privileges or restart apps. NixMug cannot roll back their changes. Continue? [yes/no] ")
 	if !confirmMigrationPrompt(bufio.NewReader(os.Stdin)) {
 		fmt.Println("Canceled. No provider ran.")
-		return 0
+		return exitCode(unresolved != 0)
 	}
 	unlock, err := lockUser(paths)
 	if err != nil {
@@ -278,22 +359,51 @@ func externalChanges(args []string, restore bool) int {
 		}
 	}
 	if restore {
-		planned := len(commands)
-		if err := checkCaskDestinations(paths, commands); err != nil {
-			console.Error("Cask install canceled", err)
-			return 1
+		casks := map[string]*exec.Cmd{}
+		for name, cmd := range commands {
+			if selected[name].kind == "cask" {
+				casks[name] = cmd
+			}
 		}
-		failed = failed || len(commands) != planned
+		if len(casks) > 0 {
+			if err := checkCaskDestinations(paths, casks); err != nil {
+				console.Error("Cask install canceled", err)
+				return 1
+			}
+			for key := range commands {
+				if selected[key].kind == "cask" && casks[key] == nil {
+					delete(commands, key)
+					unresolved++
+				}
+			}
+		}
 	}
 	for _, key := range sortedKeys(commands) {
 		cmd := commands[key]
+		var tool transferTool
+		if restore && selected[key].kind != "cask" {
+			// An earlier provider may have changed a destination or PATH.
+			tool, err = selected[key].transferred(paths)
+			now, planErr := selected[key].command(paths, appendUserTools(paths, nil), true)
+			if err != nil || planErr != nil || now == nil || now.Path != cmd.Path || !slices.Equal(now.Args, cmd.Args) || !slices.Equal(now.Env, cmd.Env) {
+				fmt.Fprintf(os.Stderr, "Destination or provider changed for %s. Review the plan again.\n", key)
+				return 1
+			}
+		}
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			console.Error("Provider failed: "+cmd.String(), err)
-			failed = true
+			unresolved++
+		} else if tool.Name != "" {
+			if err := tool.checkInstalled(paths); err != nil {
+				console.Error("Review "+key+" in its original provider", err)
+				unresolved++
+			} else {
+				fmt.Printf("Restored %s %s via %s.\n", tool.Name, tool.Version, tool.Provider)
+			}
 		}
 	}
-	return exitCode(failed)
+	return exitCode(unresolved != 0)
 }
 
 func verifyUVLinks(paths userPaths, found inventoryItem) error {
