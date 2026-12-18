@@ -194,12 +194,22 @@ func (m transferMedia) validateRequests() error {
 		seen[key] = true
 	}
 	labels := map[string]bool{}
+	files := map[string]bool{}
 	for _, s := range m.Services {
 		key := strings.ToLower(s.Label)
 		if !s.valid() || labels[key] {
 			return errors.New("invalid or duplicate service in transfer")
 		}
 		labels[key] = true
+		if s.Script != nil {
+			for _, f := range s.Script.Files {
+				k := strings.ToLower(f.Path)
+				if files[k] {
+					return errors.New("two services would restore the same script. Review the selection")
+				}
+				files[k] = true
+			}
+		}
 	}
 	return nil
 }

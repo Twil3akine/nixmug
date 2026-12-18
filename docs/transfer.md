@@ -29,7 +29,7 @@ mug export "$HOME/Mug Transfer"
 
 Choose a new directory. Save the **manifest SHA-256** printed on the source Mac separately from the transfer. Copy the entire directory over a trusted channel. Keep it private. Use a Mac filesystem or a copy method that preserves permissions, extended attributes and symbolic links. Nix outputs and bundled applications can contain private data.
 
-By default, the checklist names registered user services. To include login settings, add `--include-services` to the estimate and the full export. Only a registered LaunchAgent running a single NixMug command can be included. Extra arguments, environment variables, other settings or a changed definition keep a job on the manual checklist. The original plist stays on this Mac.
+By default, the checklist names registered user services. Add `--include-services` to the estimate and full export to carry simple login items that run one NixMug command and any [scheduled scripts](#scheduled-python-scripts) you explicitly approved. Other jobs stay on the checklist. The original plist stays on this Mac.
 
 For a smaller CLI-only transfer use `mug export "$HOME/Mug Lock" --lock-only`. It includes the package requests and exact outputs without the actual packages or recovery media. It can fail if an output is unavailable on the destination and cannot be fetched or rebuilt exactly.
 
@@ -101,6 +101,18 @@ If a tool already exists, both preview and restore compare its version, command 
 
 The version is a request to the provider. Dependency versions, build results and registry availability can vary. NixMug cannot roll back a provider install. Follow `NEXT-STEPS.txt` for other tools.
 
+## Scheduled Python scripts
+
+For an existing user login item running `/usr/bin/python3` with one absolute script path and a positive `StartInterval`, review the code first. Scripts can contain secrets. Include only files you trust and keep the transfer private.
+
+```sh
+mug service import org.example.poll --script --hook "$HOME/tools/helper.py" --require rg
+```
+
+Omit `--hook` if no extra Python file is needed. Omit `--require` if the script does not depend on a specific NixMug command. Add `--apply` to record the reviewed selection, then check `mug export --include-services --dry-run`. Only the two named files can travel, each a regular UTF-8 `.py` file under your home directory up to 256 KiB. Changed files require another review with the same options. To stop including them, run `mug service import org.example.poll --apply`.
+
+Restore using the steps below. Check that Python, any imported packages and local accounts are ready. NixMug preserves the schedule and login flag, rebases the paths under your new home, and writes private files for Python to read. It leaves script contents unchanged, including any hard-coded paths. It skips log destinations and never scans for credentials or session data. No Python code runs during transfer. Use the same or a newer NixMug version on the destination.
+
 ## Review one login item
 
 If the source export included services, use the label in `NEXT-STEPS.txt` after restoring with `--verify`.
@@ -109,7 +121,7 @@ If the source export included services, use the label in `NEXT-STEPS.txt` after 
 mug service restore org.example.agent
 ```
 
-Review the executable, Nix output and whether the program runs at login. Use `mug service restore org.example.agent --apply` and confirm to save that one definition in `~/Library/LaunchAgents`. NixMug requires the original CLI output, an unused label and a free destination. The service stays unloaded. It can run on the next login.
+Review the executable, Nix output and whether the program runs at login. Use `mug service restore org.example.agent --apply` and confirm to save that one definition in `~/Library/LaunchAgents`. NixMug requires an unused label, free destinations and the original output of any required NixMug command. The service stays unloaded. It can run on the next login.
 
 For app-managed helpers, recreate the login item in the app, review `mug service import LABEL`, then add `--apply` if the definition is correct. System daemons, macOS login approvals and app-specific settings remain manual.
 

@@ -233,6 +233,11 @@ func exportTransfer(paths userPaths, dest string, preview, compact, services boo
 		if err := manifest.Media.collect(paths, cfg, state, services); err != nil {
 			return err
 		}
+		if services {
+			if raw, err := json.MarshalIndent(manifest, "", "  "); err != nil || len(raw) > (16<<20)-4096 {
+				return errors.New("transfer manifest too large. Select fewer scripts")
+			}
+		}
 		manifest.Media.summary(cfg)
 	}
 	if preview {

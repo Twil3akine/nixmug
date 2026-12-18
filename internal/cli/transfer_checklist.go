@@ -18,6 +18,20 @@ func (m *transferMedia) collectServices(paths userPaths, state lockState, servic
 			m.Tasks = append(m.Tasks, label+" · Missing, changed or unverified login item. Check mug service list on this Mac.")
 			continue
 		}
+		if paths.config != nil && paths.config.scripts[label].Script != "" {
+			c := paths.config.scripts[label]
+			if !include {
+				m.Tasks = append(m.Tasks, label+" · Script excluded. Review mug export --include-services --dry-run.")
+				continue
+			}
+			s, err := scriptService(paths, state, job, c)
+			if err != nil {
+				m.Tasks = append(m.Tasks, label+" · "+err.Error()+". Review mug service import "+label+" --script with your hook and command options.")
+			} else {
+				m.Services = append(m.Services, s)
+			}
+			continue
+		}
 		service, err := portableService(paths, state, job)
 		switch {
 		case err == nil && include:
@@ -86,6 +100,12 @@ func (m transferMedia) checklist(out io.Writer, cfg *userConfig) {
 		fmt.Fprintln(out, "Review login settings on the new Mac · Nothing starts automatically during restore.")
 		for _, s := range m.Services {
 			fmt.Fprintln(out, "  mug service restore "+s.Label)
+			if s.Script != nil {
+				s.Script.describe(out)
+				if s.Command != "" {
+					fmt.Fprintln(out, "  Required command:", s.Command)
+				}
+			}
 		}
 	}
 	if len(m.Tasks) > 0 {

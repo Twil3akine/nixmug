@@ -131,7 +131,7 @@ func (cfg *userConfig) edit(section, name, line string) (*userConfig, error) {
 		return nil, err
 	}
 	_, replacing := expected[section][name]
-	if replacing && line != "" && section != "packages" && section != "aliases" && section != "transfer_apps" {
+	if replacing && line != "" && section != "packages" && section != "aliases" && section != "transfer_apps" && section != "services" {
 		return nil, fmt.Errorf("existing declaration for %s.%s", section, name)
 	}
 	if line == "" {

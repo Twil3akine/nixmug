@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -23,11 +24,13 @@ import (
 
 const serviceHelp = `mug service list
 mug service import (--all | LABEL...) [--apply]
+mug service import LABEL --script [--hook FILE] [--require COMMAND] [--apply]
 mug service start|stop|restart LABEL [--apply]
 mug service restore LABEL [--apply]
 
 Manage existing LaunchAgents in your own GUI login session. Import saves
-only the label and a digest. Start and stop leave login settings unchanged.
+the label and a digest. Use --script to review a scheduled Python file for
+transfer with --include-services. Start and stop leave login settings unchanged.
 Restore previews one verified login item. Applying it never starts the service.
 `
 
@@ -36,16 +39,26 @@ type userService struct {
 	loaded, onLoad                         bool
 	portableCommand                        string
 	program, directory, script, profile    string
+	definition                             []byte
 }
 
 func validServiceLabel(name string) bool {
 	return len(name) <= 255 && validCommand(name) && !strings.HasPrefix(name, "com.apple.")
 }
 
-func parseServices(table map[string]any) (map[string]string, error) {
+func parseServices(table map[string]any, scripts map[string]scriptConsent) (map[string]string, error) {
 	out := map[string]string{}
 	for label, raw := range table {
 		digest, ok := raw.(string)
+		if fields, inline := raw.(map[string]any); inline {
+			var consent scriptConsent
+			data, err := json.Marshal(fields)
+			if err != nil || decodeTransfer(data, &consent) != nil || !consent.valid() {
+				return nil, fmt.Errorf("invalid script selection for %q", label)
+			}
+			scripts[label] = consent
+			digest, ok = consent.Digest, true
+		}
 		if !ok || !validServiceLabel(label) || !backup.ValidID(digest) {
 			return nil, fmt.Errorf("invalid LaunchAgent %q", label)
 		}
@@ -100,6 +113,7 @@ func inspectService(home, label string) (userService, error) {
 		return s, errors.New("requires an existing absolute executable")
 	}
 	s.digest = fmt.Sprintf("%x", sha256.Sum256(data))
+	s.definition = b
 	s.onLoad = job.RunAtLoad
 	s.program, s.directory = program, job.WorkingDirectory
 	if args := job.ProgramArguments; len(args) > 1 {
@@ -154,6 +168,9 @@ func serviceCommand(args []string) int {
 		return 0
 	}
 	action := args[0]
+	if action == "import" && slices.Contains(args[1:], "--script") {
+		return importScript(args[1:])
+	}
 	names, apply, err := selection(args[1:])
 	switch action {
 	case "list":
@@ -208,6 +225,7 @@ func discoverServices(paths userPaths, names []string, action string, apply bool
 		}
 		names = sortedKeys(found)
 	}
+	checkInputs := serviceInputCheck(paths, paths.config)
 	add := map[string]string{}
 	for _, label := range names {
 		s, err := inspectService(paths.Home, label)
@@ -226,8 +244,21 @@ func discoverServices(paths userPaths, names []string, action string, apply bool
 		case old != "":
 			status = "changed"
 		}
+		var hint string
+		if old != "" {
+			hint = checkInputs(s)
+			if hint != "" {
+				status = "changed"
+			}
+		}
 		fmt.Printf("  %-41s %-13s %s\n", label, s.state, status)
-		if action == "import" && old != s.digest && (!all || old == "") {
+		if hint != "" {
+			fmt.Println("    " + hint)
+		}
+		if action == "import" && !all && paths.config.scripts[label].Script != "" {
+			fmt.Println("    Return to tracking the definition only. Script transfer will be disabled.")
+			add[label] = s.digest
+		} else if action == "import" && old != s.digest && (!all || old == "") {
 			add[label] = s.digest
 		}
 	}
@@ -267,14 +298,15 @@ func serviceSteps(s userService, action string) [][]string {
 }
 
 func serviceInventory(paths userPaths, cfg *userConfig) []inventoryItem {
+	checkInputs := serviceInputCheck(paths, cfg)
 	var items []inventoryItem
 	for _, label := range sortedKeys(cfg.services) {
 		s, err := inspectService(paths.Home, label)
 		it := inventoryItem{Kind: "service", Source: "launchd", Name: label, Path: s.path, Managed: true, Status: "reference", Via: "launchctl", Next: "Check with mug service list", Version: s.state}
 		if err != nil {
 			it.Status, it.Changed, it.Next = "unknown", true, err.Error()
-		} else if s.digest != cfg.services[label] {
-			it.Status, it.Changed, it.Next = "changed", true, "Review with mug service import "+label
+		} else if hint := checkInputs(s); hint != "" {
+			it.Status, it.Changed, it.Next = "changed", true, hint
 		}
 		items = append(items, it)
 	}
@@ -287,7 +319,25 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 		return err
 	}
 	if paths.config.services[label] != s.digest {
-		return errors.New("review this definition with mug service import " + label)
+		return errors.New("review this definition with " + paths.config.scripts[label].review(label))
+	}
+	checkInputs := func(cfg *userConfig) error {
+		if c, ok := cfg.scripts[label]; ok && action != "stop" {
+			if c != paths.config.scripts[label] {
+				return errors.New("script selection changed")
+			}
+			state, err := loadState(paths)
+			if err != nil {
+				return err
+			}
+			if _, err := scriptService(paths, state, s, c); err != nil {
+				return fmt.Errorf("%w. Review mug service import %s --script and its options", err, label)
+			}
+		}
+		return nil
+	}
+	if err := checkInputs(paths.config); err != nil {
+		return err
 	}
 	steps := serviceSteps(s, action)
 	if len(steps) == 0 {
@@ -308,8 +358,11 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 	}
 	for i, step := range steps {
 		cfg, err := readConfig(paths)
-		if err != nil || cfg == nil || cfg.services[label] != s.digest {
+		if err != nil || cfg == nil || cfg.services[label] != s.digest || cfg.scripts[label] != paths.config.scripts[label] {
 			return errors.New("service declaration changed")
+		}
+		if err := checkInputs(cfg); err != nil {
+			return err
 		}
 		current, err := inspectService(paths.Home, label)
 		if err != nil || current.digest != s.digest || i == 0 && current.loaded != s.loaded || (step[0] == "bootstrap") == current.loaded {

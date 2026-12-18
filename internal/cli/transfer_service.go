@@ -9,20 +9,21 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 
-	"github.com/BurntSushi/toml"
 	"nixmug/internal/userdir"
 )
 
 // Transfer a small, reproducible login setting. Never serialize the original
 // plist, environment, additional arguments or launchctl output.
 type transferService struct {
-	Label     string `json:"label"`
-	Command   string `json:"command"`
-	Output    string `json:"output"`
-	RunAtLoad bool   `json:"run_at_load"`
+	Label     string           `json:"label"`
+	Command   string           `json:"command"`
+	Output    string           `json:"output"`
+	RunAtLoad bool             `json:"run_at_load"`
+	Script    *scheduledScript `json:"script,omitempty"`
 }
 
 func simpleAgent(data []byte, program string, args []string) bool {
@@ -47,8 +48,18 @@ func simpleAgent(data []byte, program string, args []string) bool {
 }
 
 func (s transferService) valid() bool {
-	return validServiceLabel(s.Label) && !strings.HasPrefix(strings.ToLower(s.Label), "com.apple.") &&
-		validCommand(s.Command) && storePathPattern.MatchString(s.Output)
+	if !validServiceLabel(s.Label) || strings.HasPrefix(strings.ToLower(s.Label), "com.apple.") {
+		return false
+	}
+	if s.Script != nil {
+		if !s.Script.valid() {
+			return false
+		}
+		if s.Command == "" {
+			return s.Output == ""
+		}
+	}
+	return validCommand(s.Command) && storePathPattern.MatchString(s.Output)
 }
 
 // Check both the configured output and the actual link. A command with the
@@ -82,8 +93,13 @@ func portableService(paths userPaths, state lockState, job userService) (transfe
 	return s, s.checkCommand(paths, state)
 }
 
-func (s transferService) plist(bin string) ([]byte, error) {
-	data, err := json.Marshal(map[string]any{"Label": s.Label, "ProgramArguments": []string{filepath.Join(bin, s.Command)}, "RunAtLoad": s.RunAtLoad})
+func (s transferService) plist(paths userPaths) ([]byte, error) {
+	attrs := map[string]any{"Label": s.Label, "ProgramArguments": []string{filepath.Join(paths.BinDir, s.Command)}, "RunAtLoad": s.RunAtLoad}
+	if s.Script != nil {
+		attrs["ProgramArguments"] = []string{systemPython, filepath.Join(paths.Home, s.Script.Files[0].Path)}
+		attrs["StartInterval"] = s.Script.Interval
+	}
+	data, err := json.Marshal(attrs)
 	if err != nil {
 		return nil, err
 	}
@@ -116,8 +132,15 @@ func serviceRestorePlan(paths userPaths, label string) (transferService, error) 
 	if err != nil {
 		return job, err
 	}
-	if err := job.checkCommand(paths, state); err != nil {
-		return job, err
+	if job.Command != "" {
+		if err := job.checkCommand(paths, state); err != nil {
+			return job, err
+		}
+	}
+	if job.Script != nil {
+		if err := job.Script.checkDestination(paths.Home); err != nil {
+			return job, err
+		}
 	}
 	dir := filepath.Join(paths.Home, "Library", "LaunchAgents")
 	library := filepath.Dir(dir)
@@ -139,7 +162,13 @@ func restoreService(paths userPaths, label string, apply bool) error {
 		return err
 	}
 	path := filepath.Join(paths.Home, "Library", "LaunchAgents", label+".plist")
-	fmt.Printf("Login item  %s\n  File  %s\n  Command  %s\n  Nix output  %s\n  Run at login  %t\n", label, terminalText(path), terminalText(filepath.Join(paths.BinDir, job.Command)), job.Output, job.RunAtLoad)
+	fmt.Printf("Login item  %s\n  File  %s\n  Run at login  %t\n", label, terminalText(path), job.RunAtLoad)
+	if job.Command != "" {
+		fmt.Printf("  Command  %s\n  Nix output  %s\n", terminalText(filepath.Join(paths.BinDir, job.Command)), job.Output)
+	}
+	if job.Script != nil {
+		job.Script.describe(os.Stdout)
+	}
 	if !apply {
 		fmt.Println("Preview only. Add --apply to save this setting without starting the service.")
 		return nil
@@ -158,14 +187,14 @@ func restoreService(paths userPaths, label string, apply bool) error {
 	if err != nil || !bytes.Equal(current, paths.config.raw) {
 		return errors.New("configuration changed. Review the plan again")
 	}
-	if now, err := serviceRestorePlan(paths, label); err != nil || now != job {
+	if now, err := serviceRestorePlan(paths, label); err != nil || !reflect.DeepEqual(now, job) {
 		return errors.New("service or command changed. Review the plan again")
 	}
-	data, err := job.plist(paths.BinDir)
+	data, err := job.plist(paths)
 	if err != nil {
 		return err
 	}
-	next, err := paths.config.edit("services", label, fmt.Sprintf("%s = %q", toml.Key{label}.String(), digestBytes(data)))
+	next, err := job.declare(paths.config, digestBytes(data))
 	if err != nil {
 		return err
 	}
@@ -176,11 +205,16 @@ func restoreService(paths userPaths, label string, apply bool) error {
 	if err := userdir.VerifyDirectory(dir, false); err != nil {
 		return err
 	}
-	if err := publishTransferFile(path, data); err != nil {
-		return err
+	var files []scriptFile
+	if job.Script != nil {
+		for _, f := range job.Script.Files {
+			files = append(files, scriptFile{Path: filepath.Join(paths.Home, f.Path), Data: f.Data})
+		}
 	}
-	if err := writeConfig(paths, paths.config.raw, next.raw); err != nil {
-		return errors.Join(err, removeNewFile(path, data))
+	// Publish the login item last, after all of its inputs.
+	files = append(files, scriptFile{Path: path, Data: data})
+	if err := saveServiceFiles(paths, files, next); err != nil {
+		return err
 	}
 	fmt.Println("Saved and registered the login item. No service was started.")
 	return nil
