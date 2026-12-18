@@ -70,7 +70,6 @@ Use -v for details or mug help for all commands.
 
 // Usage is the full reference shown for both executable names.
 const Usage = `NixMug manages CLI tools with Nix and checks for updates across your Mac.
-Use mug or nixmug. Both commands use the same per-user package records.
 Add -v or --verbose for details, for example mug remove fd --dry-run -v.
 After mug run NAME, all options go to NAME.
 
@@ -82,7 +81,7 @@ Inspect software
   mug doctor [--json]                   Check local packages, apps and recovery records
   mug doctor NAME                       Check commands, apps and recovery versions
   mug version                           Show the NixMug version and build
-  mug completion fish                   Print fish completions for mug and nixmug
+  mug completion fish                   Print fish completions for mug
   mug update [--all | NAME...]          Check for updates without applying them
              [--offline | --registries] [--json]
 

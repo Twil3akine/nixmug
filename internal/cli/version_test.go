@@ -390,7 +390,7 @@ func TestRetryPreservesPinnedAndAliasedRequests(t *testing.T) {
 	h := newMugHarness(t)
 	h.setenv(t, "NIXMUG_TEST_REV", "unavailable")
 	code, _, stderr := h.invoke(t, t.TempDir(), "install", "nodejs@22.1.0", "nodejs@22", "--as", "node22")
-	if code != 1 || !strings.Contains(stderr, "Retry: nixmug install nodejs@22.1.0 nodejs@22 --as node22\n") {
+	if code != 1 || !strings.Contains(stderr, "Retry: mug install nodejs@22.1.0 nodejs@22 --as node22\n") {
 		t.Fatalf("retry lost a constraint or alias: %d %s", code, stderr)
 	}
 }

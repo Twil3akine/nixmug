@@ -166,6 +166,7 @@ if [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
   test ! -e "$HOME/.local"
   FETCH_MODE=success SHELL=/bin/zsh ZDOTDIR="$HOME" /bin/zsh -f -c "$quick_start" > "$work/guide"
   grep -Fq 'export PATH="$HOME/.local/bin:$PATH"' "$work/guide"
+  grep -Fq "\"$HOME/.local/bin/mug\" doctor" "$work/guide"
   SHELL=/usr/local/bin/fish /bin/sh "$NIXMUG_TEST_RELEASE/install.sh" > "$work/guide"
   grep -Fq 'fish_add_path "$HOME/.local/bin"' "$work/guide"
   test ! -e "$HOME/.zprofile"
@@ -173,5 +174,15 @@ if [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
   export PATH="$HOME/.local/bin:$PATH"
   test "$(mug version)" = "$installed_version"
   cmp "$NIXMUG_TEST_RELEASE/nixmug-darwin-arm64" "$HOME/.local/share/nixmug/cli/nixmug"
+  # The fallback must never tell users to run an unrelated mug.
+  HOME="$work/conflict"
+  mkdir -p "$HOME/.local/bin"
+  printf '#!/bin/sh\necho other-tool\n' > "$HOME/.local/bin/mug"
+  chmod 700 "$HOME/.local/bin/mug"
+  PATH="$work/tools:/usr/bin:/bin:/usr/sbin:/sbin"
+  sh "$NIXMUG_TEST_RELEASE/install.sh" > "$work/guide"
+  grep -Fq "\"$HOME/.local/bin/nixmug\" doctor" "$work/guide"
+  test "$("$HOME/.local/bin/mug")" = other-tool
+  test "$("$HOME/.local/bin/nixmug" version)" = "$installed_version"
 fi
 echo 'Installer checks passed.'

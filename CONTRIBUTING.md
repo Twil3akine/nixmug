@@ -30,8 +30,8 @@ Tests live beside the code they cover. Shared test helpers live in [internal/tes
 Use Go 1.22 or later and Apple's command line tools. A local build can run directly from a checkout.
 
 ```sh
-go build -o ./nixmug .
-./nixmug help
+go build -o ./mug .
+./mug help
 go test -count=1 ./...
 go test -race -count=1 ./...
 CGO_ENABLED=0 go test -count=1 ./...

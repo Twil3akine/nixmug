@@ -84,7 +84,7 @@ func TestUpgradeHoldsOnlyPackageWithFailedVersionLookup(t *testing.T) {
 			h.setenv(t, "NIXMUG_TEST_NODE_VERSION", "20.5.0")
 			code, out, stderr := h.invoke(t, dir, "upgrade", "nodejs", "ripgrep")
 			if code != 1 || !strings.Contains(stderr, "Upgrade canceled for nodejs") ||
-				!strings.Contains(stderr, "Retry: nixmug upgrade nodejs\n") || strings.Contains(out, "nodejs upgraded") {
+				!strings.Contains(stderr, "Retry: mug upgrade nodejs\n") || strings.Contains(out, "nodejs upgraded") {
 				t.Fatalf("expected a retry for nodejs only: %d %s %s", code, out, stderr)
 			}
 			if after, err := os.Readlink(node); err != nil || after != before {

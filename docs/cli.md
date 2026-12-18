@@ -2,20 +2,20 @@
 
 # Managing CLI tools
 
-By default NixMug keeps one set of packages per user, independent of the working directory. `mug` and `nixmug` read the same records. For a separate toolchain, use [`mug --project DIRECTORY`](project-management.md).
+By default NixMug keeps one set of packages per user, independent of the working directory. For a separate toolchain, use [`mug --project DIRECTORY`](project-management.md).
 
-Use `mug version` or `nixmug version` to see the version and the first eight characters of the Git commit ID. A release build prints the tag followed by the abbreviated commit ID in parentheses. When Go reports a commit between tags, the CLI adds `untagged` inside the parentheses. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
+Use `mug version` to see the version and the first eight characters of the Git commit ID. A release build prints the tag followed by the abbreviated commit ID in parentheses. When Go reports a commit between tags, the CLI adds `untagged` inside the parentheses. A modified checkout adds `modified` inside the parentheses. Builds without Git metadata omit the commit ID.
 
 ## Install a release
 
-The [v0.7.1 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.7.1) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v0.7.2 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.7.2) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
 The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
 
 ```sh
-mkdir nixmug-v0.7.1 &&
-cd nixmug-v0.7.1 &&
-gh release download v0.7.1 --repo Twil3akine/nixmug
+mkdir nixmug-v0.7.2 &&
+cd nixmug-v0.7.2 &&
+gh release download v0.7.2 --repo Twil3akine/nixmug
 ```
 
 If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
@@ -24,20 +24,21 @@ For an offline install, copy `install.sh`, `nixmug-darwin-arm64`, `NOTICES.txt` 
 
 ```sh
 shasum -a 256 -c SHA256SUMS &&
-sh install.sh &&
-"$HOME/.local/bin/nixmug" version
+sh install.sh
 ```
 
-The installer preserves another command named `mug`. Use `nixmug` in that case. If `~/.local/bin` is missing from PATH, run the printed shell command before using the short name. The installer never edits your shell files.
+Follow the installer's PATH instructions, then run `mug version`. The installer never edits your shell files.
+
+If another program already uses `mug`, the installer leaves it in place. In that case, substitute `nixmug` for `mug` in commands. The compatibility name also keeps existing scripts working with the same records.
 
 ## Fish completions
 
 Run `mug completion fish | source` for the current session. Tab completes subcommands, options and registered tool or app names. Candidates come from local records, so completion works offline. Starship can keep rendering your prompt.
 
-To load completions for both command names in future fish sessions, add this line to `~/.config/fish/config.fish` or your existing fish configuration.
+To load completions in future fish sessions, add this line to `~/.config/fish/config.fish` or your existing fish configuration.
 
 ```fish
-nixmug completion fish | source
+mug completion fish | source
 ```
 
 [Project switching](project-management.md) is a separate opt-in feature.
@@ -52,8 +53,9 @@ cd nixmug
 git log -1 --oneline
 less install.sh
 ./install.sh
-"$HOME/.local/bin/nixmug" version
 ```
+
+Follow the printed instructions before running `mug version`.
 
 For private development, authenticate with GitHub CLI and configure Git for HTTPS access. This shortcut downloads the source installer and builds the current `main` in a temporary checkout.
 

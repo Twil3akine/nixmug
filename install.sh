@@ -12,7 +12,7 @@ case ${0##*/} in
 esac
 
 fail() {
-  printf 'nixmug install: %s\n' "$*" >&2
+  printf 'NixMug installer: %s\n' "$*" >&2
   exit 1
 }
 
@@ -227,12 +227,12 @@ if [ "$mug_destination_conflict" -eq 0 ] && [ "$mug_path_conflict" -eq 0 ] && ! 
   ln -s "$REAL_BIN" "$MUG_LINK" || fail "could not create command link: $MUG_LINK"
 fi
 
-printf 'Installed NixMug at %s\n' "$REAL_BIN"
 command_name=mug
 if [ "$mug_destination_conflict" -eq 1 ] || [ "$mug_path_conflict" -eq 1 ]; then
   command_name=nixmug
   printf 'Kept the existing mug command. Use nixmug instead.\n'
 fi
+printf 'Installed NixMug at %s/%s\n' "$BIN_DIR" "$command_name"
 if ! path_contains_local_bin; then
   printf 'To use %s in this terminal, run:\n' "$command_name"
   case "${SHELL-}" in
@@ -240,7 +240,7 @@ if ! path_contains_local_bin; then
     *) printf '  export PATH="$HOME/.local/bin:$PATH"\n'
        printf 'For future zsh sessions, add that line to ~/.zprofile.\n' ;;
   esac
-  printf 'Or run directly: "%s" doctor\n' "$NIXMUG_LINK"
+  printf 'Or run directly: "%s/%s" doctor\n' "$BIN_DIR" "$command_name"
 else
   printf 'Next: %s doctor\n' "$command_name"
 fi

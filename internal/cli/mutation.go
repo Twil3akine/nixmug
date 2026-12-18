@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"nixmug/internal/console"
@@ -74,20 +75,22 @@ func validateNames(names []string, validName func(string) bool) ([]string, bool)
 }
 
 func (paths userPaths) mug() string {
+	command := "mug"
+	if filepath.Base(os.Args[0]) == "nixmug" {
+		// The installer keeps this entry point when another tool owns mug.
+		command = "nixmug"
+	}
 	if paths.project != nil {
 		if cwd, err := os.Getwd(); !console.Verbose && err == nil && cwd == paths.project.dir {
-			return "mug --project ."
+			return command + " --project ."
 		}
-		return "mug --project " + console.ShellQuote(paths.project.dir)
+		return command + " --project " + console.ShellQuote(paths.project.dir)
 	}
-	return "mug"
+	return command
 }
 
 func (paths userPaths) reportRetry(command string, names []string) {
-	prefix := "nixmug"
-	if paths.project != nil {
-		prefix = paths.mug()
-	}
+	prefix := paths.mug()
 	if command == "sync" {
 		fmt.Fprintln(os.Stderr, "Retry: "+prefix+" sync")
 		return

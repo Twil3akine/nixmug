@@ -1,15 +1,15 @@
 # ![NixMug](docs/assets/banner.png)
 
 <p align="center">
-  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.7.1"><img alt="Release v0.7.1" src="https://img.shields.io/badge/release-v0.7.1-2563EB?style=flat&amp;labelColor=152747"></a>
+  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.7.2"><img alt="Release v0.7.2" src="https://img.shields.io/badge/release-v0.7.2-2563EB?style=flat&amp;labelColor=152747"></a>
   <a href="go.mod"><img alt="Go 1.22+" src="https://img.shields.io/badge/Go-1.22%2B-007D9C?style=flat&amp;labelColor=152747"></a>
   <a href="#quick-start"><img alt="macOS 13+ on Apple Silicon" src="https://img.shields.io/badge/macOS-13%2B_arm64-2362D3?style=flat&amp;labelColor=152747"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-B94D09?style=flat&amp;labelColor=152747"></a>
 </p>
 
 <p align="center">
-  <strong>A Nix-powered package manager for Apple Silicon Macs.</strong><br>
-  Install tools, keep Mac apps recoverable and move your setup to another Mac without writing Nix.
+  <strong>A package manager for this Mac and your next.</strong><br>
+  Install CLI tools, save recovery copies of your apps and move your setup to a new Mac.
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@ curl -fsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install
 
 This shortcut requires public release assets. [Private or offline install](docs/cli.md#install-a-release) · [Review the installer](install.sh) · [Release notes](https://github.com/Twil3akine/nixmug/releases/latest)
 
-If the installer prints a PATH command, run it in this terminal first. NixMug installs into `~/.local/bin` and leaves your shell settings alone. If `mug` is taken, use `nixmug` throughout.
+If the installer prints a PATH command, run it in this terminal first. NixMug installs `mug` into `~/.local/bin` and leaves your shell settings alone. If another program already uses that name, follow the [installer's instructions](docs/cli.md#install-a-release).
 
 <details>
 <summary>Set up your shell</summary>
@@ -150,7 +150,7 @@ Commit `nixmug.toml` and `nixmug.lock` together. A teammate can review the files
 
 ## Move to another Mac
 
-Check storage requirements and any manual steps first.
+Check storage requirements, outdated app copies and installers, and any manual steps first.
 
 ```sh
 mug export --dry-run
