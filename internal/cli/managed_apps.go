@@ -136,6 +136,32 @@ func (app managedApp) lookupKey(apps []managedApp) string {
 	return key
 }
 
+// Listing reads metadata only. Never mount an archive or hash a whole app here.
+// Doctor and export still verify the contents through stagedCopies.
+func (a transferredApp) savedVersion() string {
+	const unknown = "Saved (version unknown)"
+	if real, err := filepath.EvalSymlinks(a.source); err != nil || real != a.source {
+		return "Check copy"
+	}
+	info, err := os.Lstat(a.source)
+	if err != nil {
+		return "Check copy"
+	}
+	if a.archive != nil {
+		if !info.Mode().IsRegular() || info.Size() != a.archive.Bytes {
+			return "Check copy"
+		}
+		return unknown
+	}
+	if !info.IsDir() {
+		return "Check copy"
+	}
+	if meta, err := readInventoryPlist(context.Background(), a.source); err == nil && meta.Version != "" {
+		return meta.Version
+	}
+	return unknown
+}
+
 func listApplications(paths userPaths, apps []managedApp, selected map[managedApp]bool, verbose bool) {
 	if len(apps) == 0 {
 		return
@@ -159,6 +185,11 @@ func listApplications(paths userPaths, apps []managedApp, selected map[managedAp
 		}
 		break
 	}
+	var transferred map[string]transferredApp
+	if paths.config != nil && len(paths.config.transferApps) > 0 {
+		// If the record cannot be read, the row shows "Check copy".
+		_, transferred, _ = stagedRecords(paths, sortedKeys(paths.config.transferApps))
+	}
 	var changes []string
 	var missing []managedApp
 	table := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
@@ -171,7 +202,7 @@ func listApplications(paths userPaths, apps []managedApp, selected map[managedAp
 		installed, saved := "—", app.oldVersion
 		var status string
 		if app.section == "transfer_apps" {
-			saved, status = "—", recoveryMode(app.archived)
+			saved, status = transferred[app.name].savedVersion(), recoveryMode(app.archived)
 		} else if app.section == "app_store" {
 			saved = "—"
 			it, ok := store[app.bundleID]

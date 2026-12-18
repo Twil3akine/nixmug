@@ -53,7 +53,7 @@ func stagedCopyError(name string, err error) error {
 
 // Only the separately verified manifest identifies the files for a name.
 // A config entry alone, or a loose file in the recovery folder, is insufficient.
-func stagedCopies(paths userPaths, names []string) (string, map[string]transferredApp, error) {
+func stagedRecords(paths userPaths, names []string) (string, map[string]transferredApp, error) {
 	if len(names) == 0 {
 		return "", nil, nil
 	}
@@ -75,6 +75,20 @@ func stagedCopies(paths userPaths, names []string) (string, map[string]transferr
 	}
 	for _, name := range names {
 		if !slices.Contains(m.ArchiveOnly, name) {
+			// A stale choice must not hide other records in the listing.
+			delete(apps, name)
+		}
+	}
+	return root, apps, nil
+}
+
+func stagedCopies(paths userPaths, names []string) (string, map[string]transferredApp, error) {
+	root, apps, err := stagedRecords(paths, names)
+	if err != nil {
+		return "", nil, err
+	}
+	for _, name := range names {
+		if _, ok := apps[name]; !ok {
 			return "", nil, stagedCopyError(name, errors.New("no verified archive-only record"))
 		}
 		if err := apps[name].files().copyFiles(root, ""); err != nil {

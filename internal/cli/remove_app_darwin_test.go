@@ -297,6 +297,8 @@ func TestMissingAppRecoveryChoicesAndTransfer(t *testing.T) {
 		for _, args := range [][]string{{"app", "list"}, {"list", name}, {"doctor", name}, {"app", "recovery", name}} {
 			if code, out, se := other.invoke(t, dir, args...); code != 0 || !strings.Contains(out, "Archive only") || !strings.Contains(out, name) || strings.Contains(out, "mug add ") {
 				t.Fatalf("transferred %v: %d %s %s", args, code, out, se)
+			} else if (args[0] == "list" || args[1] == "list") && !strings.Contains(out, "1.2.3") {
+				t.Fatalf("missing transferred version: %s", out)
 			}
 		}
 		for _, args := range [][]string{{"sync", "--restore-apps", "--dry-run"}, {"sync", "--restore-apps"}} {

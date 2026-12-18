@@ -10,6 +10,25 @@ import (
 	"testing"
 )
 
+func TestExportReviewsInstallerWithoutAppUpdates(t *testing.T) {
+	pkg := inventoryItem{Kind: "installer", Application: "/Applications/Studio.app", Status: "changed",
+		Changed: true, Version: "2.0", Installed: "2.1", refreshCandidate: true}
+	for _, apps := range [][]string{nil, {"/Applications/Other.app"}} {
+		var out bytes.Buffer
+		printExportReviews(&out, apps, []inventoryItem{pkg})
+		if !strings.Contains(out.String(), "Studio PKG · 2.0 → 2.1 (saved → installed)") ||
+			strings.Count(out.String(), "mug sync --refresh-apps --dry-run") != 1 || strings.Contains(out.String(), "mug add") {
+			t.Fatal(out.String())
+		}
+	}
+	var out bytes.Buffer
+	pkg.Status, pkg.Next, pkg.refreshCandidate = "unknown", "cannot confirm signature", false
+	printExportReviews(&out, nil, []inventoryItem{pkg})
+	if !strings.Contains(out.String(), pkg.Next) || strings.Contains(out.String(), "→") || strings.Contains(out.String(), "--refresh-apps") {
+		t.Fatal(out.String())
+	}
+}
+
 func TestTransferOptionsRequireIndependentDigest(t *testing.T) {
 	dir := t.TempDir()
 	state := lockState{Version: lockVersion, Packages: map[string]packageRecord{}}
@@ -262,11 +281,25 @@ func TestStagedArchivesFollowDestinationChoices(t *testing.T) {
 		}
 	}
 	check("one,two", 2)
+	// An unrelated transfer entry cannot authorize a normal archive or
+	// prevent a good entry from showing its saved status.
+	stale, err := paths.config.edit("transfer_apps", "ordinary", `ordinary = "archive"`)
+	must(err)
+	must(writeConfig(paths, raw, stale.raw))
+	if code, out, se := h.invoke(t, h.home, "list", "one", "ordinary"); code != 0 || !strings.Contains(out, "Saved (version unknown)") || !strings.Contains(out, "Check copy") {
+		t.Fatalf("mixed verified and stale choices: %d %s %s", code, out, se)
+	}
+	if _, _, err := stagedCopies(paths, []string{"one", "ordinary"}); err == nil {
+		t.Fatal("accepted an unverified choice")
+	}
+	must(writeConfig(paths, stale.raw, raw))
 	for _, cmd := range [][]string{{"list", "one"}, {"doctor", "one"}, {"app", "recovery", "one"}, {"app", "list", "-v"}} {
 		if code, out, se := h.invoke(t, h.home, cmd...); code != 0 || !strings.Contains(out, "Archive only") {
 			t.Fatalf("cannot inspect staged archive %v: %d %s %s", cmd, code, out, se)
 		} else if cmd[0] != "app" && strings.Contains(out, "One Workshop") {
 			t.Fatalf("also matched an unrelated app: %s", out)
+		} else if (cmd[0] == "list" || cmd[1] == "list") && !strings.Contains(out, "Saved (version unknown)") {
+			t.Fatalf("missing archive status: %s", out)
 		}
 	}
 	if code, out, se := h.invoke(t, h.home, "app", "restore", "one"); code != 0 || !strings.Contains(out, "mug sync --restore-apps one --dry-run") {
@@ -288,6 +321,9 @@ func TestStagedArchivesFollowDestinationChoices(t *testing.T) {
 		t.Fatalf("included transfer: %d %s %s", code, out, se)
 	}
 	must(os.Remove(filepath.Join(root, "one.dmg")))
+	if code, out, se := h.invoke(t, h.home, "list", "one"); code != 0 || !strings.Contains(out, "Check copy") {
+		t.Fatalf("missing file shown as saved: %d %s %s", code, out, se)
+	}
 	if err := (&transferMedia{}).collectStaged(paths, nil); err == nil || !strings.Contains(err.Error(), "mug app recovery one forget") {
 		t.Fatalf("missing archive not explained: %v", err)
 	}

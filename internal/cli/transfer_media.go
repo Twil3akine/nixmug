@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -91,24 +92,30 @@ func (m *transferMedia) collect(paths userPaths, cfg *userConfig, state lockStat
 			review = true
 		}
 	}
-	if len(updates) > 0 {
-		fmt.Println("Export keeps the saved versions. Preview recovery updates:", appRefreshHint(updates...))
+	var installers []inventoryItem
+	if cfg != nil {
+		for _, name := range sortedKeys(cfg.installers) {
+			rec := cfg.installers[name]
+			path, err := rec.StorePath(paths.StateDir)
+			if err != nil {
+				return err
+			}
+			if err := m.addArchive(name, rec.App, path, rec.SHA256, rec.Source != ""); err != nil {
+				return err
+			}
+			it := inspectInstaller(context.Background(), paths, name, rec)
+			if it.Status == "changed" && rec.App == "" {
+				it.Installed, _ = rec.InstalledVersion(name)
+			}
+			installers = append(installers, it)
+		}
 	}
+	printExportReviews(os.Stdout, updates, installers)
 	if review {
 		fmt.Println("Choose apps on the new Mac with mug sync --restore-apps NAME --dry-run. Omit --dry-run only for the names you want.")
 	}
 	if cfg == nil {
 		return m.validateRequests()
-	}
-	for _, name := range sortedKeys(cfg.installers) {
-		rec := cfg.installers[name]
-		path, err := rec.StorePath(paths.StateDir)
-		if err != nil {
-			return err
-		}
-		if err := m.addArchive(name, rec.App, path, rec.SHA256, rec.Source != ""); err != nil {
-			return err
-		}
 	}
 	s := backupStore(paths)
 	copies := cfg.savedCopies()
@@ -157,6 +164,31 @@ func (m *transferMedia) collect(paths userPaths, cfg *userConfig, state lockStat
 		m.Tasks = append(m.Tasks, fmt.Sprintf("Check %d App Store declarations with mug store sync --all after signing in.", len(cfg.storeApps)))
 	}
 	return m.validateRequests()
+}
+
+func printExportReviews(out io.Writer, updates []string, installers []inventoryItem) {
+	hint := ""
+	if len(updates) > 0 {
+		hint = appRefreshHint(updates...)
+	}
+	for _, it := range installers {
+		if !it.Changed {
+			continue
+		}
+		detail := it.Next
+		if it.Status == "changed" && it.Version != "" && it.Installed != "" && it.Installed != it.Version {
+			detail = fmt.Sprintf("%s → %s (saved → installed)", it.Version, it.Installed)
+			if it.refreshCandidate {
+				hint = appRefreshHint()
+			} else if it.Next != "" {
+				detail += ". " + it.Next
+			}
+		}
+		fmt.Fprintf(out, "  Review  %s · %s\n", it.displayName(false), terminalText(detail))
+	}
+	if hint != "" {
+		fmt.Fprintln(out, "Export keeps the saved versions. Preview recovery updates:", hint)
+	}
 }
 
 func (m transferMedia) validateRequests() error {

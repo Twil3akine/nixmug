@@ -13,7 +13,7 @@ mug export --dry-run
 
 If a command points elsewhere, check `mug doctor NAME -v`. The transfer uses the recorded build. A different path alone does not establish a version difference. An unverifiable recorded output stops the export.
 
-Compare installed and saved versions with `mug app list`. For one in-app update, preview `mug add "/Applications/Example.app"` and add `--apply` to save it. To review several, use `mug sync --refresh-apps --dry-run`. Otherwise the transfer keeps the last saved copies.
+A full export and its preview compare saved apps and PKGs with the installed versions. The arrow points from the saved version to the installed one. Run `mug sync --refresh-apps --dry-run` to review eligible updates. To save them, run `mug sync --refresh-apps`. Export always uses the last saved copies and never updates them.
 
 An app deleted in Finder stays eligible for restore by default. Use [`mug app recovery NAME`](apps.md#after-deleting-an-app-in-finder) to decide before exporting. A missing app, unreadable metadata and a different bundle ID each warrant review. None of them automatically changes the record.
 
@@ -66,6 +66,8 @@ mug doctor
 Omitting names restores **all eligible apps**, including missing apps that were still included on the source Mac. **Archive only** entries travel with the full export and stay out of bulk restoration. To review one explicitly, use `mug sync --restore-apps NAME --dry-run`. Omit `--dry-run` to restore that selection.
 
 **Keep `~/NixMug Recovery` while you have archive-only apps.** After `sync --from` with `--verify`, each subsequent full export includes these saved bundles, DMGs and ZIPs. NixMug checks them against the verified transfer even during `export --dry-run`. If a copy is missing or damaged, recover it from the original export before trying again.
+
+In `mug list` and `mug app list`, **Saved** shows the version of a transferred app bundle when available. DMGs and ZIPs show **Saved (version unknown)** because listing leaves them unopened. If you see **Check copy**, run `mug doctor NAME` to verify the files.
 
 On the destination Mac, `mug app list` and `mug list NAME` show these entries as **Transferred copy**. Run `mug doctor NAME` to verify the saved files. You can repeat a named restore after a partial success. NixMug keeps the apps it already registered.
 

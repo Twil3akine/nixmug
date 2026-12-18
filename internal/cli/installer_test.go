@@ -41,6 +41,7 @@ func TestInstallerSignedAppConfig(t *testing.T) {
 		t.Fatalf("signed app match did not round trip: %v", err)
 	}
 	for _, bad := range []string{
+		strings.Replace(raw, name, "org.example.unknown", 1),
 		strings.Replace(raw, rec.App, "../Other.app", 1),
 		strings.Replace(raw, rec.CDHash, "invalid", 1),
 		strings.Replace(raw, "cdhash =", "extra =", 1),
