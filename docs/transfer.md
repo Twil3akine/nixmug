@@ -29,7 +29,7 @@ mug export "$HOME/Mug Transfer"
 
 Choose a new directory. Save the **manifest SHA-256** printed on the source Mac separately from the transfer. Copy the entire directory over a trusted channel. Keep it private. Use a Mac filesystem or a copy method that preserves permissions, extended attributes and symbolic links. Nix outputs and bundled applications can contain private data.
 
-By default, the checklist names registered user services. Add `--include-services` to the estimate and full export to carry simple login items that run one NixMug command and any [scheduled scripts](#scheduled-python-scripts) you explicitly approved. Other jobs stay on the checklist. The original plist stays on this Mac.
+By default, the checklist names registered user services. Add `--include-services` to the estimate and full export to carry simple login items that run one NixMug command and any explicitly approved [scheduled scripts](#scheduled-python-scripts) or [project login items](#project-login-items). Other jobs stay on the checklist. If a job is waiting to retry after a failed launch, fix it before exporting its login setting. The original plist stays on this Mac.
 
 For a smaller CLI-only transfer use `mug export "$HOME/Mug Lock" --lock-only`. It includes the package requests and exact outputs without the actual packages or recovery media. It can fail if an output is unavailable on the destination and cannot be fetched or rebuilt exactly.
 
@@ -113,6 +113,18 @@ Omit `--hook` if no extra Python file is needed. Omit `--require` if the script 
 
 Restore using the steps below. Check that Python, any imported packages and local accounts are ready. NixMug preserves the schedule and login flag, rebases the paths under your new home, and writes private files for Python to read. It leaves script contents unchanged, including any hard-coded paths. It skips log destinations and never scans for credentials or session data. No Python code runs during transfer. Use the same or a newer NixMug version on the destination.
 
+## Project login items
+
+Run `mug service import org.example.worker --project-job` to review a project launcher and its prerequisites. Add `--apply` to approve that definition and launcher. Then preview `mug export --include-services --dry-run`. The transfer records the launch shape, relative paths and a launcher digest. It leaves project files, profiles and credentials on the original Mac.
+
+Restore the project at the same path under the new home directory and review its code and dependencies. Supported forms are:
+
+- A project executable with no arguments. For a Python project with `pyproject.toml` or `.venv`, prepare `.venv/bin/python`.
+- A NixMug-managed `node` running a project `.js` file with `serve`. Restore the recorded Node output, install dependencies in `node_modules` and recreate `dist` if present on the source.
+- A project executable with `run --profile-file FILE`. Prepare a private profile in the project and configure credentials separately. NixMug checks file permissions and presence. Only you can verify the account, endpoint and profile contents. Approving this login item can enable a connection at the next login.
+
+The working directory must be a real directory under your home. NixMug checks the entry file, not the entire checkout. It preserves supported restart, session, throttle and umask settings. It drops log paths and replaces a declared HOME/PATH/SHELL environment with the destination home, the user bin and system paths, and `/bin/zsh`. Other environment keys, extra options and unsupported schedules require manual setup.
+
 ## Review one login item
 
 If the source export included services, use the label in `NEXT-STEPS.txt` after restoring with `--verify`.
@@ -122,6 +134,8 @@ mug service restore org.example.agent
 ```
 
 Review the executable, Nix output and whether the program runs at login. Use `mug service restore org.example.agent --apply` and confirm to save that one definition in `~/Library/LaunchAgents`. NixMug requires an unused label, free destinations and the original output of any required NixMug command. The service stays unloaded. It can run on the next login.
+
+When ready, preview `mug service start org.example.agent`. Starting needs `--apply` and confirmation. Check `mug service list` and the service's own status afterward. A loaded job alone cannot prove that a connection works.
 
 For app-managed helpers, recreate the login item in the app, review `mug service import LABEL`, then add `--apply` if the definition is correct. System daemons, macOS login approvals and app-specific settings remain manual.
 

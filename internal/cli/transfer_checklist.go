@@ -18,15 +18,19 @@ func (m *transferMedia) collectServices(paths userPaths, state lockState, servic
 			m.Tasks = append(m.Tasks, label+" · Missing, changed or unverified login item. Check mug service list on this Mac.")
 			continue
 		}
-		if paths.config != nil && paths.config.scripts[label].Script != "" {
-			c := paths.config.scripts[label]
+		if hint := job.retryHint(paths.Home); hint != "" {
+			m.Tasks = append(m.Tasks, label+" · "+hint+" Resolve the failed launch before transferring this item.")
+			continue
+		}
+		if paths.config != nil && paths.config.serviceInputs[label].Digest != "" {
+			c := paths.config.serviceInputs[label]
 			if !include {
-				m.Tasks = append(m.Tasks, label+" · Script excluded. Review mug export --include-services --dry-run.")
+				m.Tasks = append(m.Tasks, label+" · Login item excluded. Review mug export --include-services --dry-run.")
 				continue
 			}
-			s, err := scriptService(paths, state, job, c)
+			s, err := c.resolve(paths, state, job)
 			if err != nil {
-				m.Tasks = append(m.Tasks, label+" · "+err.Error()+". Review mug service import "+label+" --script with your hook and command options.")
+				m.Tasks = append(m.Tasks, label+" · "+err.Error())
 			} else {
 				m.Services = append(m.Services, s)
 			}
@@ -73,10 +77,19 @@ func servicePreparation(home string, job userService) string {
 	}
 	switch {
 	case job.profile != "":
+		if job.directory != "" && job.label != "" {
+			return "Set up the project, private profile and credentials separately. Review mug service import " + job.label + " --project-job."
+		}
 		return "Set up the program and configuration file separately. Check credentials before connecting. Dependencies unverified."
 	case job.directory != "":
+		if job.label != "" {
+			return "Restore the project and runtime separately. Check eligibility with mug service import " + job.label + " --project-job."
+		}
 		return "Restore the project and runtime separately. Dependencies unverified."
 	case job.script != "":
+		if job.label != "" && job.program == systemPython {
+			return "Review mug service import " + job.label + " --script. Check for extra hooks and required tools."
+		}
 		return "Copy the script and required files separately. Dependencies unverified."
 	case strings.Contains(job.program, ".app/Contents/") || strings.HasPrefix(job.program, filepath.Join(home, "Library", "Application Support")+"/"):
 		return "Possible app helper. Check for re-registration after restoring its app."
@@ -100,6 +113,9 @@ func (m transferMedia) checklist(out io.Writer, cfg *userConfig) {
 		fmt.Fprintln(out, "Review login settings on the new Mac · Nothing starts automatically during restore.")
 		for _, s := range m.Services {
 			fmt.Fprintln(out, "  mug service restore "+s.Label)
+			if s.Project != nil {
+				s.Project.describe(out, s.Command)
+			}
 			if s.Script != nil {
 				s.Script.describe(out)
 				if s.Command != "" {

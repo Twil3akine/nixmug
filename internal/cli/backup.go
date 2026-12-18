@@ -163,7 +163,7 @@ func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 			verified++
 			console.Debugf("Verified %s %s (%d items)\n", v.Name, v.ID[:12], len(g.Items))
 			if latestConfig {
-				notice, err := configDifference(paths, g)
+				notice, err := compareConfig(paths, g, true)
 				switch {
 				case err != nil:
 					failures = errors.Join(failures, fmt.Errorf("cannot compare current configuration: %w", err))
@@ -210,6 +210,13 @@ func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 				return err
 			}
 			fmt.Println("Restored a verified copy in", dest)
+			if g.Name == "config" {
+				for _, item := range g.Items {
+					if item.Kind == "file" {
+						reportRestoreMode(filepath.Join(paths.Home, item.Path), item)
+					}
+				}
+			}
 			return nil
 		}
 	}
@@ -228,7 +235,24 @@ func saveConfigBackup(paths userPaths) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return backupStore(paths).Save("config", inputs)
+	id, err := backupStore(paths).Save("config", inputs)
+	if err == nil {
+		for _, in := range inputs {
+			reportRestoreMode(in.Source, in.Item)
+		}
+	}
+	return id, err
+}
+
+func reportRestoreMode(src string, item backup.Item) {
+	if real, err := filepath.EvalSymlinks(src); err != nil || real != src {
+		return
+	}
+	if st, err := os.Lstat(src); err == nil && st.Mode().IsRegular() {
+		if current := st.Mode().Perm(); current != item.Mode && current&0755 == item.Mode {
+			fmt.Printf("  Permissions  %s  current %04o · restored copy %04o (group and other write access removed)\n", terminalText(item.Path), current, item.Mode)
+		}
+	}
 }
 
 // Saving and comparing must consider exactly the same files and exclusions.
@@ -277,6 +301,10 @@ func configInputs(paths userPaths) ([]backup.Input, error) {
 }
 
 func configDifference(paths userPaths, saved backup.Generation) (string, error) {
+	return compareConfig(paths, saved, false)
+}
+
+func compareConfig(paths userPaths, saved backup.Generation, showModes bool) (string, error) {
 	inputs, err := configInputs(paths)
 	if err != nil {
 		return "", err
@@ -293,6 +321,8 @@ func configDifference(paths userPaths, saved backup.Generation) (string, error) 
 		} else if item != in.Item {
 			changed++
 			console.Debugf("Changed  %s\n", terminalText(in.Path))
+		} else if showModes {
+			reportRestoreMode(in.Source, item)
 		}
 		delete(old, in.Path)
 	}

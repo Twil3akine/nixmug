@@ -24,6 +24,7 @@ type transferService struct {
 	Output    string           `json:"output"`
 	RunAtLoad bool             `json:"run_at_load"`
 	Script    *scheduledScript `json:"script,omitempty"`
+	Project   *projectJob      `json:"project,omitempty"`
 }
 
 func simpleAgent(data []byte, program string, args []string) bool {
@@ -50,6 +51,14 @@ func simpleAgent(data []byte, program string, args []string) bool {
 func (s transferService) valid() bool {
 	if !validServiceLabel(s.Label) || strings.HasPrefix(strings.ToLower(s.Label), "com.apple.") {
 		return false
+	}
+	if s.Project != nil {
+		if s.Script != nil || !s.Project.valid(s.Command) {
+			return false
+		}
+		if s.Command == "" {
+			return s.Output == ""
+		}
 	}
 	if s.Script != nil {
 		if !s.Script.valid() {
@@ -99,6 +108,9 @@ func (s transferService) plist(paths userPaths) ([]byte, error) {
 		attrs["ProgramArguments"] = []string{systemPython, filepath.Join(paths.Home, s.Script.Files[0].Path)}
 		attrs["StartInterval"] = s.Script.Interval
 	}
+	if s.Project != nil {
+		s.Project.attributes(attrs, paths, s.Command)
+	}
 	data, err := json.Marshal(attrs)
 	if err != nil {
 		return nil, err
@@ -142,6 +154,11 @@ func serviceRestorePlan(paths userPaths, label string) (transferService, error) 
 			return job, err
 		}
 	}
+	if job.Project != nil {
+		if _, err := job.Project.inspect(paths.Home, job.Command); err != nil {
+			return job, err
+		}
+	}
 	dir := filepath.Join(paths.Home, "Library", "LaunchAgents")
 	library := filepath.Dir(dir)
 	if real, err := filepath.EvalSymlinks(library); err != nil || real != library || userdir.VerifyDirectory(library, false) != nil {
@@ -162,18 +179,25 @@ func restoreService(paths userPaths, label string, apply bool) error {
 		return err
 	}
 	path := filepath.Join(paths.Home, "Library", "LaunchAgents", label+".plist")
-	fmt.Printf("Login item  %s\n  File  %s\n  Run at login  %t\n", label, terminalText(path), job.RunAtLoad)
+	fmt.Printf("Login item  %s\n  File  %s\n  Run at login  %t\n", label, terminalText(path), job.RunAtLoad || job.Project != nil && job.Project.Restart != "")
 	if job.Command != "" {
 		fmt.Printf("  Command  %s\n  Nix output  %s\n", terminalText(filepath.Join(paths.BinDir, job.Command)), job.Output)
 	}
 	if job.Script != nil {
 		job.Script.describe(os.Stdout)
 	}
+	if job.Project != nil {
+		job.Project.describe(os.Stdout, job.Command)
+	}
 	if !apply {
 		fmt.Println("Preview only. Add --apply to save this setting without starting the service.")
 		return nil
 	}
-	fmt.Fprint(os.Stderr, "This program may run at your next login. Save this login item? [yes/no] ")
+	if job.Project != nil && job.Project.Profile != "" {
+		fmt.Fprint(os.Stderr, "This program may connect externally at login. Have you checked the profile, credentials and connection and approved this login item? [yes/no] ")
+	} else {
+		fmt.Fprint(os.Stderr, "This program may run at your next login. Save this login item? [yes/no] ")
+	}
 	if !confirmMigrationPrompt(bufio.NewReader(os.Stdin)) {
 		fmt.Println("Canceled.")
 		return nil

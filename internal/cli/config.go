@@ -39,7 +39,7 @@ type userConfig struct {
 	transferApps         map[string]string
 	storeApps            map[string]string
 	services             map[string]string
-	scripts              map[string]scriptConsent
+	serviceInputs        map[string]serviceConsent
 }
 
 func configPath(paths userPaths) string {
@@ -265,8 +265,8 @@ func parseScopedConfig(data []byte, project bool) (*userConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.scripts = make(map[string]scriptConsent)
-	cfg.services, err = parseServices(tables["services"], cfg.scripts)
+	cfg.serviceInputs = make(map[string]serviceConsent)
+	cfg.services, err = parseServices(tables["services"], cfg.serviceInputs)
 	if err != nil {
 		return nil, err
 	}

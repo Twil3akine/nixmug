@@ -22,9 +22,10 @@ const systemPython = "/usr/bin/python3"
 const maxScriptSize = 256 << 10
 
 // The configuration records approval of specific bytes, never the source.
-type scriptConsent struct {
+type serviceConsent struct {
 	Digest  string `json:"digest"`
 	Script  string `json:"script"`
+	Project string `json:"project"`
 	Hook    string `json:"hook"`
 	Require string `json:"require"`
 }
@@ -43,7 +44,10 @@ func scriptPath(path string) bool {
 	return filepath.IsLocal(path) && filepath.Clean(path) == path && safeInventoryText(path) && filepath.Ext(path) == ".py" && utf8.ValidString(path)
 }
 
-func (c scriptConsent) valid() bool {
+func (c serviceConsent) valid() bool {
+	if c.Project != "" {
+		return backup.ValidID(c.Digest) && backup.ValidID(c.Project) && c.Script == "" && c.Hook == "" && c.Require == ""
+	}
 	return backup.ValidID(c.Digest) && backup.ValidID(c.Script) && (c.Hook == "" || scriptPath(c.Hook)) && (c.Require == "" || validCommand(c.Require))
 }
 
@@ -74,6 +78,9 @@ func (s scheduledScript) hash() string {
 
 func (s transferService) declare(cfg *userConfig, digest string) (*userConfig, error) {
 	line := fmt.Sprintf("%s = %q", toml.Key{s.Label}.String(), digest)
+	if s.Project != nil {
+		line = fmt.Sprintf("%s = { digest = %q, project = %q }", toml.Key{s.Label}.String(), digest, s.Project.hash())
+	}
 	if s.Script != nil {
 		hook := ""
 		if len(s.Script.Files) == 2 {
@@ -96,7 +103,7 @@ func (s scheduledScript) checkDestination(home string) error {
 	return nil
 }
 
-func scriptService(paths userPaths, state lockState, job userService, consent scriptConsent) (transferService, error) {
+func scriptService(paths userPaths, state lockState, job userService, consent serviceConsent) (transferService, error) {
 	s := transferService{Label: job.label, RunAtLoad: job.onLoad, Command: consent.Require}
 	var def struct {
 		Label, Program, StandardErrorPath, StandardOutPath string
@@ -144,14 +151,16 @@ func scriptService(paths userPaths, state lockState, job userService, consent sc
 	return s, nil
 }
 
-func importScript(args []string) int {
+func importServiceInputs(args []string) int {
 	var label string
-	var c scriptConsent
-	var script, apply bool
+	var c serviceConsent
+	var script, project, apply bool
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
 		case a == "--script" && !script:
 			script = true
+		case a == "--project-job" && !project:
+			project = true
 		case a == "--apply" && !apply:
 			apply = true
 		case a == "--hook" && c.Hook == "" && i+1 < len(args) && filepath.IsAbs(args[i+1]):
@@ -166,17 +175,17 @@ func importScript(args []string) int {
 			return console.UsageError(serviceHelp)
 		}
 	}
-	if label == "" || !script {
+	if label == "" || script == project || project && (c.Hook != "" || c.Require != "") {
 		return console.UsageError(serviceHelp)
 	}
-	if err := selectScript(label, c, apply); err != nil {
+	if err := selectServiceInputs(label, c, project, apply); err != nil {
 		console.Error("LaunchAgent", err)
 		return 1
 	}
 	return 0
 }
 
-func selectScript(label string, c scriptConsent, apply bool) error {
+func selectServiceInputs(label string, c serviceConsent, project, apply bool) error {
 	paths, err := configuredPaths()
 	if err != nil {
 		return err
@@ -195,12 +204,21 @@ func selectScript(label string, c scriptConsent, apply bool) error {
 	if err != nil {
 		return err
 	}
-	s, err := scriptService(paths, state, job, c)
+	var s transferService
+	if project {
+		s, err = projectService(paths, state, job, "")
+	} else {
+		s, err = scriptService(paths, state, job, c)
+	}
 	if err != nil {
 		return err
 	}
 	fmt.Println("Include with --include-services:", label)
-	s.Script.describe(os.Stdout)
+	if project {
+		s.Project.describe(os.Stdout, s.Command)
+	} else {
+		s.Script.describe(os.Stdout)
+	}
 	if s.Command != "" {
 		fmt.Println("  Required command:", s.Command)
 	}
@@ -248,6 +266,20 @@ func saveServiceFiles(paths userPaths, files []scriptFile, next *userConfig) err
 	return err
 }
 
+func (c serviceConsent) resolve(paths userPaths, state lockState, job userService) (transferService, error) {
+	var s transferService
+	var err error
+	if c.Project != "" {
+		s, err = projectService(paths, state, job, c.Project)
+	} else {
+		s, err = scriptService(paths, state, job, c)
+	}
+	if err != nil {
+		return s, fmt.Errorf("%w. Review %s", err, c.review(job.label))
+	}
+	return s, nil
+}
+
 // Verify ancestors from the home down, and inspect the descriptor we read.
 func readServiceFile(home, rel string, limit int64) ([]byte, error) {
 	if !filepath.IsLocal(rel) || filepath.Clean(rel) != rel {
@@ -284,11 +316,11 @@ func readServiceFile(home, rel string, limit int64) ([]byte, error) {
 func serviceInputCheck(paths userPaths, cfg *userConfig) func(userService) string {
 	var state lockState
 	var stateErr error
-	if len(cfg.scripts) > 0 {
+	if len(cfg.serviceInputs) > 0 {
 		state, stateErr = loadState(paths)
 	}
 	return func(job userService) string {
-		c, selected := cfg.scripts[job.label]
+		c, selected := cfg.serviceInputs[job.label]
 		if cfg.services[job.label] != job.digest {
 			return "Review with " + c.review(job.label)
 		}
@@ -298,16 +330,18 @@ func serviceInputCheck(paths userPaths, cfg *userConfig) func(userService) strin
 		if stateErr != nil {
 			return "Cannot verify required commands. Check mug doctor."
 		}
-		if _, err := scriptService(paths, state, job, c); err != nil {
-			return err.Error() + ". Review with " + c.review(job.label)
+		if _, err := c.resolve(paths, state, job); err != nil {
+			return err.Error()
 		}
 		return ""
 	}
 }
 
-func (c scriptConsent) review(label string) string {
+func (c serviceConsent) review(label string) string {
 	command := "mug service import " + label
-
+	if c.Project != "" {
+		return command + " --project-job"
+	}
 	if c.Script != "" {
 		command += " --script"
 		if c.Hook != "" {

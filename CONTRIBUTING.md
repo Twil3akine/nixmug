@@ -119,6 +119,14 @@ Write release notes in English. Use these level-two headings in order for every 
 - Recheck the Nix installer digest, the Homebrew verification key, and app metadata against their upstream sources. Include [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md) in source distributions.
 - Identify the tested revision and known limits in the release notes. If distributing binaries, document how users can verify each artifact.
 
+## First-use and transfer trials
+
+For a first-use trial, give someone unfamiliar with Nix the README and access to a release. Use a disposable account. Ask them to install NixMug, add and run ripgrep, preview registration of an existing Mac app and check what would move to another Mac. Have them predict each outcome before running the command. Note unexpected results, requests for help and the first unclear instruction. Stop before any unapproved system installation or app changes.
+
+For a second-Mac trial, use a clean Apple Silicon Mac without Nix. Follow the [transfer guide](docs/transfer.md). Keep the source preview, version list and SHA-256 separately. Check the verified preview before applying. Compare executable paths and versions, a catalog app, a local copy, DMG, ZIP and PKG files. Confirm that archive-only apps stay uninstalled and survive re-export. Check npm, uv and Cargo restores twice, then repeat with conflicting versions in a separate home. Review login items individually and get consent before starting anything that can connect externally.
+
+Record each outcome as restored, awaiting user action, excluded, failed or untested. Include the expected result, observed difference and next step. Redact private details and keep transfer contents out of reports.
+
 ## Verify public downloads
 
 Once release assets are publicly accessible, test the README shortcut without credentials in a fresh home. Confirm that the installer and binary both download successfully. To check the exit status and reject an empty response before running the script, also test the command below.

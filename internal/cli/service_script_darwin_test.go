@@ -130,7 +130,7 @@ func TestScriptSelectionAndTransfer(t *testing.T) {
 	run(0, "service", "import", label, "--apply")
 	paths, err = configuredPaths()
 	must(err)
-	if len(paths.config.scripts) != 0 {
+	if len(paths.config.serviceInputs) != 0 {
 		t.Fatal("could not revoke selection")
 	}
 

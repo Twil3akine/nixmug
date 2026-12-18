@@ -111,3 +111,35 @@ func TestConfigReviewSeparatesDriftFromCorruption(t *testing.T) {
 		t.Fatalf("%d %s%s", code, out, diagnostic)
 	}
 }
+
+func TestBackupModeNotice(t *testing.T) {
+	h := newMugHarness(t)
+	h.home, _ = filepath.EvalSymlinks(h.home)
+	t.Setenv("HOME", h.home)
+	dir := filepath.Join(h.home, ".config", "nix")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, mode := range map[string]os.FileMode{"shared": 0660, "private": 0600} {
+		file := filepath.Join(dir, name)
+		if err := os.WriteFile(file, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(file, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dst := filepath.Join(h.home, "restored")
+	for _, args := range [][]string{{"backup", "create"}, {"backup", "verify", "config"}, {"backup", "restore", "config", "--to", dst}} {
+		code, out, err := h.invoke(t, h.home, args...)
+		if code != 0 || !strings.Contains(out, "shared  current 0660 · restored copy 0640") || strings.Contains(out, "nix/private") {
+			t.Fatalf("%v: %s %s", args, out, err)
+		}
+	}
+	for name, mode := range map[string]os.FileMode{"shared": 0640, "private": 0600} {
+		file, err := os.Stat(filepath.Join(dst, ".config/nix", name))
+		if err != nil || file.Mode().Perm() != mode {
+			t.Fatalf("restored %s: %v %v", name, file, err)
+		}
+	}
+}

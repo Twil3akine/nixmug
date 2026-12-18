@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -25,6 +26,7 @@ import (
 const serviceHelp = `mug service list
 mug service import (--all | LABEL...) [--apply]
 mug service import LABEL --script [--hook FILE] [--require COMMAND] [--apply]
+mug service import LABEL --project-job [--apply]
 mug service start|stop|restart LABEL [--apply]
 mug service restore LABEL [--apply]
 
@@ -37,6 +39,8 @@ Restore previews one verified login item. Applying it never starts the service.
 type userService struct {
 	label, path, digest, state, loadedPath string
 	loaded, onLoad                         bool
+	lastExit                               int
+	lastSignal                             string
 	portableCommand                        string
 	program, directory, script, profile    string
 	definition                             []byte
@@ -46,17 +50,17 @@ func validServiceLabel(name string) bool {
 	return len(name) <= 255 && validCommand(name) && !strings.HasPrefix(name, "com.apple.")
 }
 
-func parseServices(table map[string]any, scripts map[string]scriptConsent) (map[string]string, error) {
+func parseServices(table map[string]any, serviceInputs map[string]serviceConsent) (map[string]string, error) {
 	out := map[string]string{}
 	for label, raw := range table {
 		digest, ok := raw.(string)
 		if fields, inline := raw.(map[string]any); inline {
-			var consent scriptConsent
+			var consent serviceConsent
 			data, err := json.Marshal(fields)
 			if err != nil || decodeTransfer(data, &consent) != nil || !consent.valid() {
-				return nil, fmt.Errorf("invalid script selection for %q", label)
+				return nil, fmt.Errorf("invalid service selection for %q", label)
 			}
-			scripts[label] = consent
+			serviceInputs[label] = consent
 			digest, ok = consent.Digest, true
 		}
 		if !ok || !validServiceLabel(label) || !backup.ValidID(digest) {
@@ -147,6 +151,7 @@ func inspectService(home, label string) (userService, error) {
 		if v, ok := strings.CutPrefix(line, "\tstate = "); ok && safeInventoryText(v) {
 			s.state = v
 		}
+		s.readExit(line)
 	}
 	if s.loadedPath == "" || s.state == "" {
 		return s, errors.New("cannot verify loaded LaunchAgent")
@@ -168,8 +173,8 @@ func serviceCommand(args []string) int {
 		return 0
 	}
 	action := args[0]
-	if action == "import" && slices.Contains(args[1:], "--script") {
-		return importScript(args[1:])
+	if action == "import" && (slices.Contains(args[1:], "--script") || slices.Contains(args[1:], "--project-job")) {
+		return importServiceInputs(args[1:])
 	}
 	names, apply, err := selection(args[1:])
 	switch action {
@@ -255,8 +260,11 @@ func discoverServices(paths userPaths, names []string, action string, apply bool
 		if hint != "" {
 			fmt.Println("    " + hint)
 		}
-		if action == "import" && !all && paths.config.scripts[label].Script != "" {
-			fmt.Println("    Return to tracking the definition only. Script transfer will be disabled.")
+		if retry := s.retryHint(paths.Home); retry != "" && hint == "" {
+			fmt.Println("    " + retry)
+		}
+		if action == "import" && !all && paths.config.serviceInputs[label].Digest != "" {
+			fmt.Println("    Return to tracking the definition only. File and project transfer will be disabled.")
 			add[label] = s.digest
 		} else if action == "import" && old != s.digest && (!all || old == "") {
 			add[label] = s.digest
@@ -307,10 +315,46 @@ func serviceInventory(paths userPaths, cfg *userConfig) []inventoryItem {
 			it.Status, it.Changed, it.Next = "unknown", true, err.Error()
 		} else if hint := checkInputs(s); hint != "" {
 			it.Status, it.Changed, it.Next = "changed", true, hint
+		} else if hint := s.retryHint(paths.Home); hint != "" {
+			it.Status, it.Changed, it.Next = "changed", true, hint
 		}
 		items = append(items, it)
 	}
 	return items
+}
+
+func (s *userService) readExit(line string) {
+	if value, ok := strings.CutPrefix(line, "\tlast exit code = "); ok {
+		code, _, _ := strings.Cut(value, ":")
+		if n, err := strconv.Atoi(strings.TrimSpace(code)); err == nil {
+			s.lastExit = n
+		}
+	}
+	if value, ok := strings.CutPrefix(line, "\tlast terminating signal = "); ok {
+		v := strings.TrimSpace(value)
+		if v != "" && v != "0" && v != "(never exited)" && v != "(none)" && safeInventoryText(v) {
+			s.lastSignal = v
+		}
+	}
+}
+
+func (s userService) retryHint(home string) string {
+	if s.state != "spawn scheduled" || s.lastExit == 0 && s.lastSignal == "" {
+		return ""
+	}
+	prefix := fmt.Sprintf("Exit %d. Restart pending. ", s.lastExit)
+	if s.lastSignal != "" {
+		prefix = "Terminated by signal (" + terminalText(s.lastSignal) + "). Restart pending. "
+	}
+	if filepath.IsAbs(s.directory) && userdir.Within(home, s.directory) {
+		python := filepath.Join(s.directory, ".venv/bin/python")
+		if _, err := os.Lstat(python); err == nil {
+			if info, err := os.Stat(python); err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
+				return prefix + "Check the broken .venv/bin/python in the project and recreate the environment."
+			}
+		}
+	}
+	return prefix + "Check the service logs and runtime."
 }
 
 func controlService(paths userPaths, label, action string, apply bool) error {
@@ -319,19 +363,19 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 		return err
 	}
 	if paths.config.services[label] != s.digest {
-		return errors.New("review this definition with " + paths.config.scripts[label].review(label))
+		return errors.New("review this definition with " + paths.config.serviceInputs[label].review(label))
 	}
 	checkInputs := func(cfg *userConfig) error {
-		if c, ok := cfg.scripts[label]; ok && action != "stop" {
-			if c != paths.config.scripts[label] {
-				return errors.New("script selection changed")
+		if c, ok := cfg.serviceInputs[label]; ok && action != "stop" {
+			if c != paths.config.serviceInputs[label] {
+				return errors.New("service selection changed")
 			}
 			state, err := loadState(paths)
 			if err != nil {
 				return err
 			}
-			if _, err := scriptService(paths, state, s, c); err != nil {
-				return fmt.Errorf("%w. Review mug service import %s --script and its options", err, label)
+			if _, err := c.resolve(paths, state, s); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -351,6 +395,9 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 		fmt.Println("Preview only. Add --apply to confirm.")
 		return nil
 	}
+	if s.profile != "" && action != "stop" {
+		fmt.Fprintln(os.Stderr, "Check the profile and credentials. Starting this program may open an external connection.")
+	}
 	fmt.Fprint(os.Stderr, "This may interrupt a job or run the registered program. Continue? [yes/no] ")
 	if !confirmMigrationPrompt(bufio.NewReader(os.Stdin)) {
 		fmt.Println("Canceled.")
@@ -358,7 +405,7 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 	}
 	for i, step := range steps {
 		cfg, err := readConfig(paths)
-		if err != nil || cfg == nil || cfg.services[label] != s.digest || cfg.scripts[label] != paths.config.scripts[label] {
+		if err != nil || cfg == nil || cfg.services[label] != s.digest || cfg.serviceInputs[label] != paths.config.serviceInputs[label] {
 			return errors.New("service declaration changed")
 		}
 		if err := checkInputs(cfg); err != nil {

@@ -8,14 +8,14 @@ Use `mug version` to see the version and the first eight characters of the Git c
 
 ## Install a release
 
-The [v0.8.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.8.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v0.8.1 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.8.1) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
 The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
 
 ```sh
-mkdir nixmug-v0.8.0 &&
-cd nixmug-v0.8.0 &&
-gh release download v0.8.0 --repo Twil3akine/nixmug
+mkdir nixmug-v0.8.1 &&
+cd nixmug-v0.8.1 &&
+gh release download v0.8.1 --repo Twil3akine/nixmug
 ```
 
 If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
@@ -246,11 +246,16 @@ mug service import --all --apply
 mug service restart local.example
 ```
 
+If a job exited unsuccessfully and launchd is scheduling another start,
+`mug service list` and `mug doctor` show the exit code or signal and a next step.
+Check the service log before repairing a runtime. A pending job can restart
+as soon as the missing dependency is available.
+
 NixMug reads existing macOS LaunchAgents under `~/Library/LaunchAgents`. By default, it saves a label and a SHA-256 digest under `[services]`. A bulk import only adds new labels. Use [script transfer](transfer.md#scheduled-python-scripts) to approve specific files. This also records a content digest, optional hook path and required command. `mug update` reports changes to registered definitions. Review the plist and run `mug service import LABEL --apply` to approve a change and return to tracking only the definition.
 
-`start`, `stop` and `restart` preview a single job in the current GUI session. Add `--apply` and confirm to use `launchctl`. Stopping a job unloads it until it is started or the user logs in again. These commands leave the plist, login settings and system daemons alone. A job loaded from a different definition stays with its existing owner. The default digest covers the plist alone. For approved scripts, list, doctor, update and sync also check the selected files and any required command.
+`start`, `stop` and `restart` preview a single job in the current GUI session. Add `--apply` and confirm to use `launchctl`. Stopping a job unloads it until it is started or the user logs in again. These commands leave the plist, login settings and system daemons alone. A job loaded from a different definition stays with its existing owner. The default digest covers the plist alone. Opt-in script and project declarations also check the selected files or launcher.
 
-After a [verified transfer](transfer.md#review-one-login-item), `mug service restore LABEL` previews a saved user agent. Add `--apply` and confirm to save a new plist. This does not load the job.
+Use `mug service import LABEL --project-job` to review a [project login item](transfer.md#project-login-items). After a [verified transfer](transfer.md#review-one-login-item), `mug service restore LABEL` previews a saved user agent. Add `--apply` and confirm to save a new plist. This does not load the job.
 
 ## Versions and aliases
 
@@ -376,6 +381,10 @@ compares current files with the most recent save. The count of verified
 generations covers stored data only. Verification exits with status 1 for
 a failed check or a live difference. Add `-v` to see which files changed.
 Check unexpected removals before saving a new generation.
+
+Restored configuration files exclude group and other write permissions. For
+example, a file with mode `0660` restores as `0640`. Saving and verifying
+report this difference when it applies. The original file stays unchanged.
 
 To restore a specific generation, find its ID with `mug backup list -v`
 and add `--generation ID` to `restore`. The output directory must be new. Review restored files before
