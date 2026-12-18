@@ -197,12 +197,18 @@ func confirmManagedRestore(name string, current, selected Record, previous bool)
 
 // The caller holds the app lock. A re-fetched DMG can have a different
 // Nix store name even though its content and restore slot are unchanged.
-func verifyRestoreInput(dir, roots string, state appState, name string, previous bool) (Record, string, string, error) {
+func verifyRestoreInput(dir, roots string, state appState, name string, generation int) (Record, string, string, error) {
 	current := state.Apps[name]
-	target := current
-	if previous {
-		target = *current.Previous
+	slot := &current
+	for i := 0; i < generation; i++ {
+		if slot.Previous == nil {
+			return Record{}, "", "", errors.New("no such recovery generation")
+		}
+		next := *slot.Previous
+		slot.Previous = &next
+		slot = &next
 	}
+	target := *slot
 	pin, err := appRestorePin(dir, roots, target)
 	if err != nil {
 		return Record{}, "", "", err
@@ -215,11 +221,7 @@ func verifyRestoreInput(dir, roots string, state appState, name string, previous
 	}
 	if changed {
 		if err == nil {
-			if previous {
-				current.Previous = &target
-			} else {
-				current = target
-			}
+			*slot = target
 			state.Apps[name] = current
 			err = appRestoreStateWriter(filepath.Join(dir, "apps.json"), state)
 		}
@@ -230,7 +232,7 @@ func verifyRestoreInput(dir, roots string, state appState, name string, previous
 	return target, hash, digest, err
 }
 
-func restoreApp(name string, previous bool) int {
+func restoreApp(name string, generation int) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		fmt.Fprintln(os.Stderr, "App restore requires Apple Silicon macOS with cgo")
 		return 1
@@ -260,17 +262,14 @@ func restoreApp(name string, previous bool) int {
 		return 1
 	}
 	selected := current
-	if previous {
-		if current.Previous == nil {
+	for i := 0; i < generation; i++ {
+		if selected.Previous == nil {
 			fmt.Fprintf(os.Stderr, "%s: no previous version is available to restore. No changes were made.\n", name)
 			return 1
 		}
-		selected = *current.Previous
-		if selected.Previous != nil || validateAppRecord(selected, roots, dest) != nil || selected.Name != current.Name || selected.BundleName != current.BundleName || selected.BundleID != current.BundleID || selected.InstalledPath != current.InstalledPath {
-			fmt.Fprintln(os.Stderr, "the previous-version record is not a safe restore target. No changes were made.")
-			return 1
-		}
+		selected = *selected.Previous
 	}
+	previous := generation > 0
 	if current.Placement != "external" {
 		if code := confirmManagedRestore(name, current, selected, previous); code != 0 || !previous {
 			return code
@@ -298,7 +297,7 @@ func restoreApp(name string, previous bool) int {
 		return 1
 	}
 	if current.Placement == "external" {
-		pinned, _, _, err := verifyRestoreInput(dir, roots, lockedState, name, previous)
+		pinned, _, _, err := verifyRestoreInput(dir, roots, lockedState, name, generation)
 		if err != nil {
 			console.Error("cannot verify or save the restore DMG for the external .app", err)
 			return 1
@@ -316,12 +315,12 @@ func restoreApp(name string, previous bool) int {
 		return 1
 	}
 
-	currentPinned, currentHash, currentDigest, err := verifyRestoreInput(dir, roots, lockedState, name, false)
+	currentPinned, currentHash, currentDigest, err := verifyRestoreInput(dir, roots, lockedState, name, 0)
 	if err != nil {
 		console.Error("cannot reverify the Nix input for the current version", err)
 		return 1
 	}
-	selectedPinned, selectedHash, selectedDigest, err := verifyRestoreInput(dir, roots, lockedState, name, true)
+	selectedPinned, selectedHash, selectedDigest, err := verifyRestoreInput(dir, roots, lockedState, name, generation)
 	if err != nil {
 		console.Error("cannot reverify the Nix input for the previous version", err)
 		return 1
@@ -343,10 +342,10 @@ func restoreApp(name string, previous bool) int {
 	}
 	stagePath := filepath.Join(stagingDir, selectedPinned.BundleName)
 	before := currentPinned
-	before.InstalledPath, before.BundleCDHash, before.BundleDigest, before.Previous = current.InstalledPath, currentHash, currentDigest, nil
+	before.InstalledPath, before.BundleCDHash, before.BundleDigest = current.InstalledPath, currentHash, currentDigest
 	after := selectedPinned
 	after.InstalledPath, after.BundleCDHash, after.BundleDigest = current.InstalledPath, selectedHash, selectedDigest
-	after.Previous = &before
+	after.Previous = before.historyExcept(after.DMGSHA256)
 	journalPath := appRestoreJournalPath(dir, name)
 	journal := appRestoreJournal{Version: 1, Name: name, Phase: "prepared", TargetPath: current.InstalledPath, StagingDir: stagingDir, StagingPath: stagePath, Before: before, After: after, BeforeCDHash: currentHash, BeforeDigest: currentDigest, AfterCDHash: selectedHash, AfterDigest: selectedDigest}
 	if err := appRestoreJournalWriter(journalPath, journal); err != nil {

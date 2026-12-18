@@ -1,6 +1,7 @@
 package macapp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -34,14 +35,14 @@ func (rec Installer) InstalledVersion(name string) (string, error) {
 		return "", errors.New("invalid installer declaration")
 	}
 	if rec.App == "" {
-		fields, err := installedReceipt(name)
+		fields, err := installedReceipt(context.Background(), name)
 		if err != nil {
 			return "", err
 		}
 		return fields["version"], nil
 	}
 	path := filepath.Join("/Applications", rec.App)
-	if err := verifyInstallerApp(path, rec.Team); err != nil {
+	if err := verifyInstallerApp(context.Background(), path, rec.Team); err != nil {
 		return "", err
 	}
 	v, err := installerTool("/usr/bin/plutil", "-extract", "CFBundleShortVersionString", "raw", "-o", "-", filepath.Join(path, "Contents/Info.plist"))

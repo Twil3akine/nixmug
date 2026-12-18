@@ -82,6 +82,10 @@ func bundleCDHash(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return parseBundleCDHash(out)
+}
+
+func parseBundleCDHash(out string) (string, error) {
 	var value string
 	for _, line := range strings.Split(out, "\n") {
 		key, v, ok := strings.Cut(strings.TrimSpace(line), "=")

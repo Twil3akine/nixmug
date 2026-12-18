@@ -92,6 +92,7 @@ func setupAdoptFixture(t *testing.T, sameVersion bool, failWrite bool, candidate
 		t.Fatal(err)
 	}
 	record := state.Apps["sketch"]
+	record.SourceKind = "catalog"
 	record.Previous = &previous
 	state.Apps["sketch"] = record
 	if err := writeAppState(statePath, state); err != nil {
@@ -155,7 +156,7 @@ func appBundleDigestMust(t *testing.T, path string) string {
 	return d
 }
 
-func TestAdoptAppPinsVerifiedDiskVersionAndKeepsOnePreviousRoot(t *testing.T) {
+func TestAdoptAppPinsVerifiedDiskVersionAndKeepsTwoPreviousRoots(t *testing.T) {
 	home, installed, statePath, _, newRoots := setupAdoptFixture(t, false, false, false)
 	if code := Run([]string{"adopt", "sketch"}); code != 0 {
 		t.Fatalf("adopt exit=%d", code)
@@ -165,7 +166,7 @@ func TestAdoptAppPinsVerifiedDiskVersionAndKeepsOnePreviousRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := state.Apps["sketch"]
-	if rec.BundleVersion != "1.1.19" || rec.BundleBuild != "1.1.19" || rec.BundleCDHash != "new-cdhash" || rec.BundleDigest == "" || rec.Previous == nil || rec.Previous.BundleVersion != "1.1.18" {
+	if rec.SourceKind != "catalog" || rec.BundleVersion != "1.1.19" || rec.BundleBuild != "1.1.19" || rec.BundleCDHash != "new-cdhash" || rec.BundleDigest == "" || rec.Previous == nil || rec.Previous.BundleVersion != "1.1.18" {
 		t.Fatalf("adopted record=%+v", rec)
 	}
 	if _, err := os.Lstat(installed); err != nil {
@@ -178,8 +179,11 @@ func TestAdoptAppPinsVerifiedDiskVersionAndKeepsOnePreviousRoot(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(roots, "sketch-"+rec.Previous.DMGSHA256)); err != nil {
 		t.Fatalf("previous restore root not retained: %v", err)
 	}
-	if _, err := os.Lstat(filepath.Join(roots, "sketch-"+strings.Repeat("b", 64))); !os.IsNotExist(err) {
-		t.Fatalf("older previous root not rotated: %v", err)
+	if older := rec.Previous.Previous; older == nil || older.DMGSHA256 != strings.Repeat("b", 64) || older.Previous != nil {
+		t.Fatal("lost the second generation or kept too many")
+	}
+	if _, err := os.Lstat(filepath.Join(roots, "sketch-"+strings.Repeat("b", 64))); err != nil {
+		t.Fatalf("second recovery root not retained: %v", err)
 	}
 	data, err := os.ReadFile(statePath)
 	if err != nil {
@@ -448,10 +452,19 @@ func TestAppStateKeepsUnknownFieldsAndPreviousVersion(t *testing.T) {
 }
 
 func TestAdoptImportedElectronAppUsesTrustedUpdaterAndKeepsRestoreHistory(t *testing.T) {
+	for _, kind := range []string{"direct-https", "catalog", "homebrew-cask"} {
+		t.Run(kind, func(t *testing.T) { testAdoptElectron(t, kind) })
+	}
+}
+
+func testAdoptElectron(t *testing.T, kind string) {
 	home, _, statePath, old, _ := setupAdoptFixture(t, false, false, false)
 	// Turn the fixture into an imported app name that is absent from the personal catalog.
 	old.Name = "demo"
-	old.SourceKind = "direct-https"
+	old.SourceKind = kind
+	if kind == "homebrew-cask" {
+		old.SourceCatalog, old.SourceToken, old.SourceMetadataSHA256 = "homebrew/cask", "demo", strings.Repeat("f", 64)
+	}
 	old.Previous = nil
 	_, roots, _, err := appStatePaths()
 	if err != nil {
@@ -512,6 +525,9 @@ func TestAdoptImportedElectronAppUsesTrustedUpdaterAndKeepsRestoreHistory(t *tes
 		t.Fatal(err)
 	}
 	rec := got.Apps["demo"]
+	if rec.SourceToken != old.SourceToken || rec.SourceMetadataSHA256 != "" || (rec.SourceCatalog == "personal") != (kind == "catalog") {
+		t.Fatalf("incorrect source association: %+v", rec)
+	}
 	if rec.SourceKind != "electron-update" || rec.BundleVersion != "1.1.19" || rec.Previous == nil || rec.Previous.BundleVersion != old.BundleVersion {
 		t.Fatalf("adopted app did not retain verified history: %+v", rec)
 	}

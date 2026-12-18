@@ -91,10 +91,11 @@ func Run(args []string) int {
 		}
 		return upgrade(args[1:])
 	case "rollback":
-		if len(args) != 2 || !validTarget(args[1]) {
-			return console.UsageError("rollback requires one valid package name")
+		generation := rollbackGeneration(args[1:])
+		if generation < 1 {
+			return console.UsageError("rollback requires one valid package name and optional --generation 1 or 2")
 		}
-		return rollbackPackage(args[1])
+		return rollbackPackage(args[1], generation)
 	case "list":
 		if len(args) > 1 && args[1] == "--all" {
 			return inventoryCLI(false, args[2:])

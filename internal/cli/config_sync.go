@@ -373,7 +373,7 @@ func recordedApps() (map[string]string, error) {
 			out[r.Name] = "import"
 		case r.SourceKind == "homebrew-cask" || r.SourceToken != "":
 			out[r.Name] = "cask"
-		case r.SourceKind == "catalog":
+		case r.SourceKind == "catalog" || r.SourceCatalog == "personal":
 			out[r.Name] = "catalog"
 		default:
 			out[r.Name] = "dmg"

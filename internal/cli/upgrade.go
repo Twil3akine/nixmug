@@ -33,8 +33,14 @@ func upgrade(names []string) int {
 	if code != 0 {
 		return code
 	}
-	defer unlock()
-	return upgradeSelected(paths, state, valid, all)
+	refresh := all && paths.config != nil && paths.config.refreshAppsOnUpgrade
+	code = upgradeSelected(paths, state, valid, all)
+	unlock()
+	if code == 0 && refresh {
+		fmt.Println("Checking app recovery records")
+		return appAdoptAll([]string{"--apply"})
+	}
+	return code
 }
 
 func upgradeSelected(paths userPaths, state lockState, valid []string, all bool) int {
@@ -231,7 +237,7 @@ func upgradeSelected(paths userPaths, state lockState, valid []string, all bool)
 		}
 		newRecord.Previous = old.Previous
 		if !sameVersion {
-			newRecord.Previous = versionRecordFrom(old)
+			newRecord.Previous = cliHistory(old, newRecord)
 		}
 		commands := newRecord.Commands
 		var conflictErr error
@@ -283,12 +289,8 @@ func upgradeSelected(paths userPaths, state lockState, valid []string, all bool)
 				reportRootCleanupFailure(paths, name, old, err)
 				failed = true
 			}
-		} else if old.Previous != nil {
-			obsolete := packageRecordFromVersion(old, *old.Previous)
-			if err := forgetRoot(paths, obsolete.Root, obsolete.Output); err != nil {
-				reportRootCleanupFailure(paths, name, obsolete, err)
-				failed = true
-			}
+		} else if !releaseExpiredCLI(paths, name, old, newRecord) {
+			failed = true
 		}
 	}
 	paths.reportRetry("upgrade", retryNames)

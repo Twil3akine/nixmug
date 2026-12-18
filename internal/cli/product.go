@@ -29,22 +29,33 @@ func installerRecord(paths userPaths, name string, rec macapp.Installer) invento
 
 func inspectInstaller(ctx context.Context, paths userPaths, name string, rec macapp.Installer) inventoryItem {
 	it := installerRecord(paths, name, rec)
-	verified, change := rec.InspectInstalled()
-	if verified {
-		it.Via = "codesign"
-		if p, err := readInventoryPlist(ctx, it.Application); err == nil {
-			it.Installed, it.BundleID = p.Version, p.ID
+	verified, change := rec.InspectInstalled(ctx)
+	if rec.App != "" {
+		p, err := readInventoryPlist(ctx, it.Application)
+		switch {
+		case err != nil || !macapp.ValidBundleID(p.ID) || p.Version == "":
+			if verified {
+				verified, change = false, fmt.Errorf("cannot verify the app identity and version for %s", rec.App)
+			}
+		case verified:
+			it.Via, it.Installed, it.BundleID = "codesign", p.Version, p.ID
+		default:
+			// A plist may locate a broken installation but cannot link it
+			// to another record as a verified product.
+			it.Aliases = append(it.Aliases, p.ID)
 		}
 	}
 	if _, err := rec.StorePath(paths.StateDir); err != nil {
 		it.Status, it.Next = "missing", err.Error()
+	} else if !verified {
+		it.Status, it.Changed, it.Next = "unknown", true, change.Error()
 	} else if change != nil {
 		it.Status, it.Changed, it.Next = "changed", true, change.Error()
-		if rec.Source != "" {
+		if rec.Source != "" && (rec.App == "" || versions.UpdateStatus(it.Version, "", it.Installed, "") == "available") {
 			it.Next += ". Preview with mug pkg fetch " + name
-			it.refreshCandidate = versions.UpdateStatus(it.Version, "", it.Installed, "") == "available"
+			it.refreshCandidate = rec.App != ""
 		}
-	} else if verified {
+	} else if rec.App != "" {
 		it.Next = "Signed app matches. Verify the PKG with mug pkg restore " + name
 	}
 	return it
@@ -84,12 +95,11 @@ func (it inventoryItem) matchesName(name string) bool {
 
 // Inspect only candidates. In particular a normal CLI lookup must not invoke
 // pkgutil or codesign on every unrelated installer on this Mac.
-func matchingInstallers(paths userPaths, names []string) []inventoryItem {
+func matchingInstallers(ctx context.Context, extensions *macapp.ExtensionSnapshot, paths userPaths, names []string) []inventoryItem {
 	if paths.config == nil || len(names) == 0 {
 		return nil
 	}
 	var matches []inventoryItem
-	ctx := context.Background()
 	for _, id := range sortedKeys(paths.config.installers) {
 		rec := paths.config.installers[id]
 		ref := installerRecord(paths, id, rec)
@@ -104,14 +114,14 @@ func matchingInstallers(paths userPaths, names []string) []inventoryItem {
 		}
 		it := inspectInstaller(ctx, paths, id, rec)
 		if slices.ContainsFunc(names, it.matchesName) {
-			it.Extensions = macapp.InspectExtensions(ctx, it.Application, it.BundleID, rec.Team)
+			it.Extensions = extensions.Inspect(ctx, it.Application, it.BundleID, rec.Team)
 			matches = append(matches, it)
 		}
 	}
 	return matches
 }
 
-func printInstallerDetails(it inventoryItem) {
+func printInstallerDetails(it inventoryItem) bool {
 	name := it.displayName(false)
 	if it.Installed != "" {
 		fmt.Printf("Application  %s  %s\n", strings.TrimSuffix(name, " PKG"), terminalText(it.Installed))
@@ -127,15 +137,31 @@ func printInstallerDetails(it inventoryItem) {
 	if it.Changed || it.Status == "missing" {
 		fmt.Println("  " + terminalText(it.nextStep(console.Verbose)))
 	}
-	printExtensions(os.Stdout, it.Extensions)
+	return printExtensions(os.Stdout, it.Extensions) && it.Status != "missing" && it.Status != "unknown"
 }
 
-func printAppCheck(app managedApp) bool {
-	if app.path == "" {
-		fmt.Printf("App Store    %s  ·  registered\n", terminalText(app.title))
-		return true
+func printAppCheck(ctx context.Context, extensions *macapp.ExtensionSnapshot, paths userPaths, app managedApp) bool {
+	if app.section == "app_store" {
+		items, err := storeAppsContext(ctx, paths)
+		if err != nil {
+			console.Error("Cannot inspect App Store apps", err)
+			return false
+		}
+		for _, it := range items {
+			if it.BundleID != app.bundleID {
+				continue
+			}
+			if !it.Managed || it.Source != "app-store" || it.Status == "conflict" || it.Status == "missing" {
+				fmt.Printf("App Store    %s  ·  %s\n", terminalText(app.title), terminalText(it.Status))
+				return false
+			}
+			fmt.Printf("App Store    %s  %s\n", terminalText(app.title), terminalText(it.Version))
+			return printExtensions(os.Stdout, extensions.Inspect(ctx, it.Path, app.bundleID, ""))
+		}
+		fmt.Printf("App Store    %s  ·  Cannot verify installed app\n", terminalText(app.title))
+		return false
 	}
-	live, err := snapshotMetadata(context.Background(), app.path)
+	live, err := snapshotMetadata(ctx, app.path)
 	if err != nil || live.ID != app.bundleID {
 		fmt.Printf("Application  %s  ·  Cannot verify installed app\n", terminalText(app.title))
 	} else {
@@ -151,13 +177,13 @@ func printAppCheck(app managedApp) bool {
 		if app.record != nil {
 			team = app.record.TeamID
 		}
-		printExtensions(os.Stdout, macapp.InspectExtensions(context.Background(), app.path, app.bundleID, team))
+		return printExtensions(os.Stdout, extensions.Inspect(ctx, app.path, app.bundleID, team))
 	}
-	return err == nil && live.ID == app.bundleID
+	return false
 }
 
-func (it inventoryItem) extensionDiffers() bool {
-	return slices.ContainsFunc(it.Extensions, func(c macapp.ExtensionCheck) bool { return c.State == "different" })
+func (it inventoryItem) reviewExtensions() bool {
+	return slices.ContainsFunc(it.Extensions, macapp.ExtensionCheck.NeedsReview)
 }
 
 func extensionSummary(c macapp.ExtensionCheck) string {
@@ -180,7 +206,7 @@ func extensionSummary(c macapp.ExtensionCheck) string {
 	}
 	if c.Registered != "" {
 		line += "  ·  registered " + version(c.Registered, c.RegisteredBuild)
-	} else if c.State == "not enabled" {
+	} else if c.Unregistered || c.State == "not enabled" {
 		line += "  ·  no active registration"
 	} else if c.Pending {
 		line += "  ·  activation pending"
@@ -202,8 +228,13 @@ func extensionSummary(c macapp.ExtensionCheck) string {
 	return terminalText(line)
 }
 
-func printExtensions(out io.Writer, checks []macapp.ExtensionCheck) {
+func printExtensions(out io.Writer, checks []macapp.ExtensionCheck) bool {
+	verified := true
 	for _, check := range checks {
 		fmt.Fprintln(out, "   ", extensionSummary(check))
+		if check.Bundled == "" {
+			verified = false
+		}
 	}
+	return verified
 }

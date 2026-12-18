@@ -114,7 +114,7 @@ func checkInventory(ctx context.Context, items []inventoryItem, registries bool)
 	for i := range items {
 		it := &items[i]
 		switch {
-		case it.Status == "missing" || it.Status == "pinned":
+		case it.Status == "missing" || it.Status == "conflict" || it.Status == "pinned":
 		case it.Kind == "app" || it.Source == "homebrew-formula" || it.Source == "npm" || it.Source == "uv" || it.Source == "cargo":
 			jobs <- it
 		}
@@ -128,7 +128,7 @@ func checkInventory(ctx context.Context, items []inventoryItem, registries bool)
 		} else {
 			for i := range items {
 				it := &items[i]
-				if it.Status == "missing" || it.Source == "app-store" || it.Source == "macos" || it.Status == "unknown" {
+				if it.Status == "missing" || it.Status == "conflict" || it.Source == "app-store" || it.Source == "macos" || it.Status == "unknown" {
 					continue
 				}
 				if (it.Kind == "app" && it.BundleID != "") || it.Source == "homebrew-cask" {

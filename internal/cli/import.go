@@ -142,7 +142,7 @@ func importPackages(args []string) int {
 		if !validPackageName(name) || name == "mug" || name == "nixmug" || !validPackageSource(strings.TrimPrefix(args[1], "--"), source) {
 			return console.UsageError("mug import NAME (--flake REF#ATTR | --store /nix/store/OUTPUT) [--apply]")
 		}
-		paths, unlock, state, code := beginMutation()
+		paths, unlock, state, code := openPackages(!apply)
 		if code != 0 {
 			return code
 		}
@@ -172,7 +172,7 @@ func importPackages(args []string) int {
 	if len(names) == 0 || invalid {
 		return console.UsageError("usage: mug import NAME... [--apply]")
 	}
-	paths, unlock, state, code := beginMutation()
+	paths, unlock, state, code := openPackages(!apply)
 	if code != 0 {
 		return code
 	}

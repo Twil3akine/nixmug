@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -103,7 +104,7 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 		report.Warnings = append(report.Warnings, "Cannot read recovery records from config.toml")
 	} else if cfg != nil {
 		items = collectRecovery(ctx, paths, cfg, &report, items)
-		items = storeInventory(items, cfg.storeApps)
+		items = storeInventory(items, cfg.storeApps, false)
 		items = append(items, serviceInventory(paths, cfg)...)
 		for _, name := range sortedKeys(cfg.installers) {
 			items = append(items, inspectInstaller(ctx, paths, name, cfg.installers[name]))
@@ -122,14 +123,15 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 	if report.Online && len(report.Items) > 0 {
 		report.Warnings = append(report.Warnings, checkInventory(ctx, report.Items, opts.registries)...)
 	}
+	var extensions macapp.ExtensionSnapshot
 	for i := range report.Items {
 		it := &report.Items[i]
-		if it.Kind == "app" && it.Status != "missing" {
+		if ctx.Err() == nil && it.Kind == "app" && it.Status != "missing" {
 			var team string
 			if it.app != nil {
 				team = it.app.TeamID
 			}
-			it.Extensions = macapp.InspectExtensions(ctx, it.Path, it.BundleID, team)
+			it.Extensions = extensions.Inspect(ctx, it.Path, it.BundleID, team)
 		}
 		if it.Status == "" {
 			it.Status = "unchecked"
@@ -137,6 +139,9 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 				it.Status = "unknown"
 			}
 		}
+	}
+	if ctx.Err() != nil {
+		report.Warnings = append(report.Warnings, "Inventory incomplete. Retry the check.")
 	}
 	sort.SliceStable(report.Items, func(i, j int) bool {
 		a, b := report.Items[i], report.Items[j]
@@ -245,7 +250,7 @@ var inventoryStatus = map[string]string{
 	"available": "Updates available", "current": "Matches published version", "ahead": "Installed version is newer",
 	"unknown": "unknown", "pinned": "pinned", "unchecked": "not checked", "missing": "not found",
 	"changed": "unapplied changes", "blocked": "not supported on this system",
-	"reference": "reference only",
+	"reference": "reference only", "conflict": "conflict",
 }
 
 var inventorySources = map[string]string{
@@ -309,7 +314,7 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 		if it.Duplicate {
 			duplicates++
 		}
-		if it.Status == "unknown" || it.Status == "missing" {
+		if it.Status == "unknown" || it.Status == "missing" || slices.ContainsFunc(it.Extensions, func(c macapp.ExtensionCheck) bool { return c.State == "unknown" }) {
 			unknown++
 		}
 	}
@@ -320,7 +325,7 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 	fmt.Fprintln(out)
 	last := ""
 	for _, it := range report.Items {
-		if !showAll && !it.Changed && !it.extensionDiffers() && !it.Duplicate && it.Status != "available" && it.Status != "changed" && it.Status != "missing" && it.Status != "blocked" {
+		if !showAll && !it.Changed && !it.reviewExtensions() && !it.Duplicate && it.Status != "available" && it.Status != "changed" && it.Status != "missing" && it.Status != "conflict" && it.Status != "blocked" {
 			continue
 		}
 		if last != it.Source {
@@ -367,7 +372,7 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 			}
 		}
 		status := inventoryStatus[it.Status]
-		if it.Kind == "installer" && it.Changed {
+		if it.Kind == "installer" && it.Status == "changed" {
 			status = ""
 		}
 		if status != "" && it.Status != "unchecked" && (it.Status != "unknown" || it.Version != "") &&
@@ -408,7 +413,7 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 		if console.Verbose && showAll && it.ImportSource != "" {
 			fmt.Fprintln(out, "    Restore DMG match candidate:", terminalText(it.ImportSource), "(unverified)")
 		}
-		if it.Next != "" && (it.Changed || it.Status == "missing" || showAll && (it.Duplicate || it.Status == "available" || it.Status == "unknown" || it.Status == "reference" && console.Verbose)) {
+		if it.Next != "" && (it.Changed || it.Status == "missing" || it.Status == "conflict" || showAll && (it.Duplicate || it.Status == "available" || it.Status == "unknown" || it.Status == "reference" && console.Verbose)) {
 			fmt.Fprintln(out, "   ", terminalText(it.nextStep(console.Verbose)))
 		}
 	}

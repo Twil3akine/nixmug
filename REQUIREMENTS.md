@@ -44,7 +44,7 @@ The same app or command can have multiple records. A matching name, store path, 
 - Fail safely if a version cannot be verified, a name is reserved, or an existing executable would be overwritten. Keep unrelated commands and records intact.
 - If an upgrade of one target fails, continue with independent targets. Preserve the failed package's working version when possible, report partial failure with a nonzero exit code, and explain how to retry. Distinguish cleanup failures after a successful save.
 - Check `PATH` after upgrades, including when the package is already current. A refreshed nixpkgs revision with the same output must not be reported as a changed executable.
-- Retain one previous distinct version per managed name across upgrades. When sync applies a version or channel change, keep the previous request and output in that slot. Rollback restores both without querying the latest branch.
+- Keep up to two earlier versions per managed name across upgrades. When sync applies a version or channel change, retain the previous request and output. Rollback restores both without querying the latest branch.
 
 ### Diagnosis and migration
 
@@ -61,7 +61,7 @@ The same app or command can have multiple records. A matching name, store path, 
 - Keep `mug update` and `mug list --all` read-only with respect to software and management records. Provide local checks, provider-specific results, multiple-name filters, and structured JSON. Inconclusive checks must remain distinct from current versions.
 - Distinguish an app's running code, on-disk contents, and verified restore input. Do not infer the running version from mutable metadata alone.
 - Verify supported sources, bundles, hashes, and signatures before use. Keep Cask scripts out of the NixMug app installer. Refuse unsupported update metadata or mismatching app contents.
-- Keep imported apps in place. A missing managed copy can be recreated with `mug app sync`. A changed copy must survive sync. Preserve the previous restore input if adoption fails.
+- Keep imported apps in place. A missing managed copy can be recreated with `mug app sync`. A changed copy must survive sync. Preserve the previous restore inputs if adoption fails. Retain two prior app archives and installer versions after verified updates. Refresh after a successful user-wide CLI upgrade only when explicitly configured.
 - Stop conflicting app operations when a restore journal requires attention. App data is outside the rollback boundary.
 - List registered apps, local recovery copies and App Store entries together. Only an explicit removal can move a verified managed app to the Trash. Preserve settings and reject running or ambiguous targets.
 - Preserve existing apps during a snapshot. A Nix-backed copy must reproduce the installed contents from a pinned closure. Only restore a snapshot into a new directory.

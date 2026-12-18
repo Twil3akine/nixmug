@@ -142,8 +142,8 @@ func checkRemoval(paths userPaths, state lockState, name string, preview bool) e
 	if err := verifyPackageRoot(paths, name, old); err != nil {
 		return err
 	}
-	if old.Previous != nil {
-		if err := verifyPackageRoot(paths, name, packageRecordFromVersion(old, *old.Previous)); err != nil {
+	for v := old.Previous; v != nil; v = v.Previous {
+		if err := verifyPackageRoot(paths, name, packageRecordFromVersion(old, *v)); err != nil {
 			return err
 		}
 	}
@@ -169,8 +169,8 @@ func checkRemoval(paths userPaths, state lockState, name string, preview bool) e
 	}
 	if console.Verbose {
 		fmt.Printf("  Nix root  %s\n", packageRootForRecord(paths, old))
-		if old.Previous != nil {
-			fmt.Printf("  Previous root  %s\n", filepath.Join(paths.StateDir, old.Previous.Root))
+		for v := old.Previous; v != nil; v = v.Previous {
+			fmt.Printf("  Previous root  %s\n", filepath.Join(paths.StateDir, v.Root))
 		}
 	}
 	if preview {
@@ -274,8 +274,8 @@ func removeSelected(paths userPaths, state lockState, targets []string, preview 
 			failed = true
 			cleanupFailed = true
 		}
-		if old.Previous != nil {
-			previous := packageRecordFromVersion(old, *old.Previous)
+		for v := old.Previous; v != nil; v = v.Previous {
+			previous := packageRecordFromVersion(old, *v)
 			if err := forgetRoot(paths, previous.Root, previous.Output); err != nil {
 				reportRootCleanupFailure(paths, name, previous, err)
 				failed = true

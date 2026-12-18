@@ -47,15 +47,16 @@ type packageRecord struct {
 // packageVersionRecord retains one successful version without copying package
 // identity or migration data, which belong to the managed name itself.
 type packageVersionRecord struct {
-	Revision        string   `json:"revision"`
-	NixpkgsRef      string   `json:"nixpkgs_ref,omitempty"`
-	Root            string   `json:"root"`
-	Output          string   `json:"output"`
-	Commands        []string `json:"commands"`
-	Attribute       string   `json:"attribute,omitempty"`
-	VersionSpec     string   `json:"version_spec,omitempty"`
-	ResolvedVersion string   `json:"resolved_version,omitempty"`
-	MainProgram     string   `json:"main_program,omitempty"`
+	Revision        string                `json:"revision"`
+	NixpkgsRef      string                `json:"nixpkgs_ref,omitempty"`
+	Root            string                `json:"root"`
+	Output          string                `json:"output"`
+	Commands        []string              `json:"commands"`
+	Attribute       string                `json:"attribute,omitempty"`
+	VersionSpec     string                `json:"version_spec,omitempty"`
+	ResolvedVersion string                `json:"resolved_version,omitempty"`
+	MainProgram     string                `json:"main_program,omitempty"`
+	Previous        *packageVersionRecord `json:"previous,omitempty"`
 }
 
 type npmMigrationBackup struct {
@@ -305,8 +306,10 @@ func validateState(state lockState) error {
 			return fmt.Errorf("GC root %q is shared by %s and %s", record.Root, owner, name)
 		}
 		roots[record.Root] = name
-		if record.Previous != nil {
-			previous := record.Previous
+		for previous, depth := record.Previous, 1; previous != nil; previous, depth = previous.Previous, depth+1 {
+			if depth > 2 {
+				return fmt.Errorf("too many previous versions for %q", name)
+			}
 			if !validSourceRevision(record.Source, previous.Output, previous.Revision, previous.NixpkgsRef) || previous.Root == "" || filepath.Base(previous.Root) != previous.Root || previous.Root == "." || previous.Root == ".." || !strings.HasPrefix(previous.Root, name+"-"+previous.Revision) || previous.Output == "" || !filepath.IsAbs(previous.Output) {
 				return fmt.Errorf("invalid previous-version record: %q", name)
 			}
@@ -407,10 +410,10 @@ func cloneState(state lockState) lockState {
 	copy := lockState{Version: state.Version, Packages: make(map[string]packageRecord, len(state.Packages)+1)}
 	for name, record := range state.Packages {
 		record.Commands = append([]string(nil), record.Commands...)
-		if record.Previous != nil {
-			previous := *record.Previous
+		for link := &record.Previous; *link != nil; link = &(*link).Previous {
+			previous := **link
 			previous.Commands = append([]string(nil), previous.Commands...)
-			record.Previous = &previous
+			*link = &previous
 		}
 		if record.Migration != nil {
 			migration := *record.Migration

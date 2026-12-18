@@ -63,3 +63,22 @@ func removalFixture(t *testing.T) restoreFixture {
 	f.current = state.Apps[f.current.Name]
 	return f
 }
+
+func TestCleanupContinuesPastUnownedArchive(t *testing.T) {
+	dir := t.TempDir()
+	rec := Record{Name: "studio", DMGSHA256: "current", StorePath: "/current", Previous: &Record{Name: "studio", DMGSHA256: "previous", StorePath: "/previous"}}
+	for name, target := range map[string]string{"current": "/unrelated", "previous": "/previous"} {
+		if err := os.Symlink(target, filepath.Join(dir, "studio-"+name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := releaseAppRoots(dir, &rec, nil); err == nil {
+		t.Fatal("cleanup failure was hidden")
+	}
+	if link, err := os.Readlink(filepath.Join(dir, "studio-current")); err != nil || link != "/unrelated" {
+		t.Fatal("changed an unowned root")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "studio-previous")); !os.IsNotExist(err) {
+		t.Fatal("left an owned root behind")
+	}
+}

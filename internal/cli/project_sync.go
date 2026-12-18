@@ -176,8 +176,8 @@ func projectRoots(state lockState) map[string]string {
 	roots := map[string]string{}
 	for _, r := range state.Packages {
 		roots[r.Root] = r.Output
-		if r.Previous != nil {
-			roots[r.Previous.Root] = r.Previous.Output
+		for v := r.Previous; v != nil; v = v.Previous {
+			roots[v.Root] = v.Output
 		}
 	}
 	return roots

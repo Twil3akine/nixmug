@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"nixmug/internal/console"
 	"nixmug/internal/macapp"
@@ -44,7 +46,9 @@ func listManaged(args []string, appsOnly bool) int {
 	}
 	var installers []inventoryItem
 	if !appsOnly {
-		installers = matchingInstallers(paths, args)
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		installers = matchingInstallers(ctx, &macapp.ExtensionSnapshot{}, paths, args)
 	}
 	var names []string
 	showApps := len(args) == 0
@@ -137,7 +141,10 @@ func doctorCommand(command string) int {
 	if err != nil {
 		console.Error("Cannot read configuration", err)
 	}
-	installers := matchingInstallers(paths, []string{command})
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	var extensions macapp.ExtensionSnapshot
+	installers := matchingInstallers(ctx, &extensions, paths, []string{command})
 	apps, err := managedApps(paths)
 	if err != nil {
 		console.Error("Cannot inspect app records", err)
@@ -147,6 +154,9 @@ func doctorCommand(command string) int {
 	target := inspectionTarget(state, command)
 	onlyCLI := len(apps)+len(installers) == 0
 	if onlyCLI && !validTarget(target) {
+		if failed {
+			return 1
+		}
 		return console.UsageError("doctor requires one valid command name or managed app")
 	}
 	if onlyCLI || validTarget(target) && (len(packageMatches(state, target, false)) > 0 || len(pathCandidates(target)) > 0) {
@@ -155,15 +165,18 @@ func doctorCommand(command string) int {
 		}
 	}
 	for _, app := range apps {
-		if !printAppCheck(app) {
+		if !printAppCheck(ctx, &extensions, paths, app) {
 			failed = true
 		}
 	}
 	for _, it := range installers {
-		printInstallerDetails(it)
-		if it.Status == "missing" {
+		if !printInstallerDetails(it) {
 			failed = true
 		}
+	}
+	if ctx.Err() != nil {
+		console.Error("Inspection incomplete", ctx.Err())
+		failed = true
 	}
 	return exitCode(failed)
 }
@@ -172,8 +185,30 @@ func doctorCommand(command string) int {
 // first and never use this fallback to select a target for a change.
 func inspectionTarget(state lockState, name string) string {
 	lower := strings.ToLower(name)
-	if lower != name && len(packageMatches(state, name, true)) == 0 && len(packageMatches(state, lower, true)) != 0 {
+	if lower == name || len(packageMatches(state, name, true)) != 0 {
+		return name
+	}
+	if len(packageMatches(state, lower, true)) != 0 {
 		return lower
+	}
+	// On a case-insensitive volume, Lstat alone cannot tell whether the
+	// link is named "Demo" or "demo". Keep the first executable's spelling.
+	if validCommand(name) {
+		for _, c := range pathCandidates(name) {
+			if !c.selected {
+				continue
+			}
+			entries, _ := os.ReadDir(filepath.Dir(c.path))
+			for _, entry := range entries {
+				if entry.Name() == name || entry.Name() == lower {
+					return entry.Name()
+				}
+			}
+			return name
+		}
+		if len(pathCandidates(lower)) != 0 {
+			return lower
+		}
 	}
 	return name
 }

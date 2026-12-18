@@ -220,7 +220,7 @@ func TestRestoreExternalAppLocksAndSavesEachRefetchedDMG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := restoreApp(rec.Name, false)
+	code := restoreApp(rec.Name, 0)
 	unlock()
 	if code == 0 {
 		t.Error("external restore ignored the app lock")
@@ -243,7 +243,7 @@ func TestRestoreExternalAppLocksAndSavesEachRefetchedDMG(t *testing.T) {
 		}
 		return target, nil
 	}
-	for _, previous := range []bool{false, true, false, true} {
+	for _, previous := range []int{0, 1, 0, 1} {
 		if code := restoreApp(rec.Name, previous); code != 0 {
 			t.Fatalf("external restore previous=%v exit=%d", previous, code)
 		}
@@ -264,7 +264,7 @@ func TestRestorePreviousSwapsBundleAndHistoryWithoutTouchingData(t *testing.T) {
 	if err := os.WriteFile(userData, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if code := restoreApp("sketch", true); code != 0 {
+	if code := restoreApp("sketch", 1); code != 0 {
 		t.Fatalf("restore code=%d", code)
 	}
 	if got := readVersion(t, f.target); got != f.previous.Version {
@@ -285,7 +285,7 @@ func TestRestorePreviousSwapsBundleAndHistoryWithoutTouchingData(t *testing.T) {
 	if _, err := os.Lstat(appRestoreJournalPath(f.dir, "sketch")); !os.IsNotExist(err) {
 		t.Fatalf("journal remains after success: %v", err)
 	}
-	if code := restoreApp("sketch", true); code != 0 {
+	if code := restoreApp("sketch", 1); code != 0 {
 		t.Fatalf("second history switch code=%d", code)
 	}
 	if got := readVersion(t, f.target); got != f.current.Version {
@@ -306,7 +306,7 @@ func TestRestorePreviousSwapsBundleAndHistoryWithoutTouchingData(t *testing.T) {
 func TestRestorePreviousDeclineMakesNoChanges(t *testing.T) {
 	f := setupRestoreFixture(t)
 	appRestoreConfirm = func() bool { return false }
-	if code := restoreApp("sketch", true); code == 0 {
+	if code := restoreApp("sketch", 1); code == 0 {
 		t.Fatal("declined restore unexpectedly succeeded")
 	}
 	if got := readVersion(t, f.target); got != f.current.Version {
@@ -343,7 +343,7 @@ func TestRestoreConfirmationTreatsEOFAsDecline(t *testing.T) {
 func TestRestorePreviousRecordFailureRollsBackBundleAndPreservesHistory(t *testing.T) {
 	f := setupRestoreFixture(t)
 	appRestoreStateWriter = func(string, appState) error { return errors.New("injected state write failure") }
-	if code := restoreApp("sketch", true); code == 0 {
+	if code := restoreApp("sketch", 1); code == 0 {
 		t.Fatal("injected state failure unexpectedly succeeded")
 	}
 	if got := readVersion(t, f.target); got != f.current.Version {
@@ -369,7 +369,7 @@ func TestRestorePreviousRollbackFailureKeepsBothBundlesAndJournal(t *testing.T) 
 		return fakeBundleSwap(source, target)
 	}
 	appRestoreStateWriter = func(string, appState) error { return errors.New("injected state write failure") }
-	if code := restoreApp("sketch", true); code == 0 {
+	if code := restoreApp("sketch", 1); code == 0 {
 		t.Fatal("injected rollback failure unexpectedly succeeded")
 	}
 	if got := readVersion(t, f.target); got != f.previous.Version {
@@ -391,7 +391,7 @@ func TestRestorePreviousRollbackFailureKeepsBothBundlesAndJournal(t *testing.T) 
 	if _, err := os.Stat(appRestoreJournalPath(f.dir, "sketch")); err != nil {
 		t.Fatalf("recovery journal missing: %v", err)
 	}
-	if code := restoreApp("sketch", true); code == 0 {
+	if code := restoreApp("sketch", 1); code == 0 {
 		t.Fatal("pending journal did not block another restore")
 	}
 	if got := readVersion(t, f.target); got != f.previous.Version {
@@ -403,7 +403,7 @@ func TestRestoreCleanupFailureKeepsJournalAndDoesNotChangeAppData(t *testing.T) 
 	f := setupRestoreFixture(t)
 	appRestoreStateWriter = func(string, appState) error { return errors.New("injected state write failure") }
 	appRestoreDirectoryRemover = func(string) error { return errors.New("injected cleanup failure") }
-	if code := restoreApp("sketch", true); code == 0 {
+	if code := restoreApp("sketch", 1); code == 0 {
 		t.Fatal("injected cleanup failure unexpectedly succeeded")
 	}
 	if got := readVersion(t, f.target); got != f.current.Version {
@@ -425,7 +425,7 @@ func TestRestoreMaterializeFailureCleansOnlyItsOwnStage(t *testing.T) {
 		}
 		return errors.New("injected verification failure")
 	}
-	if code := restoreApp("sketch", true); code == 0 {
+	if code := restoreApp("sketch", 1); code == 0 {
 		t.Fatal("injected materialization failure unexpectedly succeeded")
 	}
 	if got := readVersion(t, f.target); got != f.current.Version {
@@ -450,7 +450,7 @@ func TestRestoreRejectsRunningUnknownAndSymlinkTargets(t *testing.T) {
 	appRunningCode = func(string) (macos.RunningCode, error) {
 		return macos.RunningCode{}, errors.New("injected unknown process state")
 	}
-	if code := restoreApp("sketch", true); code == 0 {
+	if code := restoreApp("sketch", 1); code == 0 {
 		t.Fatal("unknown running state unexpectedly allowed restore")
 	}
 	if got := readVersion(t, f.target); got != f.current.Version {
@@ -470,7 +470,7 @@ func TestRestoreRejectsRunningUnknownAndSymlinkTargets(t *testing.T) {
 	if err := os.Symlink(external, f.target); err != nil {
 		t.Fatal(err)
 	}
-	if code := restoreApp("sketch", true); code == 0 {
+	if code := restoreApp("sketch", 1); code == 0 {
 		t.Fatal("symlink target unexpectedly allowed restore")
 	}
 	if got := readVersion(t, external); got != "external" {
@@ -483,7 +483,7 @@ func TestRestoreRejectsRunningUnknownAndSymlinkTargets(t *testing.T) {
 
 func TestRestoreCurrentRecordIsNoOpAndSyncStatusDoesNotReplace(t *testing.T) {
 	f := setupRestoreFixture(t)
-	if code := restoreApp("sketch", false); code != 0 {
+	if code := restoreApp("sketch", 0); code != 0 {
 		t.Fatalf("current restore no-op code=%d", code)
 	}
 	if code := syncApps("sketch"); code != 0 {
@@ -552,5 +552,31 @@ func TestSyncHandlesMultipleAppsWithoutChangingMatchingOrDriftedTargets(t *testi
 	after, err := os.ReadFile(f.statePath)
 	if err != nil || string(before) != string(after) {
 		t.Fatalf("sync changed app state: %v", err)
+	}
+}
+
+func TestRestoreSecondGenerationPreservesFirst(t *testing.T) {
+	f := setupRestoreFixture(t)
+	oldest := testRestoreRecord("1.0.0", strings.Repeat("c", 64), "/nix/store/older")
+	oldest.InstalledPath = f.target
+	oldest.BundleCDHash, oldest.BundleDigest = restoreHash(oldest.Version), restoreDigest(oldest.Version)
+	if err := os.Symlink(oldest.StorePath, filepath.Join(f.roots, oldest.Name+"-"+oldest.DMGSHA256)); err != nil {
+		t.Fatal(err)
+	}
+	f.current.Previous.Previous = &oldest
+	if err := writeAppState(f.statePath, appState{Version: 1, Apps: map[string]Record{"sketch": f.current}}); err != nil {
+		t.Fatal(err)
+	}
+	if code := Run([]string{"restore", "sketch", "--generation", "2"}); code != 0 {
+		t.Fatalf("status: %d", code)
+	}
+	state, err := readAppState(f.statePath)
+	r := state.Apps["sketch"]
+	if err != nil || readVersion(t, f.target) != oldest.Version || r.Version != oldest.Version || r.Previous == nil || r.Previous.Version != f.current.Version || r.Previous.Previous == nil || r.Previous.Previous.Version != f.previous.Version {
+		t.Fatalf("incorrect generation swap: %+v %v", r, err)
+	}
+	r.Previous.Previous.BundleID = "example.unrelated"
+	if err := validateAppRecord(r, f.roots, f.dest); err == nil {
+		t.Fatal("accepted another app's history")
 	}
 }

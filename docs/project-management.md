@@ -56,7 +56,7 @@ mug --project . rollback ripgrep
 mug --project . remove node24
 ```
 
-`run` starts the specified command in the selected directory with project tools first on `PATH`. Use `run --` for a program outside the project, such as a system shell. Rollback requires an earlier version on this Mac and restores its request. Review the changes to both shared files before committing.
+`run` starts the specified command in the selected directory with project tools first on `PATH`. Use `run --` for a program outside the project, such as a system shell. Rollback restores the selected version and its request. Use `mug --project . list -v` to see up to two earlier versions kept on this Mac. `mug --project . rollback ripgrep --generation 2` selects the older one. Review the changes to both shared files before committing.
 
 ## Optional shell switching
 

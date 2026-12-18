@@ -168,7 +168,7 @@ mug pkg adopt ./Example.pkg --match-app --apply
 mug pkg restore org.example.product --previous
 ```
 
-Adoption requires the original signing team, receipt IDs, app paths and bundle IDs. The primary package version must advance without downgrading any components. The same PKG can add signed app checks to a receipt-only record without creating another copy. NixMug retains one prior release. When the publisher no longer offers the matching file, the existing recovery package stays pinned.
+Adoption requires the original signing team, receipt IDs, app paths and bundle IDs. The primary package version must advance without downgrading any components. The same PKG can add signed app checks to a receipt-only record without creating another copy. NixMug retains up to two prior releases. Use `mug pkg list -v` to see them, then `mug pkg restore ID --generation 2` for the earlier one. `--previous` selects generation 1. When the publisher no longer offers the matching file, the existing recovery package stays pinned.
 
 `mug doctor "Example App"` shows the installed version next to the saved PKG when the signed app can be identified. `mug sync --refresh-apps --dry-run` lists the recovery updates to verify and counts app and installer candidates separately. Use `-v` to inspect source URLs. The preview makes no downloads.
 
@@ -219,7 +219,7 @@ When there is no matching archive, `mug app snapshot NAME /Applications/Example.
 
 When a catalog entry specifies a feed, NixMug uses its trusted settings. For other apps, NixMug rechecks the previous pinned DMG and reads supported Sparkle or Electron update settings from its signed app. It verifies the new DMG against the updated bundle on disk. A different running path, an unknown running state, unsupported metadata, or a mismatch stops adoption. See [updater verification](../apps/README.md).
 
-A successful adoption keeps one previous restore record. It does not replace the installed bundle or restart a running process. An update notification from `mug update` alone never changes the restore version.
+A successful adoption keeps up to two previous restore records. It does not replace the installed bundle or restart a running process. An update notification from `mug update` alone never changes the restore version.
 
 ### Recover a Home Manager app from Nix
 
@@ -246,6 +246,10 @@ mug app restore NAME --previous
 
 The first command checks the current managed copy. The second requires a previous record, a matching current app, a known stopped state, verified inputs, and explicit confirmation. If a restore is interrupted, preserve the journal and both bundles until the result is understood. A pending restore blocks further app changes.
 
-For an imported app, either restore command revalidates and prints the selected archive's Nix store path. It never writes to the external app. You decide whether to use that archive.
+Use `mug app list -v` for saved archive versions. `--previous` means `--generation 1`. To select the second saved version, use `mug app restore NAME --generation 2`. Restoring a managed app makes the displaced version generation 1, so the operation can be reversed. When a new archive is adopted, NixMug releases the oldest archive root only after saving the updated history.
+
+For local copies, `mug app restore NAME --generation 2 --to NEW_DIRECTORY` restores the second most recent alternative for that bundle and location into a new directory. The active record stays unchanged. Local backups keep their separate [retention policy](cli.md#private-backups), and `mug backup list -v` still exposes the full generation IDs.
+
+For an imported app, the restore command revalidates and prints the selected archive's Nix store path. It never writes to the external app. You decide whether to use that archive.
 
 [Overview](../README.md) · [Update checks](updates.md) · [Verification details](../apps/README.md)

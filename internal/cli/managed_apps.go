@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -108,6 +110,14 @@ func appChoice(matches []managedApp, target string) (managedApp, error) {
 	return managedApp{}, fmt.Errorf("%q matches several apps. Use a bundle ID: %s", target, strings.Join(names, ", "))
 }
 
+func (app managedApp) lookupKey(apps []managedApp) string {
+	key := snapshotName(app.title+".app", app.bundleID)
+	if len(matchingApps(apps, key)) != 1 {
+		return app.bundleID
+	}
+	return key
+}
+
 func listApplications(apps []managedApp, names []string, verbose bool) {
 	if len(apps) == 0 {
 		return
@@ -123,20 +133,22 @@ func listApplications(apps []managedApp, names []string, verbose bool) {
 		if version == "" {
 			version = "—"
 		}
-		key := snapshotName(app.title+".app", app.bundleID)
-		if len(matchingApps(apps, key)) != 1 {
-			key = app.bundleID
-		}
+		key := app.lookupKey(apps)
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\n", app.title, version, app.label(), key)
 		if verbose {
 			fmt.Fprintf(table, "  %s  %s  %s\n", app.name, app.bundleID, app.path)
+			if app.record != nil {
+				for older, n := app.record.Previous, 1; older != nil; older, n = older.Previous, n+1 {
+					fmt.Fprintf(table, "  Generation %d  %s  ·  mug app restore %s --generation %d\n", n, terminalText(older.BundleVersion), key, n)
+				}
+			}
 		}
 	}
 }
 
 func restoreManagedApp(args []string) int {
 	if len(args) == 0 {
-		return console.UsageError("usage: mug app restore NAME [--previous | --to NEW_DIRECTORY]")
+		return console.UsageError("usage: mug app restore NAME [--previous | --generation N | --to NEW_DIRECTORY]")
 	}
 	paths, err := pathsForUser()
 	if err == nil {
@@ -158,13 +170,19 @@ func restoreManagedApp(args []string) int {
 	switch app.section {
 	case "recovery":
 		if len(args) == 1 {
-			fmt.Printf("%s has a saved copy. Choose an empty destination with mug app restore %s --to NEW_DIRECTORY\n", app.title, app.name)
+			fmt.Printf("%s has a saved copy. Choose an empty destination with mug app restore %s --to NEW_DIRECTORY\n", app.title, app.lookupKey(apps))
 			return 0
 		}
-		if len(args) != 3 || args[1] != "--to" {
-			return console.UsageError("usage: mug app restore NAME --to NEW_DIRECTORY")
+		if len(args) < 3 || args[len(args)-2] != "--to" || console.RestoreGeneration(args[1:len(args)-2]) < 0 {
+			return console.UsageError("usage: mug app restore NAME [--previous | --generation N] --to NEW_DIRECTORY")
 		}
-		return backupCommand([]string{"restore", app.name, "--to", args[2]})
+		generation := console.RestoreGeneration(args[1 : len(args)-2])
+		id, err := localAppGeneration(paths, app, generation)
+		if err != nil {
+			console.Error("Cannot select a saved app", err)
+			return 1
+		}
+		return backupCommand([]string{"restore", app.name, "--to", args[len(args)-1], "--generation", id})
 	case "app_store":
 		if len(args) != 1 {
 			return console.UsageError("usage: mug app restore NAME")
@@ -173,4 +191,48 @@ func restoreManagedApp(args []string) int {
 	default:
 		return macapp.Run(append([]string{"restore", app.name}, args[1:]...))
 	}
+}
+
+// A local backup group can outlive a registration. Only offer copies of the
+// same app at the same location, and pass its exact generation ID to restore.
+func localAppGeneration(paths userPaths, app managedApp, generation int) (string, error) {
+	current := paths.config.recovery[app.name]
+	if generation == 0 {
+		return current, nil
+	}
+	store := backupStore(paths)
+	versions, err := store.History()
+	if err != nil {
+		return "", err
+	}
+	for _, v := range versions {
+		if v.Name != app.name || v.ID == current {
+			continue
+		}
+		group, err := store.Load(v.Name, v.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, it := range group.Items {
+			if it.Kind != "bundle" || snapshotLocation(paths, it) != app.path {
+				continue
+			}
+			path, err := store.BundlePath(it)
+			if err != nil {
+				return "", err
+			}
+			meta, err := snapshotMetadata(context.Background(), path)
+			if err != nil {
+				return "", err
+			}
+			if meta.ID == app.bundleID {
+				generation--
+				if generation == 0 {
+					return v.ID, nil
+				}
+				break
+			}
+		}
+	}
+	return "", errors.New("no matching saved generation. Check mug backup list")
 }

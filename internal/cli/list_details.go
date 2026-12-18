@@ -34,6 +34,9 @@ func printPackageDetails(paths userPaths, state lockState, names []string) {
 		} else {
 			fmt.Printf("  nixpkgs  %s @ %s\n", packageNixpkgsRef(record), record.Revision)
 		}
+		for v, i := record.Previous, 1; v != nil; v, i = v.Previous, i+1 {
+			fmt.Printf("  Generation %d  %s  ·  %s rollback %s --generation %d\n", i, packageRecordFromVersion(record, *v).listVersion(), paths.mug(), name, i)
+		}
 		printManagedPackagePathStatus(paths, state, name, false)
 	}
 	if len(names) > 0 {

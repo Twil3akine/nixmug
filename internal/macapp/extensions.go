@@ -21,6 +21,7 @@ type ExtensionCheck struct {
 	RegisteredBuild string `json:"registered_build,omitempty"`
 	ProcessVersion  string `json:"process_version,omitempty"`
 	ProcessBuild    string `json:"process_build,omitempty"`
+	Unregistered    bool   `json:"unregistered,omitempty"`
 	Pending         bool   `json:"pending,omitempty"`
 	State           string `json:"state"`
 }
@@ -59,6 +60,7 @@ func extensionRegistration(list, team, id, version, build string) ExtensionCheck
 		}
 	}
 	if header && check.Registered == "" {
+		check.Unregistered = !check.Pending
 		check.State = "not enabled"
 		if check.Pending {
 			check.State = "pending"
@@ -67,14 +69,14 @@ func extensionRegistration(list, team, id, version, build string) ExtensionCheck
 	return check
 }
 
-func signedBundle(path, team string) (string, string) {
-	out, err := installerTool("/usr/bin/codesign", "-dv", "--verbose=4", path)
+func signedBundle(ctx context.Context, path, team string) (string, string) {
+	out, err := installerToolContext(ctx, "/usr/bin/codesign", "-dv", "--verbose=4", path)
 	if err != nil {
 		return "", ""
 	}
 	fields, err := parseCodeSignatureFields(out)
 	if err != nil || !ValidBundleID(fields["Identifier"]) || !developerIDTeamPattern.MatchString(fields["TeamIdentifier"]) ||
-		team != "" && fields["TeamIdentifier"] != team || verifyInstallerApp(path, fields["TeamIdentifier"]) != nil {
+		team != "" && fields["TeamIdentifier"] != team || verifyInstallerApp(ctx, path, fields["TeamIdentifier"]) != nil {
 		return "", ""
 	}
 	return fields["Identifier"], fields["TeamIdentifier"]
@@ -82,13 +84,13 @@ func signedBundle(path, team string) (string, string) {
 
 // Read the signed bundle at a process path, without assuming that the
 // registration already describes a running process during an update.
-func extensionIdentity(path, team string) diskIdentity {
-	id, _ := signedBundle(path, team)
+func extensionIdentity(ctx context.Context, path, team string) diskIdentity {
+	id, _ := signedBundle(ctx, path, team)
 	if id == "" {
 		return diskIdentity{}
 	}
 	var p struct{ CFBundleIdentifier, CFBundleShortVersionString, CFBundleVersion string }
-	data, err := installerTool("/usr/bin/plutil", "-convert", "json", "-o", "-", signedPlist(path))
+	data, err := installerToolContext(ctx, "/usr/bin/plutil", "-convert", "json", "-o", "-", signedPlist(path))
 	if err != nil || json.Unmarshal([]byte(data), &p) != nil || p.CFBundleIdentifier != id ||
 		!receiptVersion.MatchString(p.CFBundleShortVersionString) || !receiptVersion.MatchString(p.CFBundleVersion) {
 		return diskIdentity{}
@@ -129,9 +131,39 @@ func (c *ExtensionCheck) observeProcess(running diskIdentity) {
 	c.ProcessVersion, c.ProcessBuild = running.Version, running.Build
 }
 
-// InspectExtensions is local and read-only. An unregistered optional extension
+// ExtensionSnapshot shares one registration and process listing across an
+// inventory pass. A CLI-only inspection needs neither command.
+type ExtensionSnapshot struct {
+	loaded             bool
+	listing, processes string
+}
+
+func (s *ExtensionSnapshot) read(ctx context.Context) {
+	if s.loaded {
+		return
+	}
+	s.loaded = true
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	read := func(exe string, args ...string) string {
+		cmd := exec.CommandContext(ctx, exe, args...)
+		cmd.Env = []string{"LC_ALL=C", "PATH=/usr/bin:/bin"}
+		if out, err := cmd.Output(); err == nil {
+			return string(out)
+		}
+		return ""
+	}
+	s.listing = read("/usr/bin/systemextensionsctl", "list")
+	s.processes = read("/bin/ps", "-axo", "comm=")
+}
+
+func (c ExtensionCheck) NeedsReview() bool {
+	return c.State == "different" || c.State == "unknown" || c.Pending
+}
+
+// Inspect is local and read-only. An unregistered optional extension
 // is not itself a fault. Never run executables from an inspected bundle.
-func InspectExtensions(ctx context.Context, path, id, team string) []ExtensionCheck {
+func (s *ExtensionSnapshot) Inspect(ctx context.Context, path, id, team string) []ExtensionCheck {
 	if appOS != "darwin" || path == "" || !ValidBundleID(id) {
 		return nil
 	}
@@ -148,43 +180,31 @@ func InspectExtensions(ctx context.Context, path, id, team string) []ExtensionCh
 		return []ExtensionCheck{unknown}
 	}
 	var checks []ExtensionCheck
-	var listing, processes string
 	for _, entry := range entries {
 		if !strings.HasSuffix(entry.Name(), ".systemextension") && !strings.HasSuffix(entry.Name(), ".dext") {
 			continue
 		}
 		if len(checks) == 0 {
-			parentID, signer := signedBundle(path, team)
+			parentID, signer := signedBundle(ctx, path, team)
 			if parentID != id {
 				return []ExtensionCheck{unknown}
 			}
 			team = signer
-			ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-			cmd := exec.CommandContext(ctx, "/usr/bin/systemextensionsctl", "list")
-			cmd.Env = []string{"LC_ALL=C", "PATH=/usr/bin:/bin"}
-			if out, err := cmd.Output(); err == nil {
-				listing = string(out)
-			}
-			ps := exec.CommandContext(ctx, "/bin/ps", "-axo", "comm=")
-			ps.Env = cmd.Env
-			if out, err := ps.Output(); err == nil {
-				processes = string(out)
-			}
-			cancel()
+			s.read(ctx)
 		}
 		if !entry.IsDir() {
 			checks = append(checks, unknown)
 			continue
 		}
 		ext := filepath.Join(dir, entry.Name())
-		info := extensionIdentity(ext, team)
+		info := extensionIdentity(ctx, ext, team)
 		if info.ID == "" {
 			checks = append(checks, unknown)
 			continue
 		}
-		check := extensionRegistration(listing, team, info.ID, info.Version, info.Build)
-		for _, path := range processBundles(processes, entry.Name()) {
-			check.observeProcess(extensionIdentity(path, team))
+		check := extensionRegistration(s.listing, team, info.ID, info.Version, info.Build)
+		for _, path := range processBundles(s.processes, entry.Name()) {
+			check.observeProcess(extensionIdentity(ctx, path, team))
 		}
 		checks = append(checks, check)
 	}

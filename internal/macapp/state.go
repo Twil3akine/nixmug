@@ -222,7 +222,48 @@ func (rec Record) diskDigest() string {
 	return rec.BundleDigest
 }
 
+// Keep a record of the two most recent alternatives, excluding the archive
+// being restored. Copy entries so an aborted operation leaves state intact.
+func (rec Record) historyExcept(digest string) *Record {
+	head := rec
+	head.Previous = nil
+	for older := rec.Previous; older != nil; older = older.Previous {
+		if older.DMGSHA256 != digest {
+			second := *older
+			second.Previous = nil
+			head.Previous = &second
+			break
+		}
+	}
+	return &head
+}
+
+func (rec Record) archive(digest string) *Record {
+	for r := &rec; r != nil; r = r.Previous {
+		if r.DMGSHA256 == digest {
+			return r
+		}
+	}
+	return nil
+}
+
 func validateAppRecord(rec Record, roots, dest string) error {
+	seen := map[string]bool{}
+	for r := &rec; r != nil; r = r.Previous {
+		if len(seen) >= 3 || seen[r.DMGSHA256] || r.Name != rec.Name || r.BundleName != rec.BundleName ||
+			r.BundleID != rec.BundleID || r.InstalledPath != rec.InstalledPath || r.TeamID != rec.TeamID ||
+			(r.Placement == "external") != (rec.Placement == "external") {
+			return errors.New("inconsistent app recovery history")
+		}
+		seen[r.DMGSHA256] = true
+		if err := validateAppRelease(*r, dest); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateAppRelease(rec Record, dest string) error {
 	if rec.InstalledDigest != "" && (rec.Placement != "external" || rec.AdHoc || !sha256Hex.MatchString(rec.InstalledDigest) || !sha256Hex.MatchString(rec.BundleDigest)) {
 		return errors.New("invalid installed Cask digest")
 	}

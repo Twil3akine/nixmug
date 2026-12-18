@@ -38,15 +38,11 @@ func RemoveRecord(rec Record, move func() error) error {
 	if err := userdir.VerifyDirectory(roots, false); err != nil {
 		return err
 	}
-	releases := []Record{rec}
-	if rec.Previous != nil {
-		releases = append(releases, *rec.Previous)
+	if err := validateAppRecord(rec, roots, dest); err != nil {
+		return err
 	}
-	for _, r := range releases {
-		if r.Name != rec.Name || r.BundleID != rec.BundleID || validateAppRecord(r, roots, dest) != nil {
-			return errors.New("inconsistent app record or previous release")
-		}
-		if err := checkOwnedAppRoot(roots, r); err != nil {
+	for r := &rec; r != nil; r = r.Previous {
+		if err := checkOwnedAppRoot(roots, *r); err != nil {
 			return err
 		}
 	}
@@ -64,10 +60,23 @@ func RemoveRecord(rec Record, move func() error) error {
 		state.Apps[rec.Name] = rec
 		return errors.Join(err, writeAppState(path, state))
 	}
-	for _, r := range releases {
-		if err := removeOwnedAppRootChecked(roots, r); err != nil {
-			return fmt.Errorf("app moved to Trash, could not release archive root: %w", err)
-		}
+	if err := releaseAppRoots(roots, &rec, nil); err != nil {
+		return fmt.Errorf("app moved to Trash, could not release all archive roots: %w", err)
 	}
 	return nil
+}
+
+// Cleanup follows a committed state change. Try each expired root even
+// when another one changed ownership and has to stay in place.
+func releaseAppRoots(roots string, old, retained *Record) error {
+	var failures error
+	for r := old; r != nil; r = r.Previous {
+		if retained != nil && retained.archive(r.DMGSHA256) != nil {
+			continue
+		}
+		if err := removeOwnedAppRootChecked(roots, *r); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("%s %s: %w", r.Name, r.BundleVersion, err))
+		}
+	}
+	return failures
 }

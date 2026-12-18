@@ -26,16 +26,17 @@ type packageSpec struct {
 }
 
 type userConfig struct {
-	raw        []byte
-	env        map[string]string // non-nil only for a project
-	channel    string
-	packages   map[string]packageSpec
-	apps       map[string]string
-	installers map[string]macapp.Installer
-	providers  map[string]providerTarget
-	recovery   map[string]string
-	storeApps  map[string]string
-	services   map[string]string
+	raw                  []byte
+	env                  map[string]string // non-nil only for a project
+	channel              string
+	refreshAppsOnUpgrade bool
+	packages             map[string]packageSpec
+	apps                 map[string]string
+	installers           map[string]macapp.Installer
+	providers            map[string]providerTarget
+	recovery             map[string]string
+	storeApps            map[string]string
+	services             map[string]string
 }
 
 func configPath(paths userPaths) string {
@@ -192,6 +193,14 @@ func parseScopedConfig(data []byte, project bool) (*userConfig, error) {
 		}
 	}
 	for key, value := range tables["settings"] {
+		if key == "refresh_apps_on_upgrade" {
+			enabled, ok := value.(bool)
+			if !ok || project {
+				return nil, errors.New("settings.refresh_apps_on_upgrade must be true or false in the user config only")
+			}
+			cfg.refreshAppsOnUpgrade = enabled
+			continue
+		}
 		if key != "channel" {
 			return nil, fmt.Errorf("unknown setting %q", key)
 		}

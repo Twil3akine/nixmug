@@ -8,14 +8,14 @@ Use `mug version` or `nixmug version` to see the version and the first eight cha
 
 ## Install a release
 
-The [v0.5.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.5.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v0.6.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.6.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
 The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
 
 ```sh
-mkdir nixmug-v0.5.0 &&
-cd nixmug-v0.5.0 &&
-gh release download v0.5.0 --repo Twil3akine/nixmug
+mkdir nixmug-v0.6.0 &&
+cd nixmug-v0.6.0 &&
+gh release download v0.6.0 --repo Twil3akine/nixmug
 ```
 
 If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
@@ -202,7 +202,7 @@ A star follows the selected channel. Quote version numbers and dotted package na
 2. Run `mug setup` if Nix is missing. Run `mug sync` to install missing entries, repair broken links and apply version or channel edits. Unchanged requests keep their locked revisions. On a new Mac, an unpinned request resolves from the current channel.
 3. Use `mug upgrade` to fetch newer CLI versions. Removing a line never uninstalls a package. Use `mug remove NAME` to retire it.
 
-For example, change `nodejs = "22"` to `nodejs = "24"` and run `mug sync --dry-run`. Each change builds separately. The old command stays usable if the new build fails. Explicit edits can select an earlier release. `mug rollback nodejs` restores the previous request and output, including the channel. Each replacement uses the single rollback slot. Changes to the underlying package, alias identity or custom source require separate review.
+For example, change `nodejs = "22"` to `nodejs = "24"` and run `mug sync --dry-run`. Each change builds separately. The old command stays usable if the new build fails. Explicit edits can select an earlier release. `mug rollback nodejs` restores the previous request and output, including the channel. NixMug keeps the two most recent alternatives on this Mac. Changes to the underlying package, alias identity or custom source require separate review.
 
 With a config file, successful CLI installs, npm migrations, removals and new app registrations also update the corresponding entries. Use one assignment per line under a named section for automatic edits. NixMug checks that edits leave unrelated values intact. If the file changes during an edit, review it before retrying. Keep the file in a user-owned directory and avoid symlinks. Without a config file, the original lock-only workflow still works.
 
@@ -275,9 +275,22 @@ The first command checks for new versions. The second changes registered package
 
 New packages normally use `nixpkgs-unstable`. Records from `master` keep that branch for updates, sync, and rollback. A GitHub rate limit can trigger one `git ls-remote` lookup on the same branch. Git must be available for that fallback. A new nixpkgs revision can point to the same executable, in which case the CLI says the executable is unchanged.
 
-Each managed name can retain one previous distinct version. A failed upgrade, a rebuild of the same version, or `mug sync` preserves the previous version. Rollback swaps the two records. It uses the previous revision without looking up the newest one. If the old output is missing, NixMug tries to rebuild it and keeps the current version if the rebuild fails.
+NixMug retains up to two earlier CLI versions or requests locally. Inspect them with `mug list -v ripgrep`. `mug rollback ripgrep` selects generation 1, the most recent alternative. `mug rollback ripgrep --generation 2` selects the other saved version. Each rollback puts the displaced version in slot 1, so you can undo it. The same options work in a project. A failed upgrade or a rebuild of the same version preserves history. Rollback uses the saved revision without looking up the newest one. If the old output is missing, NixMug tries to rebuild it and keeps the current version if the rebuild fails.
 
 An upgrade skips a package if the candidate is older or NixMug cannot verify the version change. The current command and its rollback record stay in place. Other packages can still upgrade. The command exits with an error and shows how to retry the skipped packages.
+
+### Refresh app recovery after an upgrade
+
+`mug update` checks for changes. `mug sync --refresh-apps --dry-run` previews recovery work, and `mug sync --refresh-apps` verifies and saves eligible app copies and installer updates. The installed apps stay in place.
+
+To include the same recovery step after a successful `mug upgrade` or `mug upgrade --all`, add the following setting to the existing `[settings]` table of your [user configuration](#configuration). Leave it out to keep refresh manual.
+
+```toml
+[settings]
+refresh_apps_on_upgrade = true
+```
+
+Named package upgrades, external providers and projects skip this step. Refresh may download archives or save app copies and use additional disk space. A failed check keeps the affected recovery record, reports the problem and exits with an error. Completed CLI upgrades stay in effect. See [app history](apps.md#sync-and-restore) for retrieval and retention.
 
 ## Conflicts and npm migration
 

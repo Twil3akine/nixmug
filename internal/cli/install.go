@@ -174,7 +174,7 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 			newRecord.NixpkgsRef = ref
 		}
 		if replace {
-			newRecord.Previous = versionRecordFrom(old)
+			newRecord.Previous = cliHistory(old, newRecord)
 		}
 		if exists && old.Migration != nil {
 			newRecord.Migration = old.Migration
@@ -236,12 +236,8 @@ func installRequests(paths userPaths, state lockState, requests []installRequest
 		}
 		if replace {
 			fmt.Printf("✓ %s  ·  Restore with %s rollback %s\n", detail, paths.mug(), name)
-			if old.Previous != nil {
-				obsolete := packageRecordFromVersion(old, *old.Previous)
-				if err := forgetRoot(paths, obsolete.Root, obsolete.Output); err != nil {
-					reportRootCleanupFailure(paths, name, obsolete, err)
-					failed = true
-				}
+			if !releaseExpiredCLI(paths, name, old, newRecord) {
+				failed = true
 			}
 		} else if exists {
 			fmt.Printf("✓ %s  ·  Already installed\n", detail)

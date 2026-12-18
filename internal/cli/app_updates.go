@@ -18,7 +18,7 @@ import (
 
 type appChange struct {
 	name, path, oldVersion, oldBuild string
-	bundleID                         string
+	bundleID, savedPath              string
 	record                           *macapp.Record
 }
 
@@ -29,7 +29,7 @@ func appChanges(paths userPaths) (map[string]appChange, error) {
 	}
 	changes := make(map[string]appChange)
 	for path, rec := range records {
-		changes[rec.Name] = appChange{rec.Name, path, rec.BundleVersion, rec.BundleBuild, rec.BundleID, &rec}
+		changes[rec.Name] = appChange{name: rec.Name, path: path, oldVersion: rec.BundleVersion, oldBuild: rec.BundleBuild, bundleID: rec.BundleID, record: &rec}
 	}
 	if paths.config != nil {
 		store := backupStore(paths)
@@ -53,7 +53,7 @@ func appChanges(paths userPaths) (map[string]appChange, error) {
 				if _, exists := changes[name]; exists {
 					return nil, fmt.Errorf("duplicate app name %s", name)
 				}
-				changes[name] = appChange{name, snapshotLocation(paths, it), meta.Version, meta.Build, meta.ID, nil}
+				changes[name] = appChange{name: name, path: snapshotLocation(paths, it), oldVersion: meta.Version, oldBuild: meta.Build, bundleID: meta.ID, savedPath: path}
 			}
 		}
 	}
@@ -114,7 +114,7 @@ func appAdoptAll(args []string) int {
 		console.Error("Cannot read recovery records", err)
 		return 1
 	}
-	failed, changed, adopted := 0, 0, 0
+	failed, changed, adopted, eligible := 0, 0, 0, 0
 	for _, key := range sortedKeys(changes) {
 		ch := changes[key]
 		meta, err := readInventoryPlist(context.Background(), ch.path)
@@ -134,6 +134,14 @@ func appAdoptAll(args []string) int {
 			continue
 		}
 		if !apply {
+			if ch.record == nil {
+				if err := macapp.CheckSnapshotSigner(ch.savedPath, ch.path, ch.bundleID); err != nil {
+					console.Error("Kept "+ch.displayName(), err)
+					failed++
+					continue
+				}
+			}
+			eligible++
 			continue
 		}
 		if ch.record != nil {
@@ -148,9 +156,9 @@ func appAdoptAll(args []string) int {
 		}
 		adopted++
 	}
-	fmt.Printf("Checked %d apps. Changed %d, recorded %d, need attention %d.\n", len(changes), changed, adopted, failed)
+	fmt.Printf("Checked %d apps. Changed %d, completed %d, need attention %d.\n", len(changes), changed, adopted, failed)
 	candidates, pkgStatus := refreshInstallers(paths, nil, apply)
-	if !apply && (changed > 0 || candidates > 0) {
+	if !apply && (eligible > 0 || candidates > 0) {
 		fmt.Println("Preview only. Run mug sync --refresh-apps to verify and save matching releases.")
 	}
 	return exitCode(failed != 0 || pkgStatus != 0)

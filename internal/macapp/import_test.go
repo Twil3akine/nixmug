@@ -367,7 +367,7 @@ func TestRestoreExternalAppOnlyPrintsVerifiedDMGPath(t *testing.T) {
 	appRestorePin = func(_, _ string, got Record) (Record, error) { return got, nil }
 	appRestoreDMGVerifier = func(string, Distribution) error { return nil }
 	appCandidateInspector = func(string, Record) (string, string, error) { return rec.BundleCDHash, rec.BundleDigest, nil }
-	if code := restoreApp(rec.Name, false); code != 0 {
+	if code := restoreApp(rec.Name, 0); code != 0 {
 		t.Fatalf("restore exit=%d", code)
 	}
 	data, err := os.ReadFile(filepath.Join(f.path, "marker"))

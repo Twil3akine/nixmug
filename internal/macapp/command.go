@@ -27,8 +27,10 @@ func Run(args []string) int {
   mug app snapshot NAME PATH [--store OUTPUT] [--apply]
                                       Keep a local copy or a matching Nix output
   mug app sync [NAME]                 Check apps and restore missing managed copies
-  mug app restore NAME --to NEW_DIR   Restore a saved local copy separately
-  mug app restore NAME [--previous]    Verify a record or restore the previous version
+  mug app restore NAME [--generation N] --to NEW_DIR
+                                      Restore a saved local copy separately
+  mug app restore NAME [--previous | --generation N]
+                                      Verify or restore a saved release
 
 Import leaves the app in place and verifies its contents against a matching DMG or ZIP.
 Use --from with cask:TOKEN, catalog:NAME, a local archive, or an HTTPS URL.
@@ -67,10 +69,10 @@ feed. Without a feed it can check a direct versioned URL or --from archive.`)
 		}
 		return importApp(args[1], source)
 	case "restore":
-		if (len(args) != 2 && len(args) != 3) || !validAppName(args[1]) || (len(args) == 3 && args[2] != "--previous") {
-			return console.UsageError("app restore requires an app name and optional --previous")
+		if len(args) < 2 || !validAppName(args[1]) || console.RestoreGeneration(args[2:]) < 0 {
+			return console.UsageError("app restore requires an app name and optional --previous or --generation 1 or 2")
 		}
-		return restoreApp(args[1], len(args) == 3)
+		return restoreApp(args[1], console.RestoreGeneration(args[2:]))
 	case "sync":
 		if len(args) > 2 || len(args) == 2 && !validAppName(args[1]) {
 			return console.UsageError("app sync accepts no target or one app name")

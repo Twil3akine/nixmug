@@ -489,14 +489,10 @@ func adoptRelease(name, source string, expected *Record) int {
 		return 1
 	}
 	var pinned Record
-	reusing := old.Previous != nil && old.Previous.DMGSHA256 == dynamic.DMGSHA256
+	retained := old.archive(dynamic.DMGSHA256)
+	reusing := retained != nil
 	if reusing {
-		previous := *old.Previous
-		if previous.Name != old.Name || previous.BundleID != old.BundleID || previous.BundleName != old.BundleName || previous.InstalledPath != old.InstalledPath || previous.Previous != nil || validateAppRecord(previous, roots, dest) != nil {
-			fmt.Fprintln(os.Stderr, "cannot verify the previous restore record. No changes were made.")
-			return 1
-		}
-		pinned, err = appRestorePin(dir, roots, previous)
+		pinned, err = appRestorePin(dir, roots, *retained)
 	} else {
 		pinned, err = appPinDistribution(dir, roots, dynamic, tmpPath)
 	}
@@ -506,7 +502,7 @@ func adoptRelease(name, source string, expected *Record) int {
 	}
 	committed := false
 	defer func() {
-		if !committed && (!reusing || pinned.StorePath != old.Previous.StorePath) {
+		if !committed && (!reusing || pinned.StorePath != retained.StorePath) {
 			removeOwnedAppRoot(roots, pinned)
 		}
 	}()
@@ -529,11 +525,19 @@ func adoptRelease(name, source string, expected *Record) int {
 	pinned.InstalledPath, pinned.Placement, pinned.BundleCDHash = old.InstalledPath, old.Placement, diskHash
 	pinned.BundleDigest = candidateDigest
 	pinned.SignatureSubject = newRec.SignatureSubject
+	// The new archive has its own validation rules. Keep the original
+	// registration without attributing new bytes to stale Cask metadata.
+	pinned.SourceKind, pinned.SourceToken = newRec.SourceKind, old.SourceToken
+	if old.SourceKind == "catalog" || old.SourceCatalog == "personal" {
+		pinned.SourceCatalog = "personal"
+	}
 	pinned.SparkleRequireSignedFeed = newRec.SparkleRequireSignedFeed
 	pinned.extraFields = old.extraFields
-	previous := old
-	previous.Previous = nil
-	pinned.Previous = &previous
+	pinned.Previous = old.historyExcept(pinned.DMGSHA256)
+	if err := validateAppRecord(pinned, roots, dest); err != nil {
+		console.Error("Kept the previous app history", err)
+		return 1
+	}
 	state.Apps[name] = pinned
 	if err := appStateWriter(statePath, state); err != nil {
 		state.Apps[name] = old
@@ -541,8 +545,9 @@ func adoptRelease(name, source string, expected *Record) int {
 		return 1
 	}
 	committed = true
-	if old.Previous != nil && !reusing && old.Previous.DMGSHA256 != old.DMGSHA256 {
-		removeOwnedAppRoot(roots, *old.Previous)
+	if err := releaseAppRoots(roots, &old, &pinned); err != nil {
+		console.Error("Saved the new restore version but could not release all expired archives", err)
+		return 1
 	}
 	if running.Found {
 		fmt.Printf("adopted %s %s as the restore version. Running process (PID %d) continues with its current code, launches from now on use the on-disk version.\n", name, diskIdentity.Version, running.PID)

@@ -135,3 +135,25 @@ func TestPackageAndCommandTargetTheSameRecord(t *testing.T) {
 		t.Fatal("incorrect removal")
 	}
 }
+
+func TestPreviewAndBackupQueriesDoNotInitializeUserState(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	for _, args := range [][]string{
+		{"backup", "list"}, {"backup", "verify"}, {"backup", "prune", "--keep", "1"},
+		{"import", "ripgrep"}, {"migrate", "--brew", "--recover", "demo"},
+	} {
+		h.invoke(t, dir, args...)
+		if _, err := os.Lstat(filepath.Join(h.home, ".local")); !os.IsNotExist(err) {
+			t.Fatalf("%v initialized user state", args)
+		}
+	}
+	for _, args := range [][]string{{"backup", "create", "--bad"}, {"backup", "prune", "--keep", "0", "--apply"}, {"backup", "restore", "demo", "--to", "--apply"}} {
+		if code, _, _ := h.invoke(t, dir, args...); code != 2 {
+			t.Errorf("bad arguments: %v exit %d", args, code)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(h.home, ".local")); !os.IsNotExist(err) {
+		t.Fatal("invalid usage created state")
+	}
+}

@@ -25,13 +25,15 @@ asset=nixmug-darwin-arm64
 export MACOSX_DEPLOYMENT_TARGET=13.0
 export CGO_CFLAGS="-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
 export CGO_LDFLAGS="-O2 -g -mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
-# Keep VCS metadata so a test build between tags still reports "untagged".
+# Require an exact tag for distribution. The offline installer test explicitly disables VCS metadata.
 CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 GOWORK=off go build -trimpath -o "$out/$asset" .
 codesign --verify "$out/$asset"
-case $("$out/$asset" version) in
-  "NixMug $version"|"NixMug $version ("*) ;;
-  *) echo 'Unexpected release version.' >&2; exit 1 ;;
-esac
+actual=$("$out/$asset" version)
+if [ "$actual" != "NixMug $version" ] || [ "${GOFLAGS:-}" != "-buildvcs=false" ]; then
+  revision=$(git rev-parse --short=8 HEAD | cut -c 1-8)
+  [ "$actual" = "NixMug $version ($revision)" ] && [ "$(git rev-parse "$version^{commit}")" = "$(git rev-parse HEAD)" ] ||
+    { echo "Expected a clean checkout tagged $version." >&2; exit 1; }
+fi
 cd "$out"
 digest=$(shasum -a 256 < "$asset")
 sed -e "s/^release_tag=''$/release_tag='$version'/" \

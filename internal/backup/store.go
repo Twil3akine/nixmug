@@ -195,7 +195,14 @@ func copyItem(it Item, src, dst string) error {
 		if it.nixBundle() {
 			return it.copyNixBundle(dst)
 		}
-		if err := exec.Command("/bin/cp", "-cpR", src, dst).Run(); err != nil {
+		// Clones are local to a volume. Use an ordinary copy when the
+		// destination is another disk, including an external transfer.
+		flags := "-pR"
+		var source, dest syscall.Stat_t
+		if syscall.Stat(src, &source) == nil && syscall.Stat(filepath.Dir(dst), &dest) == nil && source.Dev == dest.Dev {
+			flags = "-cpR"
+		}
+		if err := exec.Command("/bin/cp", flags, src, dst).Run(); err != nil {
 			return fmt.Errorf("copy application: %w", err)
 		}
 	case "file":

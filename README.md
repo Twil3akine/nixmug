@@ -1,7 +1,7 @@
 # ![NixMug](docs/assets/banner.png)
 
 <p align="center">
-  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.5.0"><img alt="Release v0.5.0" src="https://img.shields.io/badge/release-v0.5.0-2563EB?style=flat&amp;labelColor=152747"></a>
+  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.6.0"><img alt="Release v0.6.0" src="https://img.shields.io/badge/release-v0.6.0-2563EB?style=flat&amp;labelColor=152747"></a>
   <a href="go.mod"><img alt="Go 1.22+" src="https://img.shields.io/badge/Go-1.22%2B-007D9C?style=flat&amp;labelColor=152747"></a>
   <a href="#quick-start"><img alt="macOS 13+ on Apple Silicon" src="https://img.shields.io/badge/macOS-13%2B_arm64-2362D3?style=flat&amp;labelColor=152747"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-B94D09?style=flat&amp;labelColor=152747"></a>
@@ -106,11 +106,13 @@ For a **Local copy**, run `mug backup verify example`. To recover it in a new di
 | --- | --- |
 | `mug update` | Check for updates across your Mac. Nothing is installed. |
 | `mug upgrade rg fd` | Update the selected CLI tools. Exact pins stay put. |
-| `mug rollback rg` | Switch back to the previous recorded CLI version, when available. |
+| `mug rollback rg` | Switch back to the previous CLI version. Use `mug list -v rg` to see both saved generations. |
 | `mug sync --refresh-apps --dry-run` | Preview new recovery records after apps update themselves. |
 | `mug remove fd --dry-run` | Preview removal on v0.4.0 or later. |
 | `mug remove fd` | Remove the managed tool and its commands. |
 | `mug remove example` | Move a [verified managed app](docs/apps.md#remove-a-mac-app) to the Trash and unregister it. Settings and documents stay in place. |
+
+When an app updates itself, `mug sync --refresh-apps --dry-run` shows which recovery records need attention. [Optionally refresh them after a full CLI upgrade](docs/cli.md#refresh-app-recovery-after-an-upgrade).
 
 Use `mug help COMMAND` for options. To update NixMug itself, rerun the release installer. Your records stay in place.
 

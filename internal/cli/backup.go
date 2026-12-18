@@ -34,31 +34,51 @@ func backupCommand(args []string) int {
 		fmt.Println(backupHelp)
 		return 0
 	}
+	keep := 0
+	apply := false
+	switch {
+	case (args[0] == "create" || args[0] == "list") && len(args) == 1:
+		apply = args[0] == "create"
+	case args[0] == "verify" && (len(args) == 1 || len(args) == 2 && userdir.ValidName(args[1])):
+	case args[0] == "restore" && (len(args) == 4 || len(args) == 6 && args[4] == "--generation" && backup.ValidID(args[5])) &&
+		userdir.ValidName(args[1]) && args[2] == "--to" && args[3] != "" && !strings.HasPrefix(args[3], "-"):
+	case args[0] == "prune" && (len(args) == 3 || len(args) == 4 && args[3] == "--apply") && args[1] == "--keep":
+		var err error
+		keep, err = strconv.Atoi(args[2])
+		if err != nil || keep < 1 {
+			return console.UsageError("use --keep with a positive number")
+		}
+		apply = len(args) == 4
+	default:
+		return console.UsageError(backupHelp)
+	}
 	paths, err := pathsForUser()
 	if err != nil {
 		console.Error("Cannot locate backups", err)
 		return 1
 	}
-	unlock, err := lockUser(paths)
-	if err != nil {
-		console.Error("Cannot lock backups", err)
-		return 1
+	if apply {
+		unlock, err := lockUser(paths)
+		if err != nil {
+			console.Error("Cannot lock backups", err)
+			return 1
+		}
+		defer unlock()
 	}
-	defer unlock()
 	paths.config, err = readConfig(paths)
 	// An invalid config must not prevent recovery of an earlier one.
 	if err != nil && args[0] != "list" && args[0] != "restore" {
 		console.Error("Cannot read config.toml", err)
 		return 1
 	}
-	if err := runBackup(paths, args); err != nil {
+	if err := runBackup(paths, args, keep, apply); err != nil {
 		console.Error("Backup", err)
 		return 1
 	}
 	return 0
 }
 
-func runBackup(paths userPaths, args []string) error {
+func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 	store := backupStore(paths)
 	active := map[string]string{}
 	if paths.config != nil {
@@ -66,9 +86,6 @@ func runBackup(paths userPaths, args []string) error {
 	}
 	switch args[0] {
 	case "create":
-		if len(args) != 1 {
-			return errors.New(backupHelp)
-		}
 		id, err := saveConfigBackup(paths)
 		if err == nil {
 			fmt.Println("Saved a configuration backup.")
@@ -76,14 +93,6 @@ func runBackup(paths userPaths, args []string) error {
 		}
 		return err
 	case "prune":
-		apply := len(args) == 4 && args[3] == "--apply"
-		if (len(args) != 3 && !apply) || args[1] != "--keep" {
-			return errors.New(backupHelp)
-		}
-		keep, err := strconv.Atoi(args[2])
-		if err != nil || keep < 1 {
-			return errors.New("use --keep with a positive number")
-		}
 		removed, err := store.Prune(keep, active, apply)
 		if err != nil {
 			return err
@@ -98,15 +107,12 @@ func runBackup(paths userPaths, args []string) error {
 		}
 		fmt.Printf("%s %d generations. Configured recovery copies are protected.\n", action, len(removed))
 		return nil
-	case "list", "restore", "verify":
-	default:
-		return errors.New(backupHelp)
 	}
 	versions, err := store.History()
 	if err != nil {
 		return err
 	}
-	if args[0] == "list" && len(args) == 1 {
+	if args[0] == "list" {
 		for _, v := range versions {
 			mark := ""
 			if active[v.Name] == v.ID {
@@ -122,7 +128,7 @@ func runBackup(paths userPaths, args []string) error {
 		}
 		return nil
 	}
-	if args[0] == "verify" && len(args) <= 2 {
+	if args[0] == "verify" {
 		checked, verified := 0, 0
 		var failures error
 		for _, v := range versions {
@@ -159,14 +165,8 @@ func runBackup(paths userPaths, args []string) error {
 		}
 		return failures
 	}
-	if args[0] != "restore" || (len(args) != 4 && len(args) != 6) || args[2] != "--to" {
-		return errors.New(backupHelp)
-	}
 	id := active[args[1]]
 	if len(args) == 6 {
-		if args[4] != "--generation" || !backup.ValidID(args[5]) {
-			return errors.New(backupHelp)
-		}
 		id = args[5]
 	}
 	for _, v := range versions {

@@ -42,31 +42,36 @@ func parseStoreApps(table map[string]any) (map[string]string, error) {
 
 // A receipt identifies a candidate for Store management. Entitlement is
 // checked by Apple, never inferred from a local file.
-func storeInventory(items []inventoryItem, declared map[string]string) []inventoryItem {
-	seen := map[string]bool{}
+// Only Store commands screen undeclared apps for possible import.
+func storeInventory(items []inventoryItem, declared map[string]string, includeUnmanaged bool) []inventoryItem {
+	counts := map[string]int{}
+	for _, it := range items {
+		if it.Kind == "app" && it.BundleID != "" {
+			counts[it.BundleID]++
+		}
+	}
 	for i := range items {
 		it := &items[i]
 		if it.Kind != "app" {
 			continue
 		}
-		name, ok := declared[it.BundleID]
-		if !ok {
+		name, declaredApp := declared[it.BundleID]
+		if !declaredApp && (!includeUnmanaged || it.Source != "app-store") {
 			continue
 		}
-		seen[it.BundleID] = true
-		if it.Source != "app-store" {
-			it.Notes = append(it.Notes, "App Store declaration conflicts with another source")
-			it.Duplicate = true
-			continue
+		it.Managed = declaredApp
+		if it.Source != "app-store" || counts[it.BundleID] != 1 || it.Status == "unknown" || it.Version == "" {
+			it.Status, it.Next = "conflict", "Check the App Store installation and any other copies"
+			it.Duplicate = it.Source != "app-store" || counts[it.BundleID] > 1
+		} else if declaredApp {
+			it.Next = "Preview with mug store upgrade " + it.BundleID
 		}
-		it.Managed = true
-		it.Next = "Preview with mug store upgrade " + it.BundleID
-		if name != it.Name {
+		if declaredApp && name != it.Name {
 			it.Aliases = append(it.Aliases, name)
 		}
 	}
 	for _, id := range sortedKeys(declared) {
-		if !seen[id] {
+		if counts[id] == 0 {
 			missing := inventoryItem{Kind: "app", Source: "app-store", Name: declared[id], BundleID: id, Status: "missing", Managed: true, Next: "Preview with mug store sync " + id}
 			for _, it := range items {
 				if it.Kind == "app" && strings.EqualFold(filepath.Base(it.Path), declared[id]+".app") {
@@ -80,27 +85,20 @@ func storeInventory(items []inventoryItem, declared map[string]string) []invento
 }
 
 func storeApps(paths userPaths) ([]inventoryItem, error) {
-	items, warnings := collectInstalledApps(context.Background(), paths, nil)
+	return storeAppsContext(context.Background(), paths)
+}
+
+func storeAppsContext(ctx context.Context, paths userPaths) ([]inventoryItem, error) {
+	items, warnings := collectInstalledApps(ctx, paths, nil)
 	if len(warnings) > 0 {
 		return nil, errors.New(strings.Join(warnings, ", "))
 	}
-	items = storeInventory(items, paths.config.storeApps)
-	counts := map[string]int{}
-	for _, it := range items {
-		if it.BundleID != "" {
-			counts[it.BundleID]++
-		}
-	}
+	items = storeInventory(items, paths.config.storeApps, true)
 	var apps []inventoryItem
 	for _, it := range items {
-		if it.Source != "app-store" && paths.config.storeApps[it.BundleID] == "" {
-			continue
+		if it.Kind == "app" && (it.Source == "app-store" || paths.config.storeApps[it.BundleID] != "") {
+			apps = append(apps, it)
 		}
-		if counts[it.BundleID] != 1 || it.Source != "app-store" || it.Status == "unknown" || it.Status != "missing" && it.Version == "" {
-			it.Status = "conflict"
-			it.Managed = paths.config.storeApps[it.BundleID] != ""
-		}
-		apps = append(apps, it)
 	}
 	return apps, nil
 }

@@ -96,7 +96,7 @@ Manage CLI tools
   mug import NAME --flake REF#ATTR      Match a custom flake output, add --apply to pin
   mug import NAME --store PATH          Pin an existing store output with --apply
   mug upgrade [NAME... | --all]         Update managed CLI tools, except pins
-  mug rollback NAME                     Switch to the previous recorded version
+  mug rollback NAME [--generation N]    Restore a saved version (1 or 2)
   mug sync [--dry-run]                  Preview or apply config.toml and repair commands
   mug sync --recover [NAME...]          Verify surviving links, add --apply to recover
   mug export --dry-run | DIRECTORY      Plan or save a private transfer for another Mac
@@ -158,4 +158,23 @@ func UsageError(message string) int {
 // ShellQuote quotes one argument for display in a shell command.
 func ShellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+// RestoreGeneration returns 0 for the current copy, 1 or 2 for saved
+// versions and -1 for unsupported arguments. Validate before any mutation.
+func RestoreGeneration(args []string) int {
+	switch {
+	case len(args) == 0:
+		return 0
+	case len(args) == 1 && args[0] == "--previous":
+		return 1
+	case len(args) == 2 && args[0] == "--generation":
+		switch args[1] {
+		case "1":
+			return 1
+		case "2":
+			return 2
+		}
+	}
+	return -1
 }

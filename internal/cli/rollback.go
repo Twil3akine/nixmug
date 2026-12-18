@@ -19,6 +19,7 @@ func versionRecordFrom(record packageRecord) *packageVersionRecord {
 func packageRecordFromVersion(current packageRecord, version packageVersionRecord) packageRecord {
 	current.Revision, current.NixpkgsRef, current.Root, current.Output = version.Revision, version.NixpkgsRef, version.Root, version.Output
 	current.Commands = append([]string(nil), version.Commands...)
+	current.Previous = nil
 	current.Attribute, current.VersionSpec = version.Attribute, version.VersionSpec
 	current.ResolvedVersion, current.MainProgram = version.ResolvedVersion, version.MainProgram
 	return current
@@ -31,16 +32,58 @@ func samePackageVersion(a, b packageRecord) bool {
 	return a.Output == b.Output
 }
 
-func rollbackPackage(name string) int {
+// Keep two prior versions. A rollback returns the displaced version to the
+// first slot and keeps the other available version without linking a cycle.
+func cliHistory(current, next packageRecord) *packageVersionRecord {
+	head := versionRecordFrom(current)
+	for older := current.Previous; older != nil; older = older.Previous {
+		// Re-upgrading after rollback can recreate a retained output under
+		// another root. Keep a distinct version or configuration in slot two.
+		candidate := packageRecordFromVersion(current, *older)
+		if candidate.Root == next.Root || candidate.Output == next.Output && candidate.VersionSpec == next.VersionSpec &&
+			packageNixpkgsRef(candidate) == packageNixpkgsRef(next) {
+			continue
+		}
+		head.Previous = versionRecordFrom(candidate)
+		break
+	}
+	return head
+}
+
+func releaseExpiredCLI(paths userPaths, name string, old, next packageRecord) bool {
+	kept := next.Previous.Previous
+	for v := old.Previous; v != nil; v = v.Previous {
+		if v.Root == next.Root || kept != nil && v.Root == kept.Root {
+			continue
+		}
+		if err := forgetRoot(paths, v.Root, v.Output); err != nil {
+			reportRootCleanupFailure(paths, name, packageRecordFromVersion(old, *v), err)
+			return false
+		}
+	}
+	return true
+}
+
+func rollbackGeneration(args []string) int {
+	if len(args) == 0 || !validTarget(args[0]) {
+		return -1
+	}
+	if len(args) == 1 {
+		return 1
+	}
+	return console.RestoreGeneration(args[1:])
+}
+
+func rollbackPackage(name string, generation int) int {
 	paths, unlock, state, code := beginMutation()
 	if code != 0 {
 		return code
 	}
 	defer unlock()
-	return rollbackSelected(paths, state, name)
+	return rollbackSelected(paths, state, name, generation)
 }
 
-func rollbackSelected(paths userPaths, state lockState, name string) int {
+func rollbackSelected(paths userPaths, state lockState, name string, generation int) int {
 	targets, err := resolvePackages(state, []string{name})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -57,7 +100,15 @@ func rollbackSelected(paths userPaths, state lockState, name string) int {
 		reportRootFailure(name, err)
 		return 1
 	}
-	previous := packageRecordFromVersion(current, *current.Previous)
+	target := current.Previous
+	if generation == 2 {
+		target = target.Previous
+		if target == nil {
+			fmt.Fprintln(os.Stderr, "No second generation is available. Check the saved versions with list -v.")
+			return 1
+		}
+	}
+	previous := packageRecordFromVersion(current, *target)
 	nextConfig, err := rollbackConfig(paths.config, name, current, previous)
 	if err != nil {
 		console.Error("Restore canceled for "+name, err)
@@ -105,7 +156,7 @@ func rollbackSelected(paths userPaths, state lockState, name string) int {
 			return 1
 		}
 	}
-	previous.Previous = versionRecordFrom(current)
+	previous.Previous = cliHistory(current, previous)
 	rollback, err := applyPackageLinks(paths, name, &current, previous, false)
 	if err != nil {
 		if createdRoot {

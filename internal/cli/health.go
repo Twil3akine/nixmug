@@ -141,7 +141,9 @@ func (r *healthReport) inspectInventory(items []inventoryItem, cfg *userConfig, 
 		}
 		name, detail := it.displayName(detailed), it.nextStep(detailed)
 		for _, check := range it.Extensions {
-			if check.State == "different" {
+			if check.Bundled == "" {
+				r.Issues = append(r.Issues, name+" · "+extensionSummary(check))
+			} else if check.NeedsReview() {
 				r.Review = append(r.Review, name+" · "+extensionSummary(check))
 			}
 		}

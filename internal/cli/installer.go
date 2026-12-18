@@ -16,7 +16,7 @@ func parseInstallers(table map[string]any) (map[string]macapp.Installer, error) 
 	installers := make(map[string]macapp.Installer)
 	claimed := map[string]bool{}
 	for name, raw := range table {
-		rec, err := parseInstaller(name, raw, true)
+		rec, err := parseInstaller(name, raw, 2)
 		if err != nil {
 			return nil, err
 		}
@@ -31,7 +31,7 @@ func parseInstallers(table map[string]any) (map[string]macapp.Installer, error) 
 	return installers, nil
 }
 
-func parseInstaller(name string, raw any, allowPrevious bool) (macapp.Installer, error) {
+func parseInstaller(name string, raw any, remaining int) (macapp.Installer, error) {
 	var rec macapp.Installer
 	values, ok := raw.(map[string]any)
 	if !ok {
@@ -55,9 +55,9 @@ func parseInstaller(name string, raw any, allowPrevious bool) (macapp.Installer,
 			return rec, errors.New("expected both app and cdhash for a signed app match")
 		}
 	}
-	if v, has := values["previous"]; has && allowPrevious {
+	if v, has := values["previous"]; has && remaining > 0 {
 		fields++
-		previous, err := parseInstaller(name, v, false)
+		previous, err := parseInstaller(name, v, remaining-1)
 		if err != nil {
 			return rec, err
 		}
@@ -110,11 +110,12 @@ func installerCommand(args []string) int {
   mug pkg import FILE.pkg [--match-app] [--apply]
                                      Save recovery media for an installed app
   mug pkg adopt FILE.pkg [--match-app] [--apply]
-                                     Verify an update and retain one previous PKG
+                                     Verify an update and keep two earlier PKGs
   mug pkg track ID URL [--apply]     Verify a publisher URL containing {version}
   mug pkg fetch (--all | ID...) [--apply]
                                      Retrieve recovery PKGs for updated apps
-  mug pkg restore ID [--previous]    Verify the saved package and print its path
+  mug pkg restore ID [--previous | --generation N]
+                                     Verify a saved PKG and print its path
   mug pkg install FILE.pkg           Review before opening macOS Installer
 
 Use --match-app to compare signed code if an in-app update left an older receipt.
@@ -150,7 +151,7 @@ system files and services. macOS handles authorization and installation.`)
 		}
 		return 0
 	}
-	if !(args[0] == "list" && len(args) == 1 || args[0] == "restore" && (len(args) == 2 || len(args) == 3 && args[2] == "--previous")) {
+	if !(args[0] == "list" && len(args) == 1 || args[0] == "restore" && len(args) >= 2 && console.RestoreGeneration(args[2:]) >= 0) {
 		return console.UsageError("see mug pkg help")
 	}
 	paths, err := pathsForUser()
@@ -171,6 +172,11 @@ system files and services. macOS handles authorization and installation.`)
 			rec := records[name]
 			if console.Verbose && rec.Source != "" {
 				fmt.Printf("  Publisher  %s  %s\n", name, rec.Source)
+			}
+			if console.Verbose {
+				for older, n := rec.Previous, 1; older != nil; older, n = older.Previous, n+1 {
+					fmt.Printf("  Generation %d  %s  ·  mug pkg restore %s --generation %d\n", n, older.Receipts[name], name, n)
+				}
 			}
 			if err := installerStatus(paths, rec); err != nil {
 				console.Error(name, err)
@@ -194,7 +200,7 @@ system files and services. macOS handles authorization and installation.`)
 	if !ok {
 		return console.UsageError("unknown installer ID. See mug pkg list")
 	}
-	if len(args) == 3 {
+	for i := console.RestoreGeneration(args[2:]); i > 0; i-- {
 		if rec.Previous == nil {
 			return console.UsageError("no previous recovery package")
 		}
@@ -307,7 +313,11 @@ func prepareSelectedInstaller(action, source string, apply, match bool, expected
 			fmt.Println("Track the signed app using the existing recovery package.")
 		} else {
 			prior := old
-			prior.Previous = nil
+			if old.Previous != nil {
+				second := *old.Previous
+				second.Previous = nil
+				prior.Previous = &second
+			}
 			rec.Previous = &prior
 			if !rec.Valid(name) {
 				return errors.New("expected the same installer and a newer release with no component downgrade. Keep --match-app for signed app records")
@@ -343,9 +353,9 @@ func prepareSelectedInstaller(action, source string, apply, match bool, expected
 		return errors.Join(err, undo())
 	}
 	fmt.Printf("Saved recovery package %s. No software was installed.\n", name)
-	if !sameFile && old.Previous != nil && !installerReferenced(next.installers, old.Previous.SHA256) {
-		if err := old.Previous.Release(paths.StateDir); err != nil {
-			console.Error("Kept older installer root for review", err)
+	if !sameFile && old.Previous != nil && old.Previous.Previous != nil && !installerReferenced(next.installers, old.Previous.Previous.SHA256) {
+		if err := old.Previous.Previous.Release(paths.StateDir); err != nil {
+			return fmt.Errorf("saved the new recovery package but could not release the expired archive: %w", err)
 		}
 	}
 	return nil
@@ -353,8 +363,10 @@ func prepareSelectedInstaller(action, source string, apply, match bool, expected
 
 func installerReferenced(records map[string]macapp.Installer, digest string) bool {
 	for _, r := range records {
-		if r.SHA256 == digest || r.Previous != nil && r.Previous.SHA256 == digest {
-			return true
+		for entry := &r; entry != nil; entry = entry.Previous {
+			if entry.SHA256 == digest {
+				return true
+			}
 		}
 	}
 	return false

@@ -19,7 +19,7 @@ const projectHelp = `Usage: mug --project DIRECTORY COMMAND
   list [NAME...]               List local project tools
   update [NAME...]             Check these packages for updates
   upgrade [NAME...]            Upgrade and update the shared lock
-  rollback NAME                Restore the last version and request
+  rollback NAME [--generation N]  Restore a saved version and request
   remove NAME... [--dry-run]   Preview or remove project tools
   sync [--dry-run]             Reproduce nixmug.toml and nixmug.lock
   doctor                       Check project files and commands
@@ -52,7 +52,7 @@ func projectCommand(args []string) int {
 			return console.UsageError(projectHelp)
 		}
 	case "rollback":
-		if len(rest) != 1 || !validTarget(rest[0]) {
+		if rollbackGeneration(rest) < 1 {
 			return console.UsageError(projectHelp)
 		}
 	default:
@@ -136,7 +136,7 @@ func projectCommand(args []string) int {
 		}
 		return upgradeSelected(paths, state, valid, false)
 	case "rollback":
-		return rollbackSelected(paths, state, rest[0])
+		return rollbackSelected(paths, state, rest[0], rollbackGeneration(rest))
 	case "trust":
 		return setProjectTrust(paths, true)
 	case "run":
@@ -147,9 +147,13 @@ func projectCommand(args []string) int {
 
 func checkProjectLinks(paths userPaths, state lockState) error {
 	for _, rec := range state.Packages {
-		if rec.Migration != nil || rec.Source != "" || !storePathPattern.MatchString(rec.Output) ||
-			rec.Previous != nil && !storePathPattern.MatchString(rec.Previous.Output) {
+		if rec.Migration != nil || rec.Source != "" || !storePathPattern.MatchString(rec.Output) {
 			return errors.New("unexpected user or migration record in project")
+		}
+		for v := rec.Previous; v != nil; v = v.Previous {
+			if !storePathPattern.MatchString(v.Output) {
+				return errors.New("unexpected previous output in project")
+			}
 		}
 	}
 	entries, err := os.ReadDir(paths.BinDir)
@@ -201,6 +205,11 @@ func projectList(paths userPaths, state lockState, args []string, update bool) i
 		} else {
 			request := packageRecordPackageName(item.Name, rec) + rec.VersionSpec
 			fmt.Fprintf(table, "%s\t%s\t%s\n", request, rec.listVersion(), commandSummary(item.Name, rec))
+			if console.Verbose {
+				for v, n := rec.Previous, 1; v != nil; v, n = v.Previous, n+1 {
+					fmt.Fprintf(table, "  Generation %d\t%s\t%s rollback %s --generation %d\n", n, packageRecordFromVersion(rec, *v).listVersion(), paths.mug(), item.Name, n)
+				}
+			}
 		}
 	}
 	table.Flush()

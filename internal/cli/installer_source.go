@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -113,7 +114,7 @@ func refreshInstallers(paths userPaths, names []string, apply bool) (int, int) {
 	for _, name := range names {
 		changed, err := fetchChangedInstaller(paths, name, records[name], apply)
 		if err != nil {
-			console.Error("Kept "+name, err)
+			console.Error("Check "+name, err)
 			failed++
 		} else if changed {
 			candidates++
@@ -122,7 +123,7 @@ func refreshInstallers(paths userPaths, names []string, apply bool) (int, int) {
 	if len(names) > 0 {
 		label := "To verify"
 		if apply {
-			label = "Recorded"
+			label = "Completed"
 		}
 		fmt.Printf("Checked %d tracked installers. %s %d, need attention %d.\n", len(names), label, candidates, failed)
 	}
@@ -133,8 +134,8 @@ func fetchChangedInstaller(paths userPaths, name string, rec macapp.Installer, a
 	if _, err := rec.StorePath(paths.StateDir); err != nil {
 		return false, err
 	}
-	if rec.CheckInstalled() == nil {
-		return false, nil
+	if verified, err := rec.InspectInstalled(context.Background()); !verified || err == nil {
+		return false, err
 	}
 	version, err := rec.InstalledVersion(name)
 	if err != nil {

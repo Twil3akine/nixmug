@@ -78,7 +78,7 @@ func completeTargets(paths userPaths, kind string) int {
 			}
 		}
 		cfg, err := readConfig(paths)
-		if err == nil && cfg != nil {
+		if kind != "archives" && err == nil && cfg != nil {
 			for name, id := range cfg.recovery {
 				g, err := backupStore(paths).Load(name, id)
 				if err != nil {

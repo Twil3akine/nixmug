@@ -166,7 +166,7 @@ func recoverBrew(args []string) int {
 	if len(args) < 1 || len(args) > 2 || len(args) == 2 && args[1] != "--apply" || !cask.ValidToken(args[0]) {
 		return console.UsageError("mug migrate --brew --recover TOKEN [--apply]")
 	}
-	paths, unlock, _, code := beginMutation()
+	paths, unlock, _, code := openPackages(len(args) != 2)
 	if code != 0 {
 		return code
 	}
