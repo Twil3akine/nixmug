@@ -2,6 +2,16 @@
 
 Complete notes, checksums and limitations are in [GitHub Releases](https://github.com/Twil3akine/nixmug/releases).
 
+## [v1.0.1](https://github.com/Twil3akine/nixmug/releases/tag/v1.0.1)
+
+- Start with the same [installer](README.md#quick-start) in the README, CLI guide and Wiki. Project examples now sync edited settings before running commands. Help and fish completions show the options each command accepts.
+- Preview services, App Store apps and supported installers before creating a configuration. Homebrew recovery asks for confirmation before applying changes.
+- Verify stored backups even when the current configuration cannot be parsed. Pruning checks obsolete objects before removing their records.
+- Repair missing commands without declaring them again. Keep distinct app archives in transfers and handle a verified CLI-only transfer without a separate app folder.
+- Keep Nix-backed app recovery choices during batch refreshes, check recorded launchers before removal and handle publisher URLs whose release and build numbers match.
+
+To upgrade from v1.0.0, rerun the installer and check `mug version`. Your existing records still work.
+
 ## [v1.0.0](https://github.com/Twil3akine/nixmug/releases/tag/v1.0.0)
 
 The first stable release documents the [1.x compatibility policy](docs/cli.md#compatibility-in-1x), installation, updates and removal of the CLI. It adds macOS checks for contributions and tags, issue and pull request templates, and a [security policy](SECURITY.md).
