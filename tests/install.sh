@@ -47,16 +47,6 @@ if [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
 fi
 cat > "$work/tools/curl" <<'FETCH'
 #!/bin/sh
-if [ "${0##*/}" = gh ] && [ "$1" = release ]; then
-  set -eu
-  test "$#" -eq 5
-  test "$2" = download
-  test "$4" = --repo
-  test "$5" = Twil3akine/nixmug
-  grep -Fxq "release_tag='$3'" "$NIXMUG_TEST_RELEASE/install.sh"
-  cp "$NIXMUG_TEST_RELEASE/"* .
-  exit 0
-fi
 for arg in "$@"; do
   case "$arg" in
     */download/*/nixmug-darwin-arm64)
@@ -74,7 +64,7 @@ case "$FETCH_MODE" in
   empty) exit 0 ;;
   partial) echo 'touch "$HOME/partial"'; exit 18 ;;
   success)
-    if [ "${0##*/}" = curl ] && [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
+    if [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
       cat "$NIXMUG_TEST_RELEASE/install.sh"
     else
       cat "$NIXMUG_TEST_SOURCE/install.sh"
@@ -83,23 +73,14 @@ case "$FETCH_MODE" in
 esac
 FETCH
 chmod 700 "$work/tools/curl"
-ln -s curl "$work/tools/gh"
-example_for() {
-  case "$1" in
-    curl) grep -F 'script=$(curl ' "$source_dir/CONTRIBUTING.md" ;;
-    gh) grep -F 'script=$(gh ' "$source_dir/docs/cli.md" ;;
-  esac
-}
-for tool in curl gh; do
-  example=$(example_for "$tool")
-  for mode in failed empty partial; do
-    if FETCH_MODE=$mode /bin/sh -c "$example"; then
-      echo "unexpected success after $mode download via $tool" >&2
-      exit 1
-    fi
-    test ! -e "$HOME/partial"
-    test ! -e "$HOME/.local"
-  done
+example=$(grep -F 'script=$(curl ' "$source_dir/CONTRIBUTING.md")
+for mode in failed empty partial; do
+  if FETCH_MODE=$mode /bin/sh -c "$example"; then
+    echo "unexpected success after $mode download" >&2
+    exit 1
+  fi
+  test ! -e "$HOME/partial"
+  test ! -e "$HOME/.local"
 done
 
 /bin/sh < "$source_dir/install.sh"
@@ -109,12 +90,9 @@ test "$(nixmug version)" = "$installed_version"
 test -z "$(ls -A "$TMPDIR")"
 test ! -e "$HOME/.local/share/nixmug/nixmug.lock"
 
-for tool in gh curl; do
-  example=$(example_for "$tool")
-  FETCH_MODE=success /bin/sh -c "$example"
-  case "$(mug version)" in "$installed_version"*) ;; *) exit 1 ;; esac
-  test -z "$(ls -A "$TMPDIR")"
-done
+FETCH_MODE=success /bin/sh -c "$example"
+case "$(mug version)" in "$installed_version"*) ;; *) exit 1 ;; esac
+test -z "$(ls -A "$TMPDIR")"
 installed_version=$(mug version)
 
 # A failed rebuild must leave the previous installation usable.
@@ -153,6 +131,7 @@ if [ -n "${NIXMUG_TEST_RELEASE:-}" ]; then
     block
   ' "$source_dir/README.md")
   test -n "$quick_start"
+  grep -Fxq "$quick_start" "$source_dir/docs/cli.md"
   HOME="$work/readme-home"
   mkdir "$HOME"
   cd "$HOME"

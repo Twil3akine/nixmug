@@ -100,7 +100,7 @@ Use the Git tag `vMAJOR.MINOR.PATCH` and the title `NixMug vMAJOR.MINOR.PATCH` f
 
 Use [GitHub Releases](https://github.com/Twil3akine/nixmug/releases) for shipped versions. Early milestones grouped features by development order. For example, [milestone v0.4](https://github.com/Twil3akine/nixmug/milestone/4) covered version selection and aliases, which shipped in [v0.2.0](https://github.com/Twil3akine/nixmug/blob/v0.2.0/docs/cli.md#versions-and-aliases).
 
-Update the README release badge and the pinned download in the CLI guide when you change `sourceVersion`. The public Quick start always uses the latest release. For private releases, verify the assets using the authenticated download in the CLI guide. Check the reported build against the tag and refresh the example output in the README and CLI guide.
+Update the README release badge and both Wiki languages when you change `sourceVersion`. Point the installation guides at the latest release. Check the build against the tag and review the example output.
 
 Write release notes in English. Use these level-two headings in order for every release.
 
@@ -113,9 +113,9 @@ Write release notes in English. Use these level-two headings in order for every 
 | Known limitations | Compatibility, migration and recovery boundaries. |
 | Links | Tagged documentation, source, commit and a comparison with the previous release when available. |
 
-## Before a public release
+## Before a release
 
-- Check the exact files, Git history, tag metadata, issues, and release notes that will become public. Look for personal email addresses, machine-specific paths, credentials, and private links.
+- Check the exact files, Git history, tag metadata, issues, and release notes included in the release. Look for personal email addresses, machine-specific paths, credentials, and private links.
 - Check the repository URL in the installation steps, the issue tracker, and the HTTP user agent. Confirm that the support and private reporting channels are available.
 - Test the installation steps in a clean environment on an Apple Silicon Mac. Verify `mug doctor`, `mug update --offline`, a CLI install, and recovery from a missing link.
 - Recheck the Nix installer digest, the Homebrew verification key, and app metadata against their upstream sources. Include [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md) in source distributions.
@@ -123,7 +123,7 @@ Write release notes in English. Use these level-two headings in order for every 
 
 ## First-use and transfer trials
 
-For a first-use trial, give someone unfamiliar with Nix the README and access to a release. Use a disposable account. Ask them to install NixMug, add and run ripgrep, preview registration of an existing Mac app and check what would move to another Mac. Have them predict each outcome before running the command. Note unexpected results, requests for help and the first unclear instruction. Stop before any unapproved system installation or app changes.
+For a first-use trial, give someone unfamiliar with Nix the README. Use a disposable account. Ask them to install NixMug, add and run ripgrep, preview registration of an existing Mac app and check what would move to another Mac. Have them predict each outcome before running the command. Note unexpected results, requests for help and the first unclear instruction. Stop before any unapproved system installation or app changes.
 
 For a second-Mac trial, use a clean Apple Silicon Mac without Nix. Follow the [transfer guide](docs/transfer.md). Keep the source preview, version list and SHA-256 separately. Check the verified preview before applying. Compare executable paths and versions, a catalog app, a local copy, DMG, ZIP and PKG files. Confirm that archive-only apps stay uninstalled and survive re-export. Check npm, uv and Cargo restores twice, then repeat with conflicting versions in a separate home. Review login items individually and get consent before starting anything that can connect externally.
 
@@ -131,7 +131,7 @@ Record each outcome as restored, awaiting user action, excluded, failed or untes
 
 ## Verify public downloads
 
-Once release assets are publicly accessible, test the README shortcut without credentials in a fresh home. Confirm that the installer and binary both download successfully. To check the exit status and reject an empty response before running the script, also test the command below.
+Test the README shortcut without credentials in a fresh home. Confirm that the installer and binary both download successfully. To check the exit status and reject an empty response before running the script, also test the command below.
 
 ```sh
 sh -c 'script=$(curl -qfsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) && test -n "$script" && sh -c "$script"'

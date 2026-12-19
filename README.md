@@ -32,9 +32,9 @@
 curl -fsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh | zsh -f
 ```
 
-[Review the release script](https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) · [Verified offline install](docs/cli.md#install-a-release) · [Upgrade or uninstall](docs/cli.md#upgrade-or-uninstall) · [Release notes](https://github.com/Twil3akine/nixmug/releases/latest)
+[Review the release script](https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) · [Verify or install offline](docs/cli.md#verify-or-install-offline) · [Upgrade or uninstall](docs/cli.md#upgrade-or-uninstall) · [Release notes](https://github.com/Twil3akine/nixmug/releases/latest)
 
-The shortcut needs public downloads. The binary has an ad hoc signature and has not been notarized by Apple.
+The binary has an ad hoc signature and has not been notarized by Apple.
 
 If the installer prints a PATH command, run it in this terminal first. NixMug installs `mug` into `~/.local/bin` and leaves your shell settings alone. If another program already uses that name, follow the [installer's instructions](docs/cli.md#install-a-release).
 

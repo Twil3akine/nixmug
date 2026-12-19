@@ -8,28 +8,33 @@ Use `mug version` to see the version and the first eight characters of the Git c
 
 ## Install a release
 
-The [v1.0.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v1.0.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
-
-The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
+On an Apple Silicon Mac running macOS 13 or later, run this command in Terminal to install or update NixMug. It uses the latest [release](https://github.com/Twil3akine/nixmug/releases/latest). You can start without Git, Go or Nix.
 
 ```sh
-mkdir nixmug-v1.0.0 &&
-cd nixmug-v1.0.0 &&
-gh release download v1.0.0 --repo Twil3akine/nixmug
+curl -fsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh | zsh -f
 ```
 
-If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
+The [installer](https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) checks the binary against its embedded SHA-256 before installing it in your account. It leaves your shell files alone. The binary uses an ad hoc signature and has not been notarized by Apple.
 
-For an offline install, copy `install.sh`, `nixmug-darwin-arm64`, `NOTICES.txt` and `SHA256SUMS` from that same release to the Mac. Review the script and run the following in the directory containing all four files.
+Follow any PATH instructions the installer prints. If another program already uses `mug`, the installer keeps it. In that case, use `nixmug` in place of `mug` throughout this guide.
+
+```sh
+mug version
+mug doctor
+```
+
+You can inspect your Mac now. Run [`mug setup`](#setting-up-nix) when you want to install CLI tools.
+
+## Verify or install offline
+
+Download `install.sh`, `nixmug-darwin-arm64`, `NOTICES.txt` and `SHA256SUMS` from the same [release](https://github.com/Twil3akine/nixmug/releases/latest). To install offline, copy those files to the other Mac. Open their directory in Terminal, review `install.sh` and run the following commands.
 
 ```sh
 shasum -a 256 -c SHA256SUMS &&
 sh install.sh
 ```
 
-Follow the installer's PATH instructions, then run `mug version`. The installer never edits your shell files.
-
-If another program already uses `mug`, the installer leaves it in place. In that case, substitute `nixmug` for `mug` in commands. The compatibility name also keeps existing scripts working with the same records.
+The checksum list covers the other three files. Stop if a check fails. These checks detect damaged files. The script, binary and checksums come from the same publisher. Follow the PATH instructions and check `mug version`.
 
 ## Upgrade or uninstall
 
@@ -71,17 +76,9 @@ less install.sh
 
 Follow the printed instructions before running `mug version`.
 
-For private development, authenticate with GitHub CLI and configure Git for HTTPS access. This shortcut downloads the source installer and builds the current `main` in a temporary checkout.
-
-```sh
-sh -c 'script=$(gh api repos/Twil3akine/nixmug/contents/install.sh -H "Accept: application/vnd.github.raw+json") && test -n "$script" && sh -c "$script"'
-```
-
-The CLI installer needs no administrator access. It leaves Nix and shell settings alone. Keep credentials out of command lines and URLs.
-
 ## Setting up Nix
 
-The [source installer](../install.sh) builds NixMug itself and links the CLI into `~/.local/bin`. You can inspect your Mac before installing Nix. To prepare for package management, run the following command.
+Nix builds and provides the CLI tools you add with NixMug. To check your installation or set up Nix for the first time, run this command.
 
 ```sh
 mug setup
