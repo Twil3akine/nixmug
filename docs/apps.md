@@ -156,9 +156,10 @@ The CLI removes the selected provider declaration and moves the Cask
 registration and old prefix links into a private directory under
 `~/.local/share/nixmug/homebrew-backups/`. It attempts to reverse moves
 if the transfer fails. If the process stops unexpectedly, preview
-`mug migrate --brew --recover TOKEN` and add `--apply` to restore the
-original registration and prefix links after you confirm. Already published local files
-are preserved. To undo a completed transfer while Homebrew is installed and
+`mug migrate --brew --recover TOKEN`. Check the proposed changes before adding
+`--apply` to restore the original registration and prefix links. In v1.0.0,
+`--apply` starts recovery immediately. The development version also asks for
+confirmation. Already published local files are preserved. To undo a completed transfer while Homebrew is installed and
 idle, check the saved registration and files under `prefix/` against the
 current app, restore them only into absent paths, and merge just the affected
 settings from the saved configuration. Do not overwrite newer files.
@@ -214,7 +215,7 @@ To install a local PKG, run `mug pkg install ./Example.pkg`. Review the team, di
 
 ## Mac App Store
 
-You can list apps and preview an import immediately. If `config.toml` is missing, run `mug config init` before saving the selection with `--apply`.
+If `config.toml` is missing, run `mug config init` before saving the selection with `--apply`. On v1.0.0, do this before listing apps or previewing the import.
 
 ```sh
 mug store list
