@@ -166,9 +166,11 @@ The preview reads the direct `nixpkgs` input in `~/.config/nix/flake.lock`. It m
 
 ### Retire Home Manager entries
 
+If you have no `config.toml` after importing the tools, run `mug config init` before previewing the cleanup. Both commands below use the same selection.
+
 ```sh
 mug migrate --home-manager --host macbook fish git
-mug migrate --home-manager --host macbook --all --apply
+mug migrate --home-manager --host macbook fish git --apply
 ```
 
 After importing the matching CLI packages, use the name of your nix-darwin configuration as `--host`. Omit it for a standalone `homeConfigurations.USER` output. The preview compares two offline evaluations of `home.packages`. It requires identical executables, working Mug links and an exact match for every removed Nix output. It preserves commands still referenced directly by registered LaunchAgents. Review other scripts and absolute paths before activating.
@@ -190,6 +192,8 @@ Only declare flakes you trust. Import first checks the declaration, then evaluat
 ## Configuration
 
 `~/.config/nixmug/config.toml` is optional for CLI installs. `mug config init` creates it from your current CLI and app records and refuses to replace an existing file. Saving an app can create it automatically. Use `mug config` or `mug config path` to print the absolute path.
+
+If the file is missing, run `mug config init` before `mug migrate --home-manager`, `mug pkg import`, or applying `mug service import` or `mug store import`. You can list services and App Store apps and preview their imports without a configuration. On a [transfer destination](transfer.md), leave the file absent until `mug sync --from` creates it.
 
 ```toml
 [settings]
@@ -249,6 +253,8 @@ mug sync --external --dry-run
 Native package managers can run scripts, request administrator access, and restart apps. Review the proposed commands before confirming. Provider updates have no NixMug version pin or rollback.
 
 ## User services
+
+If you have no `config.toml`, run `mug config init` before saving an import. You can still inspect and stop a registered job if its executable is missing. Starting, restarting and importing require a working executable.
 
 ```sh
 mug service list

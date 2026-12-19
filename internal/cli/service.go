@@ -32,13 +32,15 @@ mug service restore LABEL [--apply]
 
 Manage existing LaunchAgents in your own GUI login session. Import saves
 the label and a digest. Use --script to review a scheduled Python file for
-transfer with --include-services. Start and stop leave login settings unchanged.
+transfer with --include-services. Use --project-job for a project launch recipe.
+Run mug config init before saving an import if you have no config.toml.
+Start and stop leave login settings unchanged.
 Restore previews one verified login item. Applying it never starts the service.
 `
 
 type userService struct {
 	label, path, digest, state, loadedPath string
-	loaded, onLoad                         bool
+	loaded, onLoad, missingProgram         bool
 	lastExit                               int
 	lastSignal                             string
 	portableCommand                        string
@@ -74,6 +76,16 @@ func parseServices(table map[string]any, serviceInputs map[string]serviceConsent
 func serviceDomain() string { return fmt.Sprintf("gui/%d", os.Getuid()) }
 
 func inspectService(home, label string) (userService, error) {
+	s, err := readService(home, label)
+	if err == nil && s.missingProgram {
+		err = errors.New("requires an existing absolute executable")
+	}
+	return s, err
+}
+
+// The definition and launchd identity still need to match when a missing
+// executable leaves a job in a restart loop. Only reads and stop allow this.
+func readService(home, label string) (userService, error) {
 	var s userService
 	if runtime.GOOS != "darwin" || !validServiceLabel(label) || os.Geteuid() == 0 {
 		return s, errors.New("expected an unprivileged macOS user agent")
@@ -112,10 +124,11 @@ func inspectService(home, label string) (userService, error) {
 	if program == "" && len(job.ProgramArguments) > 0 {
 		program = job.ProgramArguments[0]
 	}
-	info, err := os.Stat(program)
-	if !filepath.IsAbs(program) || err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
-		return s, errors.New("requires an existing absolute executable")
+	if !filepath.IsAbs(program) {
+		return s, errors.New("requires an absolute executable")
 	}
+	info, err := os.Stat(program)
+	s.missingProgram = err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0
 	s.digest = fmt.Sprintf("%x", sha256.Sum256(data))
 	s.definition = b
 	s.onLoad = job.RunAtLoad
@@ -194,7 +207,7 @@ func serviceCommand(args []string) int {
 	if err != nil {
 		return console.UsageError(serviceHelp)
 	}
-	paths, err := configuredPaths()
+	paths, err := declarationPaths(!apply && (action == "list" || action == "import"))
 	if err == nil {
 		if action == "list" || action == "import" {
 			err = discoverServices(paths, names, action, apply)
@@ -215,7 +228,7 @@ func discoverServices(paths userPaths, names []string, action string, apply bool
 	all := len(names) == 0
 	if all {
 		files, err := os.ReadDir(filepath.Join(paths.Home, "Library/LaunchAgents"))
-		if err != nil {
+		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
 		found := map[string]bool{}
@@ -232,8 +245,15 @@ func discoverServices(paths userPaths, names []string, action string, apply bool
 	}
 	checkInputs := serviceInputCheck(paths, paths.config)
 	add := map[string]string{}
+	inspect := inspectService
+	if action == "list" {
+		inspect = readService
+		if len(names) == 0 {
+			fmt.Println("No user LaunchAgents found.")
+		}
+	}
 	for _, label := range names {
-		s, err := inspectService(paths.Home, label)
+		s, err := inspect(paths.Home, label)
 		if err != nil {
 			if !all {
 				return err
@@ -309,7 +329,7 @@ func serviceInventory(paths userPaths, cfg *userConfig) []inventoryItem {
 	checkInputs := serviceInputCheck(paths, cfg)
 	var items []inventoryItem
 	for _, label := range sortedKeys(cfg.services) {
-		s, err := inspectService(paths.Home, label)
+		s, err := readService(paths.Home, label)
 		it := inventoryItem{Kind: "service", Source: "launchd", Name: label, Path: s.path, Managed: true, Status: "reference", Via: "launchctl", Next: "Check with mug service list", Version: s.state}
 		if err != nil {
 			it.Status, it.Changed, it.Next = "unknown", true, err.Error()
@@ -339,12 +359,16 @@ func (s *userService) readExit(line string) {
 }
 
 func (s userService) retryHint(home string) string {
-	if s.state != "spawn scheduled" || s.lastExit == 0 && s.lastSignal == "" {
+	retrying := s.state == "spawn scheduled" && (s.lastExit != 0 || s.lastSignal != "")
+	if !retrying && !s.missingProgram {
 		return ""
 	}
-	prefix := fmt.Sprintf("Exit %d. Restart pending. ", s.lastExit)
-	if s.lastSignal != "" {
-		prefix = "Terminated by signal (" + terminalText(s.lastSignal) + "). Restart pending. "
+	prefix := ""
+	if retrying {
+		prefix = fmt.Sprintf("Exit %d. Restart pending. ", s.lastExit)
+		if s.lastSignal != "" {
+			prefix = "Terminated by signal (" + terminalText(s.lastSignal) + "). Restart pending. "
+		}
 	}
 	if filepath.IsAbs(s.directory) && userdir.Within(home, s.directory) {
 		python := filepath.Join(s.directory, ".venv/bin/python")
@@ -354,11 +378,18 @@ func (s userService) retryHint(home string) string {
 			}
 		}
 	}
+	if s.missingProgram {
+		return prefix + "Program missing or not executable. Check " + terminalText(s.program)
+	}
 	return prefix + "Check the service logs and runtime."
 }
 
 func controlService(paths userPaths, label, action string, apply bool) error {
-	s, err := inspectService(paths.Home, label)
+	inspect := inspectService
+	if action == "stop" {
+		inspect = readService
+	}
+	s, err := inspect(paths.Home, label)
 	if err != nil {
 		return err
 	}
@@ -411,7 +442,7 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 		if err := checkInputs(cfg); err != nil {
 			return err
 		}
-		current, err := inspectService(paths.Home, label)
+		current, err := inspect(paths.Home, label)
 		if err != nil || current.digest != s.digest || i == 0 && current.loaded != s.loaded || (step[0] == "bootstrap") == current.loaded {
 			return errors.New("service changed, check mug service list")
 		}
@@ -427,7 +458,7 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 			}
 		}
 	}
-	current, err := inspectService(paths.Home, label)
+	current, err := inspect(paths.Home, label)
 	if err != nil || current.loaded != (action != "stop") || current.digest != s.digest {
 		return errors.New("cannot confirm the new session state")
 	}
@@ -440,7 +471,7 @@ func controlService(paths userPaths, label, action string, apply bool) error {
 func waitForBootout(home string, old userService) error {
 	deadline := time.Now().Add(12 * time.Second)
 	for {
-		current, err := inspectService(home, old.label)
+		current, err := readService(home, old.label)
 		if err != nil {
 			return err
 		}

@@ -170,3 +170,51 @@ func TestScriptSelectionAndTransfer(t *testing.T) {
 		t.Fatal("accepted traversal")
 	}
 }
+
+func TestServicePreviewWithoutConfigAndMissingProgram(t *testing.T) {
+	h := newMugHarness(t)
+	home, err := filepath.EvalSymlinks(h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	run := func(want int, args ...string) string {
+		t.Helper()
+		code, out, stderr := h.invoke(t, home, args...)
+		if code != want {
+			t.Fatalf("%v: got %d: %s %s", args, code, out, stderr)
+		}
+		return out + stderr
+	}
+	run(0, "service", "list")
+	run(0, "pkg", "fetch", "--all")
+	const label = "org.example.non-running"
+	agents := filepath.Join(home, "Library", "LaunchAgents")
+	if err := os.MkdirAll(agents, 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(home, "runner")
+	for file, content := range map[string]string{
+		exe:                                   "#!/bin/sh\nexit 1\n",
+		filepath.Join(agents, label+".plist"): `{"Label":"` + label + `","Program":"` + exe + `"}`,
+	} {
+		if err := os.WriteFile(file, []byte(content), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(0, "service", "import", label)
+	if out := run(1, "service", "import", label, "--apply"); !strings.Contains(out, "mug config init") {
+		t.Fatal(out)
+	}
+	run(0, "config", "init")
+	run(0, "service", "import", label, "--apply")
+	if err := os.Remove(exe); err != nil {
+		t.Fatal(err)
+	}
+	if out := run(0, "service", "list"); !strings.Contains(out, "Program missing") {
+		t.Fatal(out)
+	}
+	run(0, "service", "stop", label)
+	run(1, "service", "start", label)
+	run(1, "service", "restart", label)
+}

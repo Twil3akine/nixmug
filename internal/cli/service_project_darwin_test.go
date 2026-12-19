@@ -27,8 +27,8 @@ func TestProjectServiceChecksInputsWithoutStarting(t *testing.T) {
 	profile := filepath.Join(dir, "private.yaml")
 	must(os.WriteFile(profile, []byte("PRIVATE-CONTENTS"), 0600))
 	attrs := map[string]any{
-		"ProgramArguments": []string{entry, "run", "--profile-file", profile},
-		"WorkingDirectory": dir, "RunAtLoad": true, "KeepAlive": true, "ThrottleInterval": 10, "Umask": 63,
+		"ProgramArguments": []string{entry, "run", "--profile-file", filepath.Base(profile)},
+		"WorkingDirectory": dir, "RunAtLoad": true, "KeepAlive": true, "ThrottleInterval": 0, "Umask": 63,
 		"EnvironmentVariables": map[string]string{"HOME": home, "PATH": "PRIVATE-VALUE"},
 	}
 	job := userService{label: "example.worker", program: entry, directory: dir, onLoad: true}
@@ -40,6 +40,11 @@ func TestProjectServiceChecksInputsWithoutStarting(t *testing.T) {
 	must(err)
 	if strings.Contains(string(raw), home) || strings.Contains(string(raw), "PRIVATE") || s.Project.Restart != "always" || *s.Project.Mask != 63 {
 		t.Fatalf("unsafe settings: %s", raw)
+	}
+	restored := make(map[string]any)
+	s.Project.attributes(restored, paths, "")
+	if restored["ThrottleInterval"] != 0 || restored["ProgramArguments"].([]string)[3] != profile {
+		t.Fatalf("changed project settings: %v", restored)
 	}
 	config, err := parseConfig([]byte("[packages]\n"))
 	must(err)

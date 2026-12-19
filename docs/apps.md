@@ -185,7 +185,7 @@ If an in-app update left an older receipt, get the publisher's PKG for the **ver
 
 `--apply` saves the package in the Nix store and records its SHA-256, team and package receipts under `[installers]` in `config.toml`. In `--match-app` mode, NixMug also records the app name and CDHash. Run `mug pkg list` to detect later changes. Import refuses to overwrite an existing record. Keep your original installer for use on another Mac. A configuration alone cannot replace missing media. Nix store contents can be readable by other local users.
 
-After an update, use the publisher's new local PKG to refresh a saved record. Use `--match-app` for a self-updated app. Omit it for an ordinary installation with current receipts.
+After an update, use the publisher's new local PKG to refresh a saved record. If you saved the installer with `--match-app`, keep using it for every `adopt`, even if the receipt is now current. You can omit it when the record uses receipts alone and those receipts match.
 
 ```sh
 mug pkg adopt ./Example.pkg --match-app
@@ -206,13 +206,15 @@ mug pkg fetch --all
 mug pkg fetch --all --apply
 ```
 
-Tracking first downloads the installed release and requires the same SHA-256 as the verified recovery package. The template is saved with the installer in `config.toml`. A fetch uses the version of the installed signed app or the main package receipt. It only downloads newer releases with `--apply`. The same checks run during `mug app adopt --all --apply`. If the publisher changes the URL format, the package cannot be authenticated, or the installed components differ, the existing recovery record stays in place. This workflow follows installations on this Mac and never runs downloaded installer scripts.
+Previews of `mug pkg track` and `mug pkg fetch` use local data. Downloads start only with `--apply`. Tracking first downloads the installed release and requires the same SHA-256 as the verified recovery package. The template is saved with the installer in `config.toml`. A fetch uses the version of the installed signed app or the main package receipt. It only downloads newer releases with `--apply`. The same checks run during `mug app adopt --all --apply`. If the publisher changes the URL format, the package cannot be authenticated, or the installed components differ, the existing recovery record stays in place. This workflow follows installations on this Mac and never runs downloaded installer scripts.
 
 `mug pkg restore ID` checks the stored file, signature and receipts in the package again and prints its path. macOS may contact Apple during a trust check. Preview, import, adoption, sync and restore never run package scripts.
 
 To install a local PKG, run `mug pkg install ./Example.pkg`. Review the team, digest and components. Typing `yes` opens a quarantined copy in macOS Installer, where you choose whether to continue. An installation may run privileged scripts, change system services or add drivers. NixMug cannot undo those changes. When Installer closes, use `mug pkg import` to check the actual installation before recording recovery media.
 
 ## Mac App Store
+
+You can list apps and preview an import immediately. If `config.toml` is missing, run `mug config init` before saving the selection with `--apply`.
 
 ```sh
 mug store list

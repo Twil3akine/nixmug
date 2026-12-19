@@ -22,7 +22,8 @@ const migrationHelp = `Move software to NixMug
 
 Home Manager
   mug migrate --home-manager [--host HOST] (--all | NAME...) [--apply]
-  Remove verified CLI entries after mug import. Preview evaluates the
+  After mug import, run mug config init if there is no config.toml.
+  Remove verified CLI entries. The preview evaluates the
   before and after package lists. System activation is a separate step.
 
 Homebrew

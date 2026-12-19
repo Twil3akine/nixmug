@@ -37,11 +37,21 @@ func selection(args []string) (names []string, apply bool, err error) {
 }
 
 func configuredPaths() (userPaths, error) {
+	return declarationPaths(false)
+}
+
+// Read-only discovery works before the first config has been saved. Never
+// substitute an empty config for an unreadable or malformed file.
+func declarationPaths(allowMissing bool) (userPaths, error) {
 	paths, err := pathsForUser()
 	if err == nil {
 		paths.config, err = readConfig(paths)
 		if err == nil && paths.config == nil {
-			err = errors.New("run mug config init first")
+			if allowMissing {
+				paths.config, err = parseConfig(nil)
+			} else {
+				err = errors.New("run mug config init first")
+			}
 		}
 	}
 	return paths, err

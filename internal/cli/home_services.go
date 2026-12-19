@@ -18,7 +18,7 @@ func noteProfilePrograms(programs map[string]string, home, label, text string) {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "${HOME}", home), "$HOME", home)
 	for _, token := range strings.FieldsFunc(text, func(c rune) bool { return strings.ContainsRune(" \t\n\r\"'();|&=", c) }) {
 		token = strings.ReplaceAll(token, "~/", home+"/")
-		if !filepath.IsAbs(token) || !strings.Contains(token, "/bin/") || strings.HasPrefix(token, filepath.Join(home, ".local/bin")+"/") || strings.HasPrefix(token, "/nix/store/") {
+		if !filepath.IsAbs(token) || !strings.Contains(token, "/bin/") || strings.HasPrefix(token, filepath.Join(home, ".local/bin")+"/") {
 			continue
 		}
 		if target, err := filepath.EvalSymlinks(token); err == nil && strings.HasPrefix(target, "/nix/store/") {

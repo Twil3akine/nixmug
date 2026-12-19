@@ -26,7 +26,7 @@ type projectJob struct {
 	Aqua        bool   `json:"aqua,omitempty"`
 	Environment bool   `json:"environment,omitempty"`
 	Restart     string `json:"restart,omitempty"`
-	Throttle    int    `json:"throttle,omitempty"`
+	Throttle    *int   `json:"throttle,omitempty"`
 	Mask        *int   `json:"mask,omitempty"`
 }
 
@@ -36,7 +36,7 @@ func localPart(name string) bool {
 
 func (p projectJob) valid(command string) bool {
 	if !localPart(p.Directory) || !localPart(p.Entry) || !backup.ValidID(p.SHA256) ||
-		p.Throttle < 0 || p.Throttle > 2147483647 || p.Mask != nil && (*p.Mask < 0 || *p.Mask > 0777) ||
+		p.Throttle != nil && (*p.Throttle < 0 || *p.Throttle > 2147483647) || p.Mask != nil && (*p.Mask < 0 || *p.Mask > 0777) ||
 		p.Restart != "" && p.Restart != "always" && p.Restart != "failure" {
 		return false
 	}
@@ -98,8 +98,8 @@ func (p projectJob) attributes(attrs map[string]any, paths userPaths, command st
 	if p.Mask != nil {
 		attrs["Umask"] = *p.Mask
 	}
-	if p.Throttle != 0 {
-		attrs["ThrottleInterval"] = p.Throttle
+	if p.Throttle != nil {
+		attrs["ThrottleInterval"] = *p.Throttle
 	}
 }
 
@@ -172,7 +172,7 @@ func projectService(paths userPaths, state lockState, job userService, approved 
 		EnvironmentVariables                                                                         map[string]string
 		RunAtLoad                                                                                    bool
 		KeepAlive                                                                                    json.RawMessage
-		ThrottleInterval                                                                             int
+		ThrottleInterval                                                                             *int
 		Umask                                                                                        *int
 	}
 	invalid := errors.New("unsupported project command or login settings. Review the original definition")
@@ -206,6 +206,9 @@ func projectService(paths userPaths, state lockState, job userService, approved 
 	rel := func(base, file string) string {
 		if filepath.Clean(file) != file {
 			return ""
+		}
+		if !filepath.IsAbs(file) && localPart(file) {
+			return file
 		}
 		v, err := filepath.Rel(base, file)
 		if err != nil || !localPart(v) {

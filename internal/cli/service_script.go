@@ -186,7 +186,7 @@ func importServiceInputs(args []string) int {
 }
 
 func selectServiceInputs(label string, c serviceConsent, project, apply bool) error {
-	paths, err := configuredPaths()
+	paths, err := declarationPaths(!apply)
 	if err != nil {
 		return err
 	}
@@ -323,6 +323,9 @@ func serviceInputCheck(paths userPaths, cfg *userConfig) func(userService) strin
 		c, selected := cfg.serviceInputs[job.label]
 		if cfg.services[job.label] != job.digest {
 			return "Review with " + c.review(job.label)
+		}
+		if job.missingProgram {
+			return job.retryHint(paths.Home)
 		}
 		if !selected {
 			return ""

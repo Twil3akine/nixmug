@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"nixmug/internal/console"
 	"nixmug/internal/macapp"
@@ -17,7 +18,7 @@ type installerRequest struct {
 }
 
 func installerSourceCommand(args []string) int {
-	paths, err := configuredPaths()
+	paths, err := declarationPaths(!slices.Contains(args, "--apply"))
 	if err != nil {
 		console.Error("Cannot load installers", err)
 		return 1
@@ -36,6 +37,10 @@ func installerSourceCommand(args []string) int {
 	names, apply, err := selection(args[1:])
 	if err != nil {
 		return console.UsageError("mug pkg fetch (--all | ID...) [--apply]")
+	}
+	if len(names) == 0 && len(paths.config.installers) == 0 {
+		fmt.Println("No saved installers. Preview an import with mug pkg import FILE.pkg.")
+		return 0
 	}
 	count, status := refreshInstallers(paths, names, apply)
 	if !apply && count > 0 {

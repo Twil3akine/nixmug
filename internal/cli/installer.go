@@ -118,7 +118,9 @@ func installerCommand(args []string) int {
                                      Verify a saved PKG and print its path
   mug pkg install FILE.pkg           Review before opening macOS Installer
 
-Use --match-app to compare signed code if an in-app update left an older receipt.
+Run mug config init before pkg import if you have no config.toml.
+Use --match-app if an in-app update left an older receipt. Keep using it
+for later adoptions of an installer saved with this option.
 Import and restore never run installer scripts. Installing a package can modify
 system files and services. macOS handles authorization and installation.`)
 		return 0

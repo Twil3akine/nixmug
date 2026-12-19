@@ -24,6 +24,7 @@ mug store upgrade (--all | NAME...) [--apply]
 mug store sync    (--all | NAME...) [--apply]
 
 Use an app name or bundle ID. Import records installed apps locally.
+Run mug config init before saving an import if you have no config.toml.
 Upgrade and sync preview changes first. Applying them requires confirmation,
 a signed-in App Store account and mas. Sync only reinstalls missing purchases.
 `
@@ -118,7 +119,7 @@ func storeCommand(args []string) int {
 	if err != nil {
 		return console.UsageError(storeHelp)
 	}
-	paths, err := configuredPaths()
+	paths, err := declarationPaths(!apply)
 	if err == nil {
 		err = manageStore(paths, action, names, apply)
 	}

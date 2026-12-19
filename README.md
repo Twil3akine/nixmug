@@ -131,9 +131,11 @@ When an app updates itself, `mug sync --refresh-apps --dry-run` shows which reco
 
 Use `mug help COMMAND` for options. To update NixMug itself, rerun the release installer. Your records stay in place.
 
-## Keep an optional configuration file
+## Manage your configuration
 
-`mug add` works without a hand-written configuration. To manage your tools in a file, run `mug config init` and edit [`~/.config/nixmug/config.toml`](docs/cli.md#configuration). Some operations, including saving a local app, can create it for you.
+You can add CLI tools without writing a configuration file. `mug config` prints the path to [`~/.config/nixmug/config.toml`](docs/cli.md#configuration). Saving a Mac app can create it for you.
+
+If the file is missing, run `mug config init` before editing it, retiring Home Manager entries, using `mug pkg import` or saving App Store and service imports. **Moving to a new Mac?** Leave the destination empty. `mug sync --from` creates the configuration there.
 
 ```sh
 mug config
