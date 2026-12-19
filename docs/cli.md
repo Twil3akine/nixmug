@@ -195,7 +195,7 @@ Only declare flakes you trust. Import first checks the declaration, then evaluat
 
 `~/.config/nixmug/config.toml` is optional for CLI installs. `mug config init` creates it from your current CLI and app records and refuses to replace an existing file. Saving an app can create it automatically. Use `mug config` or `mug config path` to print the absolute path.
 
-If the file is missing, run `mug config init` before `mug migrate --home-manager`, `mug pkg import`, or applying `mug service import` or `mug store import`. In v1.0.0, initialize the file before listing services or App Store apps, previewing these imports or fetching a PKG. The development version allows these checks without a configuration. On a [transfer destination](transfer.md), leave the file absent until `mug sync --from` creates it.
+If the file is missing, run `mug config init` before `mug migrate --home-manager`, `mug pkg import`, or applying `mug service import` or `mug store import`. In v1.0.0, initialize the file before listing services or App Store apps, previewing these imports or fetching a PKG. Starting with v1.0.1, you can run these checks without a configuration. On a [transfer destination](transfer.md), leave the file absent until `mug sync --from` creates it.
 
 ```toml
 [settings]

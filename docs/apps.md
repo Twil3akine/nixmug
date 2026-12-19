@@ -158,8 +158,8 @@ registration and old prefix links into a private directory under
 if the transfer fails. If the process stops unexpectedly, preview
 `mug migrate --brew --recover TOKEN`. Check the proposed changes before adding
 `--apply` to restore the original registration and prefix links. In v1.0.0,
-`--apply` starts recovery immediately. The development version also asks for
-confirmation. Already published local files are preserved. To undo a completed transfer while Homebrew is installed and
+`--apply` starts recovery immediately. Starting with v1.0.1, NixMug asks for
+confirmation first. Already published local files are preserved. To undo a completed transfer while Homebrew is installed and
 idle, check the saved registration and files under `prefix/` against the
 current app, restore them only into absent paths, and merge just the affected
 settings from the saved configuration. Do not overwrite newer files.
