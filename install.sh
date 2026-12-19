@@ -91,7 +91,7 @@ install_from_github() (
   printf 'Downloading NixMug source for this installation...\n'
   GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 --branch main --single-branch \
     https://github.com/Twil3akine/nixmug.git "$work/source" </dev/null ||
-    fail 'could not download NixMug. Check your connection and GitHub repository access.'
+    fail 'could not download NixMug. Check your network connection and try again.'
   GOWORK=off /bin/sh "$work/source/install.sh" </dev/null
 )
 
