@@ -124,7 +124,9 @@ func (c *ExtensionCheck) observeProcess(running diskIdentity) {
 		return
 	}
 	if running.Version != c.Bundled || running.Build != c.Build {
-		c.State = "different"
+		if c.State != "unknown" {
+			c.State = "different"
+		}
 	} else if c.ProcessVersion != "" {
 		return
 	}
@@ -172,6 +174,13 @@ func (s *ExtensionSnapshot) Inspect(ctx context.Context, path, id, team string) 
 		return nil
 	}
 	unknown := ExtensionCheck{State: "unknown"}
+	// A parent directory can be an alias (e.g. /var on macOS).
+	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return []ExtensionCheck{unknown}
+	}
+	path = filepath.Join(parent, filepath.Base(path))
+	dir = filepath.Join(path, "Contents", "Library", "SystemExtensions")
 	if resolved, err := filepath.EvalSymlinks(dir); err != nil || resolved != dir {
 		return []ExtensionCheck{unknown}
 	}

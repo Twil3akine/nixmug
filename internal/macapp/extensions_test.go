@@ -45,4 +45,9 @@ func TestExtensionProcessChecksOverlappingSystemLocations(t *testing.T) {
 	if c.ProcessVersion != "1" || c.State != "different" {
 		t.Fatal("concurrent older process was hidden")
 	}
+	c.State = "unknown"
+	c.observeProcess(diskIdentity{ID: c.ID, Version: "1", Build: "11"})
+	if c.State != "unknown" || c.ProcessBuild != "11" {
+		t.Fatal("process evidence must not imply a known registration")
+	}
 }
