@@ -51,6 +51,9 @@ func TestProviderPreviewAndConsent(t *testing.T) {
 		if (code == 0) != tc.success {
 			t.Fatalf("%v: %d %s %s", tc.args, code, out, err)
 		}
+		if tc.args[0] == "upgrade" && tc.args[1] == "--dry-run" && !strings.Contains(err, "mug upgrade --external --dry-run") {
+			t.Fatalf("wrong preview guidance: %s", err)
+		}
 		if _, err := os.Stat(filepath.Join(h.home, "ran")); !os.IsNotExist(err) {
 			t.Fatalf("provider ran for %v", tc.args)
 		}
