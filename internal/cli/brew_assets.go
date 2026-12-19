@@ -61,6 +61,9 @@ func brewAssets(prefix string, plan brewCask) ([]brewAsset, error) {
 				return nil, errors.New("additional command without an app")
 			}
 			if kind == "generate_completions_from_executable" {
+				if len(args) != 1 {
+					return nil, errors.New("unsupported completion generator options")
+				}
 				var found bool
 				for _, asset := range result {
 					if filepath.Join(prefix, asset.old) == first {
@@ -70,6 +73,7 @@ func brewAssets(prefix string, plan brewCask) ([]brewAsset, error) {
 				if !found || filepath.Dir(first) != filepath.Join(prefix, "bin") {
 					return nil, errors.New("unknown completion generator")
 				}
+				before := len(result)
 				for _, shell := range []string{"bash", "fish", "zsh"} {
 					name := filepath.Base(first)
 					if shell == "fish" {
@@ -92,6 +96,9 @@ func brewAssets(prefix string, plan brewCask) ([]brewAsset, error) {
 						return nil, err
 					}
 					result = append(result, brewAsset{old, "", in})
+				}
+				if len(result) == before {
+					return nil, errors.New("no installed files found for the completion generator")
 				}
 				continue
 			}

@@ -135,11 +135,13 @@ func TestVerifyDownloadedHomebrewCatalogWhenFixtureProvided(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for token, want := range map[string]string{"discord": "0.0.428", "rectangle": "2.0.5", "google-chrome": "159.0.8154.108"} {
+	// The signed live index and any supplied snapshot have their own release
+	// dates. Check meaningful records and parsed values, not one day's counts.
+	for _, token := range []string{"discord", "rectangle", "google-chrome"} {
 		var entry struct {
 			Version string `json:"version"`
 		}
-		if err := json.Unmarshal(index[token], &entry); err != nil || entry.Version != want {
+		if err := json.Unmarshal(index[token], &entry); err != nil || entry.Version == "" {
 			t.Fatalf("%s version=%q err=%v", token, entry.Version, err)
 		}
 		if token == "discord" || token == "rectangle" {
@@ -147,13 +149,10 @@ func TestVerifyDownloadedHomebrewCatalogWhenFixtureProvided(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s candidate: %v", token, err)
 			}
-			if candidate.Token != token || candidate.Version != want || candidate.SHA256 == "" || !strings.HasSuffix(candidate.BundleName, ".app") {
+			if candidate.Token != token || candidate.Version == "" || candidate.SHA256 == "" || !strings.HasSuffix(candidate.BundleName, ".app") {
 				t.Fatalf("%s parsed candidate=%+v", token, candidate)
 			}
 		}
-	}
-	if len(index) != 7936 {
-		t.Fatalf("catalog entries=%d, want 7936", len(index))
 	}
 }
 

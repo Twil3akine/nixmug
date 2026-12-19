@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
@@ -145,8 +146,8 @@ func resumeBrewRollback(paths userPaths, prefix, dir string, apply bool) error {
 			return errors.New("completion changed")
 		}
 	}
-	fmt.Printf("Recover %s from %s. Restore %d original paths and the saved provider settings. Leave local copies in place.\n", j.Token, dir, len(restore))
 	if !apply {
+		fmt.Printf("Recover %s from %s. Restore %d original paths and the saved provider settings. Leave local copies in place.\n", j.Token, dir, len(restore))
 		return nil
 	}
 	for _, m := range restore {
@@ -160,6 +161,20 @@ func resumeBrewRollback(paths userPaths, prefix, dir string, apply bool) error {
 		}
 	}
 	return os.Remove(pending)
+}
+
+// User-requested recovery needs consent. Automatic rollback on a failed
+// migration uses resumeBrewRollback directly so it never waits for input.
+func recoverBrewWithConsent(paths userPaths, prefix, dir string, apply bool, input *bufio.Reader) error {
+	if err := resumeBrewRollback(paths, prefix, dir, false); err != nil || !apply {
+		return err
+	}
+	fmt.Fprint(os.Stderr, "Restore the original Homebrew registration and saved settings? [yes/no] ")
+	if !confirmMigrationPrompt(input) {
+		return errors.New("recovery canceled")
+	}
+	// Recheck ownership and conflicts after the user has reviewed the plan.
+	return resumeBrewRollback(paths, prefix, dir, true)
 }
 
 func recoverBrew(args []string) int {
@@ -185,9 +200,12 @@ func recoverBrew(args []string) int {
 		}
 		defer lock.Close()
 	}
-	if err := resumeBrewRollback(paths, brewPrefix, dir, len(args) == 2); err != nil {
+	if err := recoverBrewWithConsent(paths, brewPrefix, dir, len(args) == 2, bufio.NewReader(os.Stdin)); err != nil {
 		console.Error("Cannot recover transfer", err)
 		return 1
+	}
+	if len(args) == 2 {
+		fmt.Println("Recovered Homebrew registration for", token)
 	}
 	return 0
 }

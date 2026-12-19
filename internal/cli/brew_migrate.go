@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -43,7 +42,7 @@ func migrateBrew(args []string) int {
 		case arg == "--from" && source == "" && i+1 < len(args):
 			i++
 			source = args[i]
-			if !safeInventoryText(source) || !(strings.HasPrefix(source, "https://") || filepath.IsAbs(source) || strings.HasPrefix(source, "./")) {
+			if !safeInventoryText(source) || strings.HasPrefix(source, "-") || (strings.Contains(source, "://") && !strings.HasPrefix(source, "https://")) {
 				return console.UsageError("use a local DMG or ZIP path or HTTPS URL after --from")
 			}
 		case cask.ValidToken(arg):
@@ -119,6 +118,15 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 	if source != "" && plan.app == "" {
 		return errors.New("--from is only for an app distributed as a DMG or ZIP")
 	}
+	if source != "" {
+		if err := macapp.CheckArchiveSource(source); err != nil {
+			return err
+		}
+		fmt.Println("    Recovery source:", source, "(contents checked on apply)")
+	}
+	if plan.pkg != "" && snapshot {
+		return errors.New("--snapshot cannot preserve a PKG. Omit it to verify the installer")
+	}
 	if err := checkCaskDependents(brewPrefix, token); err != nil {
 		return err
 	}
@@ -142,7 +150,7 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 			return errors.New("unreadable app version or build")
 		}
 		fmt.Printf("  Check %s  %s (build %s)  %s  [receipt %s]\n", token, app.Version, app.Build, plan.app, plan.version)
-		if snapshot || plan.tap != "homebrew/cask" {
+		if snapshot {
 			fmt.Println("    Local recovery requires --snapshot. No publisher verification or automatic reinstall.")
 		}
 	} else if plan.fonts {
@@ -155,9 +163,6 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 	}
 	for _, a := range assets {
 		fmt.Printf("    Keep  ~/%s\n", a.input.Path)
-	}
-	if apply && plan.tap != "homebrew/cask" && !snapshot {
-		return errors.New("custom tap. Inspect the existing app and retry with --snapshot")
 	}
 	paths, unlock, _, code := openPackages(!apply)
 	if code != 0 {
@@ -202,6 +207,11 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 			records, warnings = macapp.InventoryRecords()
 			if len(warnings) != 0 {
 				return errors.New(strings.Join(warnings, ", "))
+			}
+			if _, registered := records[plan.app]; registered && source != "" {
+				return errors.New("app already recorded. Omit --from to check the existing recovery archive")
+			} else if !registered && plan.tap != "homebrew/cask" && source == "" {
+				return errors.New("custom tap. Specify an exact publisher archive with --from or use --snapshot")
 			}
 			if err := plan.checkImportNames(app.ID, records[plan.app].Name, saved); err != nil {
 				return err
@@ -265,9 +275,6 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 	}
 	previous, registered := records[plan.app]
 	if registered {
-		if source != "" {
-			return errors.New("app already recorded. Omit --from to check the existing recovery DMG")
-		}
 		if previous.Placement != "external" || previous.AdHoc || !approve(previous) {
 			return errors.New("app not eligible or transfer canceled")
 		}
@@ -277,7 +284,11 @@ func transferBrewCask(paths userPaths, token, source string, apply, snapshot boo
 		if e != nil {
 			return fmt.Errorf("use --from with a matching publisher archive: %w", e)
 		}
-		source, err = brewRecoveryURL(catalog[token], token, app)
+		system, e := macapp.SystemVersion()
+		if e != nil {
+			return e
+		}
+		source, err = brewRecoveryURL(catalog[token], token, app, system)
 		if err != nil {
 			return err
 		}

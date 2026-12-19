@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 
@@ -59,12 +60,19 @@ func stageBrewAssets(paths userPaths, token, stage string, expected []brewAsset,
 		inputs = append(inputs, *local)
 	}
 	store := backupStore(paths)
+	if prev := next.recovery[token]; prev != "" {
+		g, err := store.Load(token, prev)
+		if err != nil {
+			return nil, err
+		}
+		slices.SortFunc(inputs, func(a, b backup.Input) int { return strings.Compare(a.Path, b.Path) })
+		if !slices.EqualFunc(g.Items, inputs, func(a backup.Item, b backup.Input) bool { return a == b.Item }) {
+			return nil, errors.New("another local recovery set is already configured")
+		}
+	}
 	id, err := store.Save(token, inputs)
 	if err != nil {
 		return nil, err
-	}
-	if prev := next.recovery[token]; prev != "" && prev != id {
-		return nil, errors.New("another local recovery set is already configured")
 	}
 	g, err := store.Load(token, id)
 	if err != nil {

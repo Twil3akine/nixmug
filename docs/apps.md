@@ -125,7 +125,8 @@ receipt. NixMug can locate the matching archive using version fields in a
 publisher URL from the signed public index. It verifies the downloaded
 bundle against the installed app before recording any archive in Nix.
 If discovery fails, supply an exact DMG, ZIP or public HTTPS URL with
-`--from`. For a single PKG in the Caskroom it checks the installer signature,
+`--from`. The preview checks the local file or URL and shows the chosen source.
+The full verification runs when you add `--apply`. For a single PKG in the Caskroom it checks the installer signature,
 app and macOS receipts.
 
 Existing apps and fonts stay in place. Supported app binaries and simple
@@ -136,8 +137,8 @@ wrappers become links in `~/.local/bin`. Fish completions go under
 are in your shell's completion search path. Generated completions are copied
 without running generators. Review them as shell code.
 
-Use `--snapshot` for a local recovery copy, including a custom tap app where
-the original archive cannot be reproduced. NixMug checks the local code
+Use `--snapshot` for a local app recovery copy, including a custom tap app where
+the original archive cannot be reproduced. You can also supply an exact publisher archive for a custom tap app with `--from`. A PKG requires its original installer. NixMug checks the local code
 signature, code hash and bundle tree, then rehearses a restore in a private
 directory. A local snapshot can include ad hoc signatures. It does not
 establish publisher authenticity, system compatibility or launchability.
@@ -156,7 +157,7 @@ registration and old prefix links into a private directory under
 `~/.local/share/nixmug/homebrew-backups/`. It attempts to reverse moves
 if the transfer fails. If the process stops unexpectedly, preview
 `mug migrate --brew --recover TOKEN` and add `--apply` to restore the
-original registration and prefix links. Already published local files
+original registration and prefix links after you confirm. Already published local files
 are preserved. To undo a completed transfer while Homebrew is installed and
 idle, check the saved registration and files under `prefix/` against the
 current app, restore them only into absent paths, and merge just the affected

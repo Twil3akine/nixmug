@@ -46,12 +46,21 @@ func readBrewCask(prefix, token string) (brewCask, error) {
 		return plan, err
 	}
 	var receipt struct {
-		Source    struct{ Tap, Version string }
-		Flight    *bool                        `json:"uninstall_flight_blocks"`
-		Artifacts []map[string]json.RawMessage `json:"uninstall_artifacts"`
+		Source       struct{ Tap, Version string }
+		Dependencies map[string][]json.RawMessage `json:"runtime_dependencies"`
+		Flight       *bool                        `json:"uninstall_flight_blocks"`
+		Artifacts    []map[string]json.RawMessage `json:"uninstall_artifacts"`
 	}
 	if err := json.Unmarshal(raw, &receipt); err != nil || !validProviderName("cask", receipt.Source.Tap+"/"+token) || receipt.Flight == nil || *receipt.Flight {
 		return plan, errors.New("requires complete uninstall metadata and no executable flight blocks")
+	}
+	if receipt.Dependencies == nil {
+		return plan, errors.New("cannot verify runtime dependencies")
+	}
+	for _, items := range receipt.Dependencies {
+		if len(items) > 0 {
+			return plan, errors.New("this Cask still depends on Homebrew packages")
+		}
 	}
 	v := receipt.Source.Version
 	if !filepath.IsLocal(v) || filepath.Base(v) != v || strings.HasPrefix(v, ".") || !safeInventoryText(v) {

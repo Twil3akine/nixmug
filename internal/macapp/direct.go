@@ -56,6 +56,19 @@ func localDMGQuarantineOrigin(path string) (string, error) {
 	return (&url.URL{Scheme: "file", Path: abs}).String(), nil
 }
 
+// CheckArchiveSource checks the path or URL for a local-only preview.
+// The apply step must still verify the archive and the installed app.
+func CheckArchiveSource(source string) error {
+	if strings.HasPrefix(source, "https://") {
+		return validateAppSourceURL(source)
+	}
+	if !isDirectAppSource(source) {
+		return errors.New("expected a DMG or ZIP file")
+	}
+	_, err := localDMGQuarantineOrigin(source)
+	return err
+}
+
 func validateLocalDMGOrigin(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u == nil || u.Scheme != "file" || u.Host != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !filepath.IsAbs(u.Path) || filepath.Clean(u.Path) != u.Path {

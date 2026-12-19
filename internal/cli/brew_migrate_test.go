@@ -107,11 +107,16 @@ func TestBrewApplyRequiresExplicitNames(t *testing.T) {
 
 func TestBrewRecoveryUsesInstalledBuildWithoutChangingHost(t *testing.T) {
 	meta := []byte(`{"token":"demo","version":"4.2,205","url":"https://demo4.2.example.com/apps/4.2-205/Example.zip"}`)
-	got, err := brewRecoveryURL(meta, "demo", inventoryPlist{Version: "4.1", Build: "200"})
+	got, err := brewRecoveryURL(meta, "demo", inventoryPlist{Version: "4.1", Build: "200"}, "26.2")
 	if err != nil || got != "https://demo4.2.example.com/apps/4.1-200/Example.zip" {
 		t.Fatalf("got %q: %v", got, err)
 	}
-	if _, err := brewRecoveryURL(meta, "demo", inventoryPlist{Version: "../../", Build: "200"}); err == nil {
+	variant := []byte(`{"token":"demo","version":"4.2","url":"https://example.org/x-4.2.dmg","variations":{"arm64_tahoe":{"version":"4.3","url":"https://example.org/mac-4.3.dmg"}}}`)
+	got, err = brewRecoveryURL(variant, "demo", inventoryPlist{Version: "4.1"}, "26.2")
+	if err != nil || got != "https://example.org/mac-4.1.dmg" {
+		t.Fatalf("wrong platform archive: %s %v", got, err)
+	}
+	if _, err := brewRecoveryURL(meta, "demo", inventoryPlist{Version: "../../", Build: "200"}, "26.2"); err == nil {
 		t.Fatal("unsafe substitution")
 	}
 }

@@ -3,8 +3,10 @@
 package cli
 
 import (
+	"bufio"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -181,8 +183,13 @@ func TestRecoverBrewAfterRegistrationMove(t *testing.T) {
 	if err := os.Rename(root, filepath.Join(dir, "demo")); err != nil {
 		t.Fatal(err)
 	}
-	if err := resumeBrewRollback(paths, prefix, dir, false); err != nil {
+	if err := recoverBrewWithConsent(paths, prefix, dir, false, nil); err != nil {
 		t.Fatal(err)
+	}
+	for _, answer := range []string{"no\n", ""} {
+		if err := recoverBrewWithConsent(paths, prefix, dir, true, bufio.NewReader(strings.NewReader(answer))); err == nil {
+			t.Fatal("recovered without confirmation")
+		}
 	}
 	if _, err := os.Lstat(root); !os.IsNotExist(err) {
 		t.Fatal("preview made a change")
@@ -196,7 +203,7 @@ func TestRecoverBrewAfterRegistrationMove(t *testing.T) {
 	if err := os.Remove(root); err != nil {
 		t.Fatal(err)
 	}
-	if err := resumeBrewRollback(paths, prefix, dir, true); err != nil {
+	if err := recoverBrewWithConsent(paths, prefix, dir, true, bufio.NewReader(strings.NewReader("yes\n"))); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := readBrewCask(prefix, "demo"); err != nil || after != plan {
