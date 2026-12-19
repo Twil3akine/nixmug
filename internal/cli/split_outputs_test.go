@@ -150,3 +150,46 @@ ln -s "$SPLIT_RESULT" "$3-bin"
 		t.Fatal("foreign file touched")
 	}
 }
+
+func TestBuildWithBothOutAndBinReleasesUnselectedRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"fake", "out/bin", "bin/bin"} {
+		if err := os.MkdirAll(filepath.Join(home, d), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{"out", "bin"} {
+		testfixture.WriteExecutable(t, filepath.Join(home, d, "bin/tool"), "#!/bin/sh\nexit 0\n")
+	}
+	testfixture.WriteExecutable(t, filepath.Join(home, "fake/nix"), `#!/bin/sh
+set -eu
+ln -s "$HOME/out" "$3"
+ln -s "$HOME/bin" "$3-bin"
+`)
+	t.Setenv("PATH", filepath.Join(home, "fake")+":/usr/bin:/bin")
+	for _, expected := range []string{"", filepath.Join(home, "bin")} {
+		root := "tool-" + revOne
+		record, err := buildPackageAtAttribute(paths, "tool", "tool", revOne, root, expected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keep, drop := root, root+"-bin"
+		if expected != "" {
+			keep, drop = drop, keep
+		}
+		if record.Root != keep {
+			t.Fatal(record.Root)
+		}
+		if _, err := os.Lstat(filepath.Join(paths.StateDir, drop)); !os.IsNotExist(err) {
+			t.Fatal("orphan output", drop)
+		}
+		if err := forgetRoot(paths, record.Root, record.Output); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

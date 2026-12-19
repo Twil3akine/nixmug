@@ -217,7 +217,7 @@ A star follows the selected channel. Quote version numbers and dotted package na
 
 1. Edit the file and run `mug sync --dry-run` or `mug config check`. This compares the declarations and local records without contacting providers.
 2. Run `mug setup` if Nix is missing. Run `mug sync` to install missing entries, repair broken links and apply version or channel edits. Unchanged requests keep their locked revisions. On a new Mac, an unpinned request resolves from the current channel.
-3. Use `mug upgrade` to fetch newer CLI versions. Removing a line never uninstalls a package. Use `mug remove NAME` to retire it.
+3. Use `mug upgrade` to fetch newer CLI versions. Removing a line leaves the package registered. `mug sync` can still repair its missing command links at the locked version without adding the line back. Use `mug remove NAME` to retire it.
 
 For example, change `nodejs = "22"` to `nodejs = "24"` and run `mug sync --dry-run`. Each change builds separately. The old command stays usable if the new build fails. Explicit edits can select an earlier release. `mug rollback nodejs` restores the previous request and output, including the channel. NixMug keeps the two most recent alternatives on this Mac. Changes to the underlying package, alias identity or custom source require separate review.
 

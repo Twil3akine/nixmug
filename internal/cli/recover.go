@@ -79,18 +79,21 @@ func checkUnrecordedLinks(paths userPaths, state lockState) error {
 }
 
 func recoverCommand(args []string) int {
-	apply := len(args) > 0 && args[len(args)-1] == "--apply"
-	if apply {
-		args = args[:len(args)-1]
-	}
-	for _, name := range args {
-		if !validPackageName(name) {
+	var names []string
+	apply := false
+	for _, arg := range args {
+		switch {
+		case arg == "--apply" && !apply:
+			apply = true
+		case strings.HasPrefix(arg, "-") || !validPackageName(arg):
 			return console.UsageError("mug sync --recover [NAME...] [--apply]")
+		case !slices.Contains(names, arg):
+			names = append(names, arg)
 		}
 	}
 	paths, err := pathsForUser()
 	if err == nil {
-		err = recoverLinks(paths, args, apply)
+		err = recoverLinks(paths, names, apply)
 	}
 	if err != nil {
 		console.Error("Could not recover records", err)

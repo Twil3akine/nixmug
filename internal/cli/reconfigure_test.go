@@ -64,3 +64,49 @@ func TestAssignmentCommentKeepsOnlyActualComments(t *testing.T) {
 		t.Fatalf("wrong comment: %q", got)
 	}
 }
+
+func TestSyncRepairsUndeclaredLinksAndCountsOnlyValidChanges(t *testing.T) {
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	installRipgrep(t, h, dir)
+	paths, _ := pathsForUser()
+	if err := initConfig(paths); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(configPath(paths), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeConfig("[packages]\n")
+	link := filepath.Join(h.publicBin, "rg")
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, e := h.invoke(t, dir, "sync", "--dry-run"); code != 0 || !strings.Contains(out, "1 repairs") {
+		t.Fatalf("preview: %s %s", out, e)
+	}
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Fatal("preview repaired the link")
+	}
+	if code, _, e := h.invoke(t, dir, "sync"); code != 0 {
+		t.Fatal(e)
+	}
+	if _, err := os.Stat(link); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(configPath(paths)); err != nil || string(b) != "[packages]\n" {
+		t.Fatal("changed the declaration")
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(link, []byte("other program"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig("[packages]\nripgrep = { channel = \"master\" }\n")
+	if code, out, e := h.invoke(t, dir, "sync", "--dry-run"); code == 0 || !strings.Contains(out, "0 changes. Unresolved: 1") || strings.Contains(out, "  Change ") {
+		t.Fatalf("counted a blocked change: %s %s", out, e)
+	}
+}

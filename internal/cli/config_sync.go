@@ -92,6 +92,16 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 		spec := cfg.packages[name]
 		rec, exists := state.Packages[name]
 		old := fromRecord(name, rec)
+		needs := false
+		if exists {
+			var err error
+			needs, err = needsRepair(paths, name, rec)
+			if err != nil {
+				console.Error("Cannot sync "+name, err)
+				blocked++
+				continue
+			}
+		}
 		if !exists || spec.canReplace(old) {
 			commands, err := localCommands(spec)
 			if err == nil && len(commands) != 0 {
@@ -117,17 +127,6 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 			if len(commands) == 0 {
 				fmt.Println("    Commands will be checked for conflicts before installation.")
 			}
-			if !exists {
-				continue
-			}
-		}
-		needs, err := needsRepair(paths, name, rec)
-		if err != nil {
-			console.Error("Cannot sync "+name, err)
-			blocked++
-			continue
-		}
-		if spec.canReplace(old) {
 			continue
 		}
 		if spec != old {
@@ -142,7 +141,18 @@ func syncConfigured(paths userPaths, state lockState, preview bool) int {
 	}
 	for _, name := range sortedNames(state.Packages) {
 		if _, ok := cfg.packages[name]; !ok {
-			fmt.Printf("  Keep    %s (undeclared, remove explicitly with mug remove %s)\n", name, name)
+			// A removed declaration leaves ownership of the locked commands intact.
+			needs, err := needsRepair(paths, name, state.Packages[name])
+			switch {
+			case err != nil:
+				console.Error("Cannot sync "+name, err)
+				blocked++
+			case needs:
+				fmt.Printf("  Repair  %s (keep the locked version, leave undeclared)\n", name)
+				repair = append(repair, name)
+			default:
+				fmt.Printf("  Keep    %s (undeclared, remove explicitly with mug remove %s)\n", name, name)
+			}
 		}
 	}
 	apps, err := recordedApps()

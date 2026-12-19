@@ -209,9 +209,14 @@ func runPackageCLI(args []string) int {
 	if args[0] != name && slices.Contains(record.Commands, args[0]) {
 		// A package can publish several tools. Run exactly the one requested.
 		if err = verifyPackageRoot(paths, name, record); err == nil {
-			cmd := exec.Command(commandTarget(paths, name, record, args[0]), args[1:]...)
-			cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-			err = cmd.Run()
+			target := commandTarget(paths, name, record, args[0])
+			if _, statErr := os.Stat(target); errors.Is(statErr, os.ErrNotExist) {
+				err = errors.New("recorded command is missing. Review mug sync --dry-run, then run mug sync")
+			} else {
+				cmd := exec.Command(target, args[1:]...)
+				cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+				err = cmd.Run()
+			}
 		}
 	} else if record.Source != "" {
 		err = runCustom(paths, name, record, args[1:])

@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -36,6 +37,28 @@ func TestSyncRequiresVerifiedRecoveryWhenLockIsLost(t *testing.T) {
 	}
 	if after, err := os.Readlink(public); err != nil || after != target {
 		t.Fatal("changed an unverified link")
+	}
+	// Supply offline metadata for this harness's exact output.
+	old := storePathPattern
+	t.Cleanup(func() { storePathPattern = old })
+	storePathPattern = regexp.MustCompile("^" + regexp.QuoteMeta(filepath.Join(h.store, "ripgrep-"+revOne)) + "$")
+	if err := os.WriteFile(filepath.Join(h.fakeBin, "nix"), []byte(`#!/bin/sh
+test "$1" = eval || exit 1
+printf '{"output":"%s/ripgrep-%s","main":"rg"}' "$NIXMUG_TEST_STORE" "$NIXMUG_TEST_REV"
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, e := h.invoke(t, dir, "sync", "--recover", "ripgrep"); code != 0 {
+		t.Fatal(e)
+	}
+	if _, err := os.Lstat(h.stateFile); !os.IsNotExist(err) {
+		t.Fatal("preview saved recovered records")
+	}
+	if code, _, e := h.invoke(t, dir, "sync", "--recover", "--apply", "ripgrep", "ripgrep"); code != 0 {
+		t.Fatal(e)
+	}
+	if after, err := os.Readlink(public); err != nil || after != target || h.lock(t)["ripgrep"] != revOne {
+		t.Fatal("failed to recover the original record in place")
 	}
 }
 

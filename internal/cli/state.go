@@ -341,6 +341,14 @@ func validateState(state lockState) error {
 			if len(previous.Commands) == 0 {
 				return fmt.Errorf("previous-version command list is empty: %q", name)
 			}
+			if record.Alias != "" && (previous.VersionSpec == "" || previous.MainProgram == "" ||
+				previous.MainProgram == "mug" || previous.MainProgram == "nixmug" ||
+				len(previous.Commands) != 1 || previous.Commands[0] != record.Alias) {
+				return fmt.Errorf("invalid previous alias record: %q", name)
+			}
+			if record.Migration != nil && (len(previous.Commands) != 1 || filepath.Base(record.Migration.Path) != previous.Commands[0]) {
+				return fmt.Errorf("invalid previous migration command: %q", name)
+			}
 			seen := map[string]bool{}
 			for _, command := range previous.Commands {
 				if !validCommand(command) || command == "mug" || command == "nixmug" || seen[command] {
@@ -379,6 +387,9 @@ func validateState(state lockState) error {
 			if !filepath.IsAbs(migration.Path) || filepath.Clean(migration.Path) != migration.Path || filepath.Base(migration.Path) == "" || migration.Target == "" || !filepath.IsAbs(migration.ResolvedTarget) || !validNPMName(migration.Package) || knownVersion(migration.Version) == "" || len(record.Commands) != 1 || filepath.Base(migration.Path) != record.Commands[0] {
 				return fmt.Errorf("invalid npm migration source record: %q", name)
 			}
+		}
+		if len(record.Commands) == 0 {
+			return fmt.Errorf("command list is empty: %q", name)
 		}
 		commands := append([]string(nil), record.Commands...)
 		sort.Strings(commands)

@@ -147,9 +147,24 @@ func buildPackageAtAttribute(paths userPaths, name, attribute, rev, rootName, ex
 			}
 		}
 	}
-	if _, err := os.Lstat(root); errors.Is(err, os.ErrNotExist) {
-		if _, err := os.Readlink(root + "-bin"); err == nil {
+	// A build can also return both out and bin. Keep the recorded output
+	// when rebuilding, otherwise prefer out if it provides commands.
+	if bin, err := os.Readlink(root + "-bin"); err == nil {
+		out, readErr := os.Readlink(root)
+		useBin := errors.Is(readErr, os.ErrNotExist) || bin == expectedOutput && out != expectedOutput
+		if readErr == nil && expectedOutput == "" {
+			_, err := packageCommands(root)
+			useBin = err != nil
+		}
+		if useBin {
+			if readErr == nil {
+				if err := forgetRoot(paths, rootName, out); err != nil {
+					return packageRecord{}, err
+				}
+			}
 			root, rootName = root+"-bin", rootName+"-bin"
+		} else if err := forgetRoot(paths, rootName+"-bin", bin); err != nil {
+			return packageRecord{}, err
 		}
 	}
 	info, err := os.Lstat(root)
