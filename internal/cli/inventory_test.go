@@ -108,8 +108,16 @@ func TestInventoryConflictsShowExecutableOnPath(t *testing.T) {
 		{Name: "one", Kind: "app", BundleID: "org.example.one", Path: "/Applications/One.app"},
 		{Name: "other", Kind: "app", BundleID: "org.example.one", Path: "/Applications/Two.app"},
 		{Name: "one", Kind: "flake"},
+		{Name: "one", Kind: "installer"},
+		{Name: "one", Kind: "service"},
+		{Name: "one", Kind: "font"},
 	}
 	markInventoryConflicts(items)
+	for _, item := range items[4:] {
+		if item.Duplicate {
+			t.Fatalf("unrelated %s marked as a duplicate", item.Kind)
+		}
+	}
 	if !items[0].Duplicate || !items[1].Duplicate || !items[2].Duplicate || !items[3].Duplicate || items[4].Duplicate {
 		t.Fatalf("wrong duplicate set: %+v", items)
 	}

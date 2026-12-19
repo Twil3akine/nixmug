@@ -24,10 +24,14 @@ const addHelp = `Usage:
 
 Adding an existing app or PKG previews the recovery method. Add --apply to save it.
 After an in-app update, use the same app path again to preview a new recovery copy.
-A new app still needs confirmation. Your existing app and its data stay in place.`
+A new app still needs confirmation. Your existing app and its data stay in place.
+For a CLI attribute ending in .app, .pkg, .zip or .dmg, use mug install NAME.`
 
 func addCommand(args []string) int {
-	if len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "help") {
+	if len(args) == 0 {
+		return console.UsageError(addHelp)
+	}
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "help") {
 		fmt.Println(addHelp)
 		return 0
 	}
@@ -52,9 +56,6 @@ func addCommand(args []string) int {
 			case ".app", ".pkg", ".dmg", ".zip":
 				return console.UsageError(addHelp)
 			}
-		}
-		if _, bad := parseInstallRequests(args); len(bad) > 0 {
-			return console.UsageError(addHelp)
 		}
 		return install(args)
 	}

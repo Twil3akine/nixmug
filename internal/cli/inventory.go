@@ -47,8 +47,8 @@ func parseInventoryOptions(update bool, args []string) (inventoryOptions, error)
 			opts.offline = true
 		case update && a == "--registries":
 			opts.registries = true
-		case update && a == "--all":
-			opts.all = true
+		case a == "--all":
+			opts.all = update
 		case strings.HasPrefix(a, "-"):
 			return opts, fmt.Errorf("unsupported option for a read-only check: %s", a)
 		default:
@@ -204,7 +204,7 @@ func markInventoryConflicts(items []inventoryItem) {
 			if it.BundleID != "" {
 				keys = []string{"app:" + it.BundleID}
 			}
-		} else if it.Kind == "flake" {
+		} else if it.Kind == "flake" || it.Kind == "installer" || it.Kind == "service" || it.Kind == "font" {
 			continue
 		}
 		for _, k := range keys {
@@ -323,8 +323,12 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 	}
 	fmt.Fprintln(out)
 	last := ""
+	hiddenChecks := false
 	for _, it := range report.Items {
 		if !showAll && !it.Changed && !it.reviewExtensions() && !it.Duplicate && it.Status != "available" && it.Status != "changed" && it.Status != "missing" && it.Status != "conflict" && it.Status != "blocked" {
+			if it.Status == "reference" || it.Status == "unknown" || it.Status == "unchecked" {
+				hiddenChecks = true
+			}
 			continue
 		}
 		if last != it.Source {
@@ -422,7 +426,7 @@ func printInventory(out io.Writer, report inventoryReport, showAll bool) {
 	if duplicates > 0 {
 		fmt.Fprintln(out, "\nCheck which executable runs with `mug doctor <command>`.")
 	}
-	if report.Online && !showAll && unknown+references > 0 {
+	if report.Online && hiddenChecks {
 		fmt.Fprintln(out, "Run `mug update --all` to include reference-only and unchecked items.")
 	}
 	fmt.Fprintln(out, "No changes were made.")

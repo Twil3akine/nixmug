@@ -17,8 +17,8 @@ const projectHelp = `Usage: mug --project DIRECTORY COMMAND
 
   add NAME... [--as COMMAND]    Install tools for this project
   list [NAME...]               List local project tools
-  update [NAME...]             Check these packages for updates
-  upgrade [NAME...]            Upgrade and update the shared lock
+  update [NAME... | --all]     Check these packages for updates
+  upgrade [NAME... | --all]    Upgrade and update the shared lock
   rollback NAME [--generation N]  Restore a saved version and request
   remove NAME... [--dry-run]   Preview or remove project tools
   sync [--dry-run]             Reproduce nixmug.toml and nixmug.lock

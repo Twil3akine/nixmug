@@ -78,8 +78,8 @@ Inspect software
   mug list [NAME...]                    Show managed tools, Mac apps and versions
   mug list --verbose [NAME...]          Show revisions and every PATH candidate (-v)
   mug list --all [--json] [NAME...]     Include other sources on this Mac
-  mug doctor [--json]                   Check local packages, apps and recovery records
-  mug doctor NAME                       Check commands, apps and recovery versions
+  mug doctor [--json] [-v | --verbose]  Check local packages, apps and recovery records
+  mug doctor NAME [-v | --verbose]      Check commands, apps and recovery versions
   mug version                           Show the NixMug version and build
   mug completion fish                   Print fish completions for mug
   mug update [--all | NAME...]          Check for updates without applying them
@@ -102,9 +102,10 @@ Manage CLI tools
              [--include-services]       Include eligible user login settings
   mug sync --from DIRECTORY [--dry-run] Restore exact CLI tools into a fresh setup
              [--verify SHA256]          Check the source digest for recovery steps
+             [--allow-shadow]           Accept PATH precedence over existing commands
   mug sync --restore-apps [--dry-run]   Restore missing apps after a verified transfer
                           [NAME...]     Optionally select entries by name
-  mug run NAME [ARGS...]                Run the recorded package through Nix
+  mug run NAME [ARGS...]                Run a package or one of its recorded commands
   mug remove NAME... [--dry-run]        Remove CLI tools or move apps to Trash
   mug remove [--app | --cli] NAME...    Choose when both share a name
   mug migrate COMMAND                   Preview a switch from global npm to NixMug
@@ -121,8 +122,9 @@ Manage a project
 
 Use configured providers
   mug upgrade --external [NAME...]      Confirm updates through the current provider
+              [--dry-run]               Preview without running providers
   mug sync --external [NAME...]         Review missing Casks and transferred tools
-  Add --dry-run to either command to preview without running providers.
+           [--dry-run]                  Preview without running providers
 
 Manage macOS apps
   mug add PATH [--apply]                Preview recovery for an installed .app or PKG

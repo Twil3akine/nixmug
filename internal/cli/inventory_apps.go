@@ -181,7 +181,7 @@ func mergeInstalledApps(ctx context.Context, items []inventoryItem, found map[st
 		it.Version, it.Build = "", ""
 		if rec, ok := managed[path]; ok {
 			it.app = &rec
-			it.BundleID = ""
+			it.BundleID = rec.BundleID
 			if it.Name != rec.Name {
 				it.Aliases = append(it.Aliases, it.Name)
 			}

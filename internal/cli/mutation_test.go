@@ -85,6 +85,28 @@ func TestCommandHelpDoesNotNeedAHome(t *testing.T) {
 	}
 }
 
+func TestHelpKeepsWrappedOptionsWithoutExamples(t *testing.T) {
+	h := newMugHarness(t)
+	for cmd, flags := range map[string][]string{
+		"update":  {"--offline", "--registries", "--json"},
+		"upgrade": {"--external", "--dry-run"},
+		"doctor":  {"-v", "--verbose"},
+		"sync":    {"--from", "--verify", "--allow-shadow", "--restore-apps", "--recover"},
+	} {
+		for _, args := range [][]string{{cmd, "--help"}, {cmd, "-h"}, {"help", cmd}} {
+			code, out, e := h.invoke(t, h.home, args...)
+			if code != 0 || strings.Contains(out, "ripgrep fd") {
+				t.Fatalf("%s: %s%s", cmd, out, e)
+			}
+			for _, flag := range flags {
+				if !strings.Contains(out, flag) {
+					t.Errorf("%s missing %s", cmd, flag)
+				}
+			}
+		}
+	}
+}
+
 func TestPackageAndCommandTargetTheSameRecord(t *testing.T) {
 	h := newMugHarness(t)
 	dir := t.TempDir()

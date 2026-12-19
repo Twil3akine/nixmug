@@ -19,6 +19,9 @@ func listManaged(args []string, appsOnly bool) int {
 	verbose := console.Verbose
 	for _, name := range args {
 		if !validAppFilter(name) {
+			if appsOnly {
+				return console.UsageError("use mug app list [--verbose] [NAME...]")
+			}
 			return console.UsageError("use list [--verbose] [NAME...] or list --all [--json] [NAME...]")
 		}
 	}
@@ -100,7 +103,7 @@ func listManaged(args []string, appsOnly bool) int {
 		fmt.Println("Details and checks: mug app list -v")
 	}
 	if len(args) == 0 && !appsOnly {
-		if len(names) == 0 && len(apps) == 0 && appErr == nil {
+		if len(names) == 0 && len(apps) == 0 && appErr == nil && (cfg == nil || len(cfg.installers)+len(cfg.providers) == 0) {
 			fmt.Println("No packages are installed")
 		}
 		if verbose {
@@ -158,6 +161,10 @@ func doctorCommand(command string) int {
 	if onlyCLI && !validTarget(target) {
 		if failed {
 			return 1
+		}
+		if strings.Contains(command, " ") {
+			fmt.Printf("No managed app named %s. Check mug list --all for other installations.\n", terminalText(command))
+			return 0
 		}
 		return console.UsageError("doctor requires one valid command name or managed app")
 	}

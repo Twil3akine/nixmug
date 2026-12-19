@@ -9,6 +9,7 @@ func TestAddDispatch(t *testing.T) {
 	h := newMugHarness(t)
 	dir, _ := newProjectDirs(t)
 	for _, args := range [][]string{
+		{"add"},
 		{"add", "ripgrep", "Example.app"},
 		{"add", "ripgrep", "--apply"},
 		{"add", "example.pkg", "ripgrep"},

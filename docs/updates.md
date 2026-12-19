@@ -23,7 +23,7 @@ Run `mug update` to see available releases, unexpected differences, and possible
 
 Use `--all` to include more items. Add `-v` to inspect the sources, build numbers and commands selected on your PATH for the items shown. For example, `mug update --all -v` combines both. `--json` always returns the full structured result.
 
-Names can be package names, executable names, aliases, app names, bundle identifiers, or installed Cask tokens. Quote names that contain spaces. `--all` and an explicit list of names are mutually exclusive. So are `--offline` and `--registries`.
+Names can be package names, executable names, aliases, app names, bundle identifiers, or installed Cask tokens. Quote names that contain spaces. Use `mug list --all rg` to find a command across managers. For `mug update`, choose either `--all` or a list of names. Choose at most one of `--offline` and `--registries`.
 
 ## Inspect one product
 
@@ -33,7 +33,7 @@ NixMug uses a recorded app location, the signing team and bundle identity to ass
 
 For supported system extensions, NixMug compares the version and build bundled with the app to the active macOS registration and, when visible, the signed bundle at the process path. The extension may use different version numbers from the host app. A pending change or a version difference can be temporary. Check again after the app finishes updating. An optional extension can have no active registration. An unreadable or unverifiable extension bundle is a failed check. An ambiguous registration or pending change appears under `Review`.
 
-These local checks use code signatures, `systemextensionsctl list` and executable paths from `ps`. They do not run the inspected programs, inspect their arguments, change services, or test network connectivity. A process path identifies a bundle on disk and cannot prove which code is in memory. In JSON, `extensions` belongs to the app. The installer retains its recovery `path` and `version`, with separate `application` and `installed` fields when available.
+These local checks use code signatures, `systemextensionsctl list` and executable paths from `ps`. They do not run the inspected programs, inspect their arguments, change services, or test network connectivity. A process path identifies a bundle on disk and cannot prove which code is in memory. Use `mug list --all --json NAME` or `mug update --offline --json NAME` for structured details. `mug doctor --json` is for the whole Mac. In inventory JSON, `extensions` belongs to the app. The installer retains its recovery `path` and `version`, with separate `application` and `installed` fields when available.
 
 ## Read the results
 
@@ -50,7 +50,7 @@ One item may represent a package, an app, an executable, or a flake input. Multi
 | Unknown or missing | The source, installed version, or comparison could not be verified. A failed lookup does not establish that the software is current. |
 | Not supported on this system | The published App Store version has a macOS requirement the check could not satisfy. |
 
-To compare running code, the app on disk, and the version available for recovery, use `mug app list -v`. A suggested DMG source still needs full verification before import.
+Use `mug app list -v` to compare installed and saved versions. Its additional checks cover running processes for apps registered from managed archives. A suggested DMG source still needs full verification before import.
 
 ## Coverage and network requests
 

@@ -110,6 +110,8 @@ After an in-app update, use the same app path again or run `mug sync --refresh-a
 
 ## Packages and commands
 
+`mug add` treats names ending in `.app`, `.dmg`, `.pkg` or `.zip` as files. For a CLI package with one of those endings, specify the package explicitly with `mug install NAME`.
+
 Use `mug help COMMAND`, `mug COMMAND --help` or `mug COMMAND -h`. Add `-v` or `--verbose` before the command or alongside its options to see paths, revisions and diagnostic output. For example, `mug remove rg --dry-run` shows the package, version and affected commands. `mug remove rg --dry-run -v` also shows the configuration entry and Nix roots when present.
 
 After `mug run NAME`, flags belong to the program. For example, `mug run rg -v` passes `-v` to `rg`. To request NixMug details, put `-v` before `run`. JSON and generated shell code keep their original formats.

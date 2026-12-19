@@ -1,6 +1,6 @@
 # Share a project environment
 
-Keep two projects on different versions of the same tool without changing the commands in `~/.local/bin`. Project commands work on Apple Silicon macOS and require [Nix](cli.md#install-from-a-checkout) for builds. Use `mug setup` first if needed.
+Keep two projects on different versions of the same tool without changing the commands in `~/.local/bin`. Project commands work on Apple Silicon macOS and require [Nix](cli.md#setting-up-nix) for builds. Use `mug setup` first if needed.
 
 ## Start in a trusted directory
 
@@ -29,7 +29,7 @@ New or changed requests are resolved during sync. The preview shows known change
 
 ## Versions and variables
 
-For example, a project can use the current Node.js 22 release, expose a different version under an alias, and supply a literal test setting.
+Edit the existing sections in `nixmug.toml`. The first `add` creates `[packages]`, `[aliases]` and `[env]`. Each heading should appear once. Here is a complete example that keeps Node.js 22 as `node` and adds Node.js 24 as `node24`.
 
 ```toml
 [packages]
@@ -47,14 +47,23 @@ Use the same [version rules](cli.md#versions-and-aliases) and nixpkgs channels a
 
 Keep assignments on separate lines. Environment keys start with an uppercase letter and contain uppercase letters, digits or underscores. Use single-line strings of up to 512 bytes. Shell control variables, including `PATH` and `HOME`, are reserved. NixMug treats values literally, without interpolating shell expressions. Keep secrets out of shared files.
 
+Preview and apply the edits before trying the alias and variable.
+
 ```sh
+mug --project . sync --dry-run
+mug --project . sync
 mug --project . run node24 --version
 mug --project . run -- /usr/bin/printenv APP_ENV
-mug --project . update
-mug --project . upgrade ripgrep
-mug --project . rollback ripgrep
-mug --project . remove node24
 ```
+
+The first command after sync should print a v24 release. The second should print `development`.
+
+| Goal | Command |
+| --- | --- |
+| Check for updates | `mug --project . update` |
+| Upgrade ripgrep | `mug --project . upgrade ripgrep` |
+| Undo a version change if a previous release is available | `mug --project . rollback ripgrep` |
+| Preview removal of the alias | `mug --project . remove node24 --dry-run` |
 
 `run` starts the specified command in the selected directory with project tools first on `PATH`. Use `run --` for a program outside the project, such as a system shell. Rollback restores the selected version and its request. Use `mug --project . list -v` to see up to two earlier versions kept on this Mac. `mug --project . rollback ripgrep --generation 2` selects the older one. Review the changes to both shared files before committing.
 

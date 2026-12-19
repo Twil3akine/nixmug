@@ -24,7 +24,7 @@ func verbosityOptions(args []string) ([]string, bool, error) {
 			}
 			if i > 0 {
 				switch args[i-1] {
-				case "--project", "--from", "--to", "--as", "--host", "--flake", "--store", "--generation", "--keep", "--prefix", "--verify", "--targets":
+				case "--project", "--from", "--to", "--as", "--host", "--flake", "--store", "--generation", "--keep", "--prefix", "--verify", "--targets", "--hook", "--require":
 					return nil, false, fmt.Errorf("%s needs a value before %s", args[i-1], arg)
 				}
 			}
@@ -80,9 +80,17 @@ func commandHelp(name string) int {
 	case "store":
 		return storeCommand([]string{"help"})
 	default:
-		found := false
-		for _, line := range strings.Split(console.Usage, "\n") {
-			if strings.HasPrefix(line+" ", "  mug "+name+" ") {
+		reference, _, _ := strings.Cut(console.Usage, "\nExamples\n")
+		found, matched := false, false
+		for _, line := range strings.Split(reference, "\n") {
+			if strings.HasPrefix(line, "    ") {
+				if matched {
+					fmt.Println(strings.TrimPrefix(line, "  "))
+				}
+				continue
+			}
+			matched = strings.HasPrefix(line+" ", "  mug "+name+" ")
+			if matched {
 				fmt.Println(strings.TrimSpace(line))
 				found = true
 			}

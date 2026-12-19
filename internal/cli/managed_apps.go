@@ -245,6 +245,10 @@ func listApplications(paths userPaths, apps []managedApp, selected map[managedAp
 		}
 		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", terminalText(app.title), terminalText(installed), terminalText(saved), status, app.label())
 		if verbose {
+			if app.section == "app_store" {
+				fmt.Fprintf(table, "  %s\n", app.bundleID)
+				continue
+			}
 			if app.section == "transfer_apps" {
 				fmt.Fprintf(table, "  ~/%s  ·  mug app recovery %s\n", recoveryFolder, app.name)
 				continue

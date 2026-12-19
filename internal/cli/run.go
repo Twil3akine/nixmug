@@ -89,6 +89,9 @@ func Run(args []string) int {
 		if len(args) > 1 && args[1] == "--external" {
 			return externalChanges(args[2:], false)
 		}
+		if len(args) > 2 && args[1] == "--dry-run" && args[2] == "--external" {
+			return externalChanges(append([]string{"--dry-run"}, args[3:]...), false)
+		}
 		for _, arg := range args[1:] {
 			if arg == "--dry-run" {
 				return console.UsageError("Use mug update [NAME...] to check for updates without applying them.")
@@ -105,8 +108,8 @@ func Run(args []string) int {
 		}
 		return rollbackPackage(args[1], generation)
 	case "list":
-		if len(args) > 1 && args[1] == "--all" {
-			return inventoryCLI(false, args[2:])
+		if slices.Contains(args[1:], "--all") {
+			return inventoryCLI(false, args[1:])
 		}
 		return listPackages(args[1:])
 	case "update":
