@@ -20,21 +20,35 @@ func ReleaseURL(source, oldVersion, oldBuild, version, build string) (string, er
 	if !archiveVersion.MatchString(version) || !archiveVersion.MatchString(oldVersion) {
 		return "", manual
 	}
-	path := u.Path
-	if oldBuild != "" && oldBuild != build {
-		if !archiveVersion.MatchString(build) || !archiveVersion.MatchString(oldBuild) || !strings.Contains(path, oldBuild) {
-			return "", manual
-		}
-		path = strings.ReplaceAll(path, oldBuild, build)
-	}
+	// Match fields against the original path. A replacement can itself
+	// contain the old build number and must not be rewritten a second time.
+	var fields []string
 	if oldVersion != version {
-		if !strings.Contains(path, oldVersion) || !strings.Contains(oldVersion, ".") {
+		if !strings.Contains(u.Path, oldVersion) || !strings.Contains(oldVersion, ".") {
 			return "", manual
 		}
-		path = strings.ReplaceAll(path, oldVersion, version)
+		fields = append(fields, oldVersion, version)
 	}
-	u.Path = path
+	if oldBuild == oldVersion && build == version {
+		oldBuild = ""
+	}
+	if oldBuild != "" && oldBuild != build {
+		if !archiveVersion.MatchString(build) || !archiveVersion.MatchString(oldBuild) || !strings.Contains(strings.ReplaceAll(u.Path, oldVersion, ""), oldBuild) {
+			return "", manual
+		}
+		fields = append(fields, oldBuild, build)
+	}
+	u.Path = strings.NewReplacer(fields...).Replace(u.Path)
 	return u.String(), nil
+}
+
+func installedReleaseURL(old Record, disk diskIdentity) (string, error) {
+	build := ""
+	u, err := url.Parse(old.SourceURL)
+	if err == nil && len(old.BundleBuild) >= 4 && strings.Contains(strings.ReplaceAll(u.Path, old.BundleVersion, ""), old.BundleBuild) {
+		build = old.BundleBuild
+	}
+	return ReleaseURL(old.SourceURL, old.BundleVersion, build, disk.Version, disk.Build)
 }
 
 func exactRelease(old Record, disk diskIdentity, source string) (Record, string, func(), error) {
@@ -46,11 +60,7 @@ func exactRelease(old Record, disk diskIdentity, source string) (Record, string,
 		if old.SourceKind != "direct-https" {
 			return empty, "", nil, ErrNoUpdateFeed
 		}
-		build := ""
-		if len(old.BundleBuild) >= 4 && strings.Contains(old.SourceURL, old.BundleBuild) {
-			build = old.BundleBuild
-		}
-		u, e := ReleaseURL(old.SourceURL, old.BundleVersion, build, disk.Version, disk.Build)
+		u, e := installedReleaseURL(old, disk)
 		if e != nil {
 			return empty, "", nil, e
 		}

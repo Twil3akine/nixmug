@@ -14,3 +14,20 @@ func TestReleaseURLChangesOnlyLiteralPathFields(t *testing.T) {
 		}
 	}
 }
+
+func TestInstalledReleaseUsesOnlyDistinctBuildFieldsInThePath(t *testing.T) {
+	for _, test := range []struct{ path, build, nextBuild, want string }{
+		{"Tool-1.2.3.zip", "1.2.3", "1.3.0", "Tool-1.3.0.zip"},
+		{"Tool-1.2.3.zip", "2026", "2027", "Tool-1.3.0.zip"},
+		{"Tool-1.2.3-2048.zip", "2048", "2049", "Tool-1.3.0-2049.zip"},
+	} {
+		const host = "https://2026.example.org/"
+		got, err := installedReleaseURL(Record{SourceURL: host + test.path, BundleVersion: "1.2.3", BundleBuild: test.build}, diskIdentity{Version: "1.3.0", Build: test.nextBuild})
+		if err != nil || got != host+test.want {
+			t.Fatalf("got %q, %v for %s", got, err, test.path)
+		}
+	}
+	if got, err := ReleaseURL("https://example.org/1.2.3/app.zip", "1.2.3", "1.2.3", "2.0.0", "2.0.0"); err != nil || got != "https://example.org/2.0.0/app.zip" {
+		t.Fatal(got, err)
+	}
+}

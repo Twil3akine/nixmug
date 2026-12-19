@@ -118,6 +118,10 @@ func AuditSummary() {
 	table.Flush()
 }
 
+func diskChanges(status string) bool {
+	return strings.HasPrefix(status, "unverified changes") || strings.HasPrefix(status, "unverified bundle content changes")
+}
+
 func auditManagedApps(showCount bool, table *tabwriter.Writer) int {
 	if appOS != "darwin" || appArch != "arm64" {
 		if showCount {
@@ -205,7 +209,7 @@ func auditManagedApps(showCount bool, table *tabwriter.Writer) int {
 		if source := appSourceSummary(rec); source != "" {
 			fmt.Printf("\tDistribution source: %s\n", source)
 		}
-		diskDrift := strings.Contains(disk, "unverified changes")
+		diskDrift := diskChanges(disk)
 		liveConflict := strings.Contains(live, "unverified") || strings.Contains(live, "unknown") || strings.Contains(live, "different app")
 		if liveConflict {
 			fmt.Println("\tAction: Running code does not match the expected location or identity. Check its state, quit the app with the same bundle ID, then run `mug sync` again. You cannot adopt a process running from another path.")

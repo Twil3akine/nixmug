@@ -33,7 +33,7 @@ func materializeAppAt(rec Record, roots, dest, target string) error {
 	}
 	src := rec.StorePath
 	if !filepath.IsAbs(src) {
-		return errors.New("DMG store path is invalid")
+		return errors.New("archive store path is invalid")
 	}
 	home := os.Getenv("HOME")
 	if err := userdir.EnsureChain(home, dest, 0700); err != nil {
@@ -60,21 +60,21 @@ func materializeAppAt(rec Record, roots, dest, target string) error {
 	for _, entry := range entries {
 		if strings.HasSuffix(entry.Name(), ".app") {
 			if appSource != "" {
-				return errors.New("cannot choose among multiple .app bundles in this DMG")
+				return errors.New("cannot choose among multiple .app bundles in this archive")
 			}
 			appSource = filepath.Join(mount, entry.Name())
 		}
 	}
 	if appSource == "" {
-		return errors.New("no .app bundle at the DMG root")
+		return errors.New("no .app bundle at the archive root")
 	}
 	if filepath.Base(appSource) != rec.BundleName {
 		return fmt.Errorf("distributed .app name does not match definition: expected=%s actual=%s", rec.BundleName, filepath.Base(appSource))
 	}
-	if err := verifyAppBundle(appSource, rec); err != nil {
+	if err := rejectEscapingSymlinks(appSource); err != nil {
 		return err
 	}
-	if err := rejectEscapingSymlinks(appSource); err != nil {
+	if err := verifyAppBundle(appSource, rec); err != nil {
 		return err
 	}
 	staging, err := os.MkdirTemp(dest, ".nixmug-app-")
@@ -86,6 +86,9 @@ func materializeAppAt(rec Record, roots, dest, target string) error {
 	if _, err := runAppTool("ditto", appSource, tempApp); err != nil {
 		return err
 	}
+	if err := rejectEscapingSymlinks(tempApp); err != nil {
+		return err
+	}
 	if err := appQuarantine(tempApp, rec.SourceURL); err != nil {
 		return fmt.Errorf("cannot install the app because quarantine could not be set: %w", err)
 	}
@@ -95,7 +98,7 @@ func materializeAppAt(rec Record, roots, dest, target string) error {
 		}
 	}
 	if err := closeMedia(); err != nil {
-		return fmt.Errorf("cannot install the app because the DMG could not be detached: %w", err)
+		return fmt.Errorf("cannot install the app because the archive could not be closed: %w", err)
 	}
 	if err := appAppPublisher(tempApp, target); err != nil {
 		return fmt.Errorf("cannot publish app without replacing an existing item: %w", err)
@@ -236,6 +239,10 @@ func verifyAppBundle(appPath string, rec Record) error {
 }
 
 func verifiedInstalledCDHash(rec Record) (string, error) {
+	if err := rejectEscapingSymlinks(rec.InstalledPath); err != nil {
+		return "", err
+	}
+	rec.BundleDigest = rec.diskDigest()
 	if err := verifyAppBundle(rec.InstalledPath, rec); err != nil {
 		return "", err
 	}

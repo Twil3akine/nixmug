@@ -149,8 +149,8 @@ func syncAppRecords(name, dir, roots, dest string, state appState) int {
 				failed = true
 			default:
 				fmt.Fprintf(os.Stderr, "%s: %s. sync does not replace existing apps.\n", n, diskStatus)
-				if strings.Contains(diskStatus, "unverified changes") && !record.AdHoc {
-					fmt.Fprintf(os.Stderr, "\tTo adopt a verified self-updated version, run `mug app adopt %s`. To restore the previous version, review it and run `mug app restore %s --previous`.\n", n, n)
+				if diskChanges(diskStatus) && !record.AdHoc {
+					fmt.Fprintf(os.Stderr, "\tIf this was an official update, verify and adopt it with `mug app adopt %s`. Only after adoption succeeds, review `mug app restore %s --previous` to go back.\n", n, n)
 				} else {
 					fmt.Fprintln(os.Stderr, "\tThe existing app and Nix record were preserved. Review the state before explicitly restoring an app.")
 				}

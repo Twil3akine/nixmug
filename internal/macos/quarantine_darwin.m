@@ -30,10 +30,13 @@ int nqSetQuarantine(const char *path, const char *sourceURL) {
         } else {
             return -3;
         }
+        // The archive URL is the downloaded resource, not a referring page.
+        NSURL *dataURL = originComponents.URL;
+        if (dataURL == nil) return -3;
         NSDictionary *properties = @{
             (__bridge NSString *)kLSQuarantineAgentNameKey: @"NixMug",
             (__bridge NSString *)kLSQuarantineTypeKey: (__bridge NSString *)quarantineType,
-            (__bridge NSString *)kLSQuarantineOriginURLKey: origin,
+            (__bridge NSString *)kLSQuarantineDataURLKey: dataURL,
         };
         NSError *error = nil;
         if (![url setResourceValue:properties forKey:NSURLQuarantinePropertiesKey error:&error]) {
