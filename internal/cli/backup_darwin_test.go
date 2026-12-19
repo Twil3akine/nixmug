@@ -143,3 +143,27 @@ func TestBackupModeNotice(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyBackupsWithInvalidLiveConfig(t *testing.T) {
+	h := newMugHarness(t)
+	if code, _, err := h.invoke(t, h.home, "config", "init"); code != 0 {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(h.home, ".config", "nix")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", filepath.Join(dir, "linked.nix")); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, err := h.invoke(t, h.home, "backup", "create"); code != 0 || !strings.Contains(out, "linked.nix") {
+		t.Fatalf("%d %s%s", code, out, err)
+	}
+	if err := os.WriteFile(filepath.Join(h.home, ".config", "nixmug", "config.toml"), []byte("[broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, err := h.invoke(t, h.home, "backup", "verify", "config")
+	if code != 1 || !strings.Contains(out, "verified: 1 of 1") || !strings.Contains(err, "cannot compare live files") {
+		t.Fatalf("%d %s%s", code, out, err)
+	}
+}

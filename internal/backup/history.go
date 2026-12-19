@@ -129,6 +129,26 @@ func (s Store) Prune(keep int, active map[string]string, apply bool) ([]Version,
 			return nil, fmt.Errorf("configured backup missing: %s", name)
 		}
 	}
+	// Validate the whole deletion plan before unlinking even the first manifest.
+	// Preview and apply must agree on corrupt or missing objects.
+	for obj, it := range obsolete {
+		if kept[obj] {
+			delete(obsolete, obj)
+			continue
+		}
+		if it.nixBundle() {
+			if err := s.verifyNixRoot(it); err != nil {
+				return nil, err
+			}
+		} else {
+			if !s.ownedPath(obj) {
+				return nil, fmt.Errorf("missing or redirected backup object: %s", it.Path)
+			}
+			if err := it.Match(obj); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if !apply {
 		return remove, nil
 	}
@@ -140,11 +160,8 @@ func (s Store) Prune(keep int, active map[string]string, apply bool) ([]Version,
 		}
 	}
 	for obj, it := range obsolete {
-		if kept[obj] {
-			continue
-		}
 		if it.nixBundle() {
-			if err := s.verifyNixRoot(it); err != nil {
+			if err := s.checkNixLink(it); err != nil {
 				return remove, err
 			}
 			if err := os.Remove(obj); err != nil {
@@ -154,9 +171,6 @@ func (s Store) Prune(keep int, active map[string]string, apply bool) ([]Version,
 		}
 		if !s.ownedPath(obj) {
 			return remove, errors.New("unexpected object path during prune")
-		}
-		if err := it.Match(obj); err != nil {
-			return remove, err
 		}
 		if err := os.RemoveAll(obj); err != nil {
 			return remove, err

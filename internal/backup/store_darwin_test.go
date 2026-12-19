@@ -111,4 +111,16 @@ func TestGenerationRestoreRetentionAndDedup(t *testing.T) {
 	if s.Verify(g) == nil {
 		t.Fatal("trusted corrupt bytes")
 	}
+	save("four")
+	for _, apply := range []bool{false, true} {
+		if _, err := s.Prune(1, nil, apply); err == nil {
+			t.Fatal("pruned a corrupt generation")
+		}
+		if versions, err := s.History(); err != nil || len(versions) != 3 {
+			t.Fatalf("failed prune changed history: %v %v", versions, err)
+		}
+		if intact, err := s.Load("example", last); err != nil || s.Verify(intact) != nil {
+			t.Fatal("failed prune removed healthy content")
+		}
+	}
 }

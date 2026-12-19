@@ -68,11 +68,11 @@ func backupCommand(args []string) int {
 	}
 	paths.config, err = readConfig(paths)
 	// An invalid config must not prevent recovery of an earlier one.
-	if err != nil && args[0] != "list" && args[0] != "restore" {
+	if err != nil && args[0] != "list" && args[0] != "restore" && args[0] != "verify" {
 		console.Error("Cannot read config.toml", err)
 		return 1
 	}
-	if err := runBackup(paths, args, keep, apply); err != nil {
+	if err := runBackup(paths, args, keep, apply, err); err != nil {
 		console.Error("Backup", err)
 		return 1
 	}
@@ -91,7 +91,7 @@ func (cfg *userConfig) savedCopies() map[string]string {
 	return copies
 }
 
-func runBackup(paths userPaths, args []string, keep int, apply bool) error {
+func runBackup(paths userPaths, args []string, keep int, apply bool, configErr error) error {
 	store := backupStore(paths)
 	active := paths.config.savedCopies()
 	switch args[0] {
@@ -144,6 +144,9 @@ func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 	if args[0] == "verify" {
 		checked, verified := 0, 0
 		var failures error
+		if configErr != nil {
+			failures = fmt.Errorf("cannot compare live files because config.toml is unreadable: %w", configErr)
+		}
 		checkedConfig := false
 		for _, v := range versions {
 			if len(args) == 2 && v.Name != args[1] {
@@ -162,7 +165,7 @@ func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 			}
 			verified++
 			console.Debugf("Verified %s %s (%d items)\n", v.Name, v.ID[:12], len(g.Items))
-			if latestConfig {
+			if latestConfig && configErr == nil {
 				notice, err := compareConfig(paths, g, true)
 				switch {
 				case err != nil:
@@ -213,7 +216,7 @@ func runBackup(paths userPaths, args []string, keep int, apply bool) error {
 			if g.Name == "config" {
 				for _, item := range g.Items {
 					if item.Kind == "file" {
-						reportRestoreMode(filepath.Join(paths.Home, item.Path), item)
+						reportRestoreMode(paths.Home, item)
 					}
 				}
 			}
@@ -231,20 +234,25 @@ func saveConfigBackup(paths userPaths) (string, error) {
 		}
 		defer unlock()
 	}
-	inputs, err := configInputs(paths)
+	inputs, err := configInputs(paths, true)
 	if err != nil {
 		return "", err
 	}
 	id, err := backupStore(paths).Save("config", inputs)
 	if err == nil {
 		for _, in := range inputs {
-			reportRestoreMode(in.Source, in.Item)
+			reportRestoreMode(paths.Home, in.Item)
 		}
 	}
 	return id, err
 }
 
-func reportRestoreMode(src string, item backup.Item) {
+func reportRestoreMode(home string, item backup.Item) {
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		return
+	}
+	src := filepath.Join(realHome, item.Path)
 	if real, err := filepath.EvalSymlinks(src); err != nil || real != src {
 		return
 	}
@@ -256,7 +264,7 @@ func reportRestoreMode(src string, item backup.Item) {
 }
 
 // Saving and comparing must consider exactly the same files and exclusions.
-func configInputs(paths userPaths) ([]backup.Input, error) {
+func configInputs(paths userPaths, reportSkipped bool) ([]backup.Input, error) {
 	var inputs []backup.Input
 	add := func(path string) error {
 		rel, err := filepath.Rel(paths.Home, path)
@@ -289,7 +297,14 @@ func configInputs(paths userPaths) ([]backup.Input, error) {
 				}
 				return nil
 			}
-			if d.Type()&os.ModeSymlink != 0 && strings.HasPrefix(d.Name(), "result") {
+			if !d.Type().IsRegular() {
+				if path == nix {
+					return errors.New("~/.config/nix must be a directory to back it up")
+				}
+				if reportSkipped && !(d.Type()&os.ModeSymlink != 0 && strings.HasPrefix(d.Name(), "result")) {
+					rel, _ := filepath.Rel(paths.Home, path)
+					fmt.Printf("  Skipped  %s (only regular files are saved)\n", terminalText(rel))
+				}
 				return nil
 			}
 			return add(path)
@@ -305,7 +320,7 @@ func configDifference(paths userPaths, saved backup.Generation) (string, error) 
 }
 
 func compareConfig(paths userPaths, saved backup.Generation, showModes bool) (string, error) {
-	inputs, err := configInputs(paths)
+	inputs, err := configInputs(paths, showModes)
 	if err != nil {
 		return "", err
 	}
@@ -322,7 +337,7 @@ func compareConfig(paths userPaths, saved backup.Generation, showModes bool) (st
 			changed++
 			console.Debugf("Changed  %s\n", terminalText(in.Path))
 		} else if showModes {
-			reportRestoreMode(in.Source, item)
+			reportRestoreMode(paths.Home, item)
 		}
 		delete(old, in.Path)
 	}

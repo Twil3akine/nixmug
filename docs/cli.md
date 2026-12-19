@@ -366,10 +366,11 @@ To retire a managed tool, use `mug remove NAME` while NixMug can still read its 
 ## Private backups
 
 Use `mug backup create` before changing a Mac. It saves the regular files under
-`~/.config/nix` (excluding Git internals and build result links), NixMug's
+`~/.config/nix` (excluding Git internals, links and special files), NixMug's
 configuration, CLI lock and app records. It does not copy the Nix store,
 credentials held in Keychain, app data or empty directories. Treat exported
-files as private, since a configuration can contain secrets.
+files as private, since a configuration can contain secrets. Save linked
+files separately. NixMug reports skipped links except build results.
 
 ```sh
 mug backup list
@@ -391,7 +392,13 @@ under Review. `mug backup verify config` checks each stored generation and
 compares current files with the most recent save. The count of verified
 generations covers stored data only. Verification exits with status 1 for
 a failed check or a live difference. Add `-v` to see which files changed.
-Check unexpected removals before saving a new generation.
+If `config.toml` cannot be read, verification still reports the integrity
+of stored generations and exits with status 1. You can restore to a new
+directory to inspect a working configuration.
+
+Check unexpected removals before saving a new generation. Both pruning
+commands check the files to be removed before deleting any records. Stop
+and investigate if a check fails.
 
 Restored configuration files exclude group and other write permissions. For
 example, a file with mode `0660` restores as `0640`. Saving and verifying
