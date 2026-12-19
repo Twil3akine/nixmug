@@ -122,7 +122,7 @@ func (t *transfer) load(dir, expectedDigest string) error {
 	if t.Compact && hasOptions {
 		return errors.New("unexpected recovery files in lock-only transfer")
 	}
-	if expectedDigest != "" && hasOptions {
+	if expectedDigest != "" && !t.Compact {
 		// Keep the verified manifest in private state, separate from the
 		// recovery files. Never infer permission from a loose .app or DMG.
 		t.verifiedMedia = raw
@@ -258,8 +258,13 @@ func restoreTransfer(paths userPaths, dir string, preview, shadow bool, verify s
 		if t.Media.RefreshApps {
 			fmt.Println("Enable app recovery refresh on full upgrades.")
 		}
-	} else if len(t.Media.Tools)+len(t.Media.Services) > 0 || t.Media.RefreshApps {
-		fmt.Println("Without --verify, native tool declarations, login settings and automatic refresh are excluded.")
+	} else {
+		if len(t.Media.Tools)+len(t.Media.Services) > 0 || t.Media.RefreshApps {
+			fmt.Println("Without --verify, native tool declarations, login settings and automatic refresh are excluded.")
+		}
+		if apps, _ := t.Media.applications("", t.Media.ArchiveOnly...); len(apps) > 0 {
+			fmt.Println("Without --verify, app copies are staged for manual review only. Use --verify with the source digest to enable mug sync --restore-apps and retain archive-only choices.")
+		}
 	}
 	if !preview {
 		unlock, err := lockUser(paths)

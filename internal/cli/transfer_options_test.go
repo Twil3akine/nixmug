@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -369,5 +370,62 @@ func TestStagedArchivesFollowDestinationChoices(t *testing.T) {
 		if code != 0 || !strings.Contains(out, "one (already registered)") || !strings.Contains(out, "failed 0") {
 			t.Fatalf("retry %v: %d %s %s", args, code, out, se)
 		}
+	}
+}
+
+func TestTransferPreservesSeparateNamesForIdenticalArchives(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "both.dmg")
+	if err := os.WriteFile(f, []byte("one archive"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := storePathPattern
+	t.Cleanup(func() { storePathPattern = old })
+	storePathPattern = regexp.MustCompile("^" + regexp.QuoteMeta(f) + "$")
+	m := transferMedia{ArchiveOnly: []string{"second"}}
+	for _, name := range []string{"first", "second"} {
+		if err := m.addArchive(name, name, f, digestBytes([]byte("one archive")), true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(m.Archives) != 2 || m.validateRequests() != nil {
+		t.Fatal("lost an app sharing a source file")
+	}
+	if err := m.addArchive("first", "first", f, strings.Repeat("b", 64), false); err == nil {
+		t.Fatal("accepted conflicting file names")
+	}
+}
+
+func TestVerifiedFullTransferWithoutMedia(t *testing.T) {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
+		t.Skip("Apple Silicon only")
+	}
+	h := newMugHarness(t)
+	dir := t.TempDir()
+	state := lockState{Version: lockVersion, Packages: map[string]packageRecord{}}
+	lock, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, err := transferConfig(state, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := json.Marshal(transferManifest{Version: transferVersion, Platform: "darwin-arm64", LockHash: digestBytes(lock), ConfigHash: digestBytes(config)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"config.toml": config, "transfer.json": manifest, "nixmug.lock": lock} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, _, e := h.invoke(t, h.home, "sync", "--from", dir, "--verify", digestBytes(manifest)); code != 0 {
+		t.Fatal(e)
+	}
+	if code, out, e := h.invoke(t, h.home, "sync", "--restore-apps", "--dry-run"); code != 0 || !strings.Contains(out, "No eligible apps") {
+		t.Fatalf("%s%s", out, e)
+	}
+	if _, err := os.Lstat(filepath.Join(h.home, recoveryFolder)); !os.IsNotExist(err) {
+		t.Fatal("created an empty recovery folder")
 	}
 }

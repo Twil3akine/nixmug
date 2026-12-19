@@ -54,7 +54,7 @@ The preview checks file integrity and local conflicts. Nix checks signatures and
 
 ## Restore missing apps
 
-After a full transfer with `--verify`, keep `~/NixMug Recovery` in place. You can disconnect the source disk. Preview the apps first.
+After a full transfer with `--verify`, you can disconnect the source disk. Keep `~/NixMug Recovery` in place if NixMug created it. A CLI-only transfer may have no recovery folder. The preview then reports no eligible apps. A `--lock-only` transfer cannot restore apps.
 
 ```sh
 mug sync --restore-apps --dry-run

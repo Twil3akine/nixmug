@@ -132,9 +132,6 @@ func restoreTransferredApps(paths userPaths, names map[string]bool, preview bool
 		return errors.New("missing configuration for the restored transfer")
 	}
 	root := filepath.Join(home, recoveryFolder)
-	if err := userdir.VerifyDirectory(root, true); err != nil {
-		return err
-	}
 	paths.config = cfg
 	registered, err := appChanges(paths)
 	if err != nil {
@@ -170,6 +167,9 @@ func restoreTransferredApps(paths userPaths, names map[string]bool, preview bool
 	if len(apps) == 0 {
 		fmt.Println("No eligible apps to restore. No changes made.")
 		return nil
+	}
+	if err := userdir.VerifyDirectory(root, true); err != nil {
+		return err
 	}
 	if err := plan.inventory(); err != nil {
 		return err

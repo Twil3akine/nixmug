@@ -135,7 +135,7 @@ func (m transferMedia) checklist(out io.Writer, cfg *userConfig) {
 				names = append(names, terminalText(name))
 			}
 			slices.Sort(names)
-			fmt.Fprintln(out, "    "+strings.Join(names, ", "))
+			fmt.Fprintln(out, "App Store apps  "+strings.Join(names, ", "))
 		}
 	}
 	fmt.Fprintln(out, "Not included · Back up Nix settings, projects and app data separately. Set up credentials on the new Mac.")

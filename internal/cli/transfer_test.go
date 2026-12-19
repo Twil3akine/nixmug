@@ -160,12 +160,12 @@ func TestTransferAppSelectionExcludesInstallersAndLooseFiles(t *testing.T) {
 	}
 	media.ArchiveOnly = nil
 	media.Copies[0].Name = "second"
-	if _, err := media.applications("/private/recovery"); err == nil {
-		t.Fatal("accepted an ambiguous selection")
+	if err := media.validateRequests(); err == nil {
+		t.Fatal("accepted an ambiguous selection without archive-only apps")
 	}
 	media.Copies[0].Name = "local"
 	media.Copies[0].Items[0].Path = "Applications/../Other/Local.app"
-	if _, err := media.applications("/private/recovery"); err == nil {
+	if err := media.validateRequests(); err == nil {
 		t.Fatal("accepted a redirected app")
 	}
 }

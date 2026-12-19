@@ -47,8 +47,10 @@ func (m *transferMedia) addArchive(name, label, path, hash string, hasURL bool) 
 		return errors.New("unsupported recovery archive type")
 	}
 	for _, a := range m.Archives {
-		if a.Hash == hash {
-			return nil
+		// Two apps can share an archive. Their names still control which
+		// app is restored and which copy stays archived.
+		if strings.EqualFold(a.File, name+ext) {
+			return fmt.Errorf("duplicate recovery archive name %s", name+ext)
 		}
 	}
 	if label == "" {
@@ -149,7 +151,7 @@ func (m *transferMedia) collect(paths userPaths, cfg *userConfig, state lockStat
 	m.collectTools(paths, cfg)
 	m.collectServices(paths, state, cfg.services, includeServices)
 	if len(cfg.storeApps) > 0 {
-		m.Tasks = append(m.Tasks, fmt.Sprintf("App Store (%d apps) · Sign in, then run mug store sync --all.", len(cfg.storeApps)))
+		m.Tasks = append(m.Tasks, fmt.Sprintf("App Store (%d apps) · Sign in, install mas with mug install mas if needed, then preview mug store sync --all.", len(cfg.storeApps)))
 	}
 	return m.validateRequests()
 }
@@ -180,10 +182,8 @@ func printExportReviews(out io.Writer, updates []string, installers []inventoryI
 }
 
 func (m transferMedia) validateRequests() error {
-	if len(m.ArchiveOnly) != 0 {
-		if _, err := m.applications(""); err != nil {
-			return err
-		}
+	if _, err := m.applications(""); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	for _, t := range m.Tools {

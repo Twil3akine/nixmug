@@ -169,7 +169,7 @@ Choose a **new, private directory** with enough space for the tools, dependencie
 mug export "$HOME/Mug Transfer"
 ```
 
-Save the printed SHA-256 separately. On the new Mac, follow the [transfer guide](docs/transfer.md) to check the copy with `--verify` and restore your CLI tools. Preview app recovery with `mug sync --restore-apps --dry-run`, then select the names you want. [External tools](docs/transfer.md#restore-external-tools) and [login items](docs/transfer.md#review-one-login-item) have separate confirmation steps.
+Save the printed SHA-256 separately. On the new Mac, follow the [transfer guide](docs/transfer.md) to check the copy with `--verify` and restore your CLI tools. If the transfer includes apps, preview recovery with `mug sync --restore-apps --dry-run`, then select the names you want. [External tools](docs/transfer.md#restore-external-tools) and [login items](docs/transfer.md#review-one-login-item) have separate confirmation steps.
 
 ## More ways to use Nix
 
