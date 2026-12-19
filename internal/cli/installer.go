@@ -247,10 +247,6 @@ func prepareSelectedInstaller(action, source string, apply, match bool, expected
 	if action == "install" {
 		return rec.Open(source, dir)
 	}
-	if action == "import" && !apply {
-		fmt.Println("Preview only. Use --apply to save the matching PKG in Nix without installing it.")
-		return nil
-	}
 	var paths userPaths
 	if apply {
 		var unlock func()
@@ -271,27 +267,32 @@ func prepareSelectedInstaller(action, source string, apply, match bool, expected
 		}
 	}
 	cfg := paths.config
-	if action == "add" {
-		if cfg == nil && apply {
+	createConfig := action == "add" && cfg == nil
+	if cfg == nil {
+		switch {
+		case createConfig && apply:
 			if err := initConfig(paths); err != nil {
 				return err
 			}
 			cfg, err = readConfig(paths)
-			if err != nil {
-				return err
+			if err == nil && cfg == nil {
+				return errors.New("configuration disappeared, retry the import")
 			}
 			paths.config = cfg
+		case !apply && (action == "add" || action == "import"):
+			cfg, err = parseConfig(nil)
+		default:
+			return errors.New("run mug config init before saving a PKG")
 		}
-		action = "import"
-		if cfg != nil && cfg.installers[name].SHA256 != "" {
-			action = "adopt"
-		} else if !apply {
-			fmt.Println("Preview only. Add --apply to keep this verified PKG without running the installer.")
-			return nil
+		if err != nil {
+			return err
 		}
 	}
-	if cfg == nil {
-		return errors.New("run mug config init before saving a PKG")
+	if action == "add" {
+		action = "import"
+		if cfg.installers[name].SHA256 != "" {
+			action = "adopt"
+		}
 	}
 	old, exists := cfg.installers[name]
 	if expected != nil && (name != expected.name || old.SHA256 != expected.rec.SHA256 || old.Source != expected.rec.Source || !old.SamePackage(expected.rec) || old.App != expected.rec.App || old.CDHash != expected.rec.CDHash) {
@@ -340,6 +341,17 @@ func prepareSelectedInstaller(action, source string, apply, match bool, expected
 	next, err := cfg.edit("installers", name, installerLine(name, rec))
 	if err != nil {
 		return err
+	}
+	if !apply {
+		if paths.config == nil {
+			if createConfig {
+				fmt.Println("Saving this PKG will create config.toml.")
+			} else {
+				fmt.Println("Run mug config init before applying this import.")
+			}
+		}
+		fmt.Println("Preview only. Use --apply to save the matching PKG in Nix without installing it.")
+		return nil
 	}
 	undo := func() error { return nil }
 	if !sameFile {

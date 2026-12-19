@@ -32,9 +32,7 @@ func removeApp(paths userPaths, app managedApp, preview bool, output io.Writer) 
 		return errors.New("app removal requires macOS with native support")
 	}
 	cfg := paths.config
-	links := map[string]string{}
-	switch app.section {
-	case "app_store":
+	if app.section == "app_store" {
 		items, err := storeApps(paths)
 		if err != nil {
 			return err
@@ -49,28 +47,6 @@ func removeApp(paths userPaths, app managedApp, preview bool, output io.Writer) 
 		}
 		if app.path == "" {
 			return errors.New("cannot verify a unique App Store installation")
-		}
-	case "recovery":
-		g, err := backupStore(paths).Load(app.name, cfg.recovery[app.name])
-		if err != nil {
-			return err
-		}
-		for _, item := range g.Items {
-			switch {
-			case item.Kind == "link" && filepath.Dir(item.Path) == ".local/bin" && userdir.Within(app.path, item.Target):
-				path := filepath.Join(paths.Home, item.Path)
-				target, err := os.Readlink(path)
-				if err != nil {
-					return err
-				}
-				links[path] = target
-			case item.Kind == "bundle" && snapshotLocation(paths, item) == app.path:
-			default:
-				return errors.New("the recovery group contains unrelated files")
-			}
-		}
-		if err := checkLocalRecovery(paths, g, true); err != nil {
-			return fmt.Errorf("saved copy differs. Review mug sync --refresh-apps --dry-run: %w", err)
 		}
 	}
 	if !strings.HasSuffix(app.path, ".app") || !(userdir.Within("/Applications", app.path) || userdir.Within(filepath.Join(paths.Home, "Applications"), app.path)) {
@@ -98,12 +74,9 @@ func removeApp(paths userPaths, app managedApp, preview bool, output io.Writer) 
 	if err := check(); err != nil {
 		return err
 	}
-	next := cfg
-	if cfg != nil && (app.section != "apps" || cfg.apps[app.name] != "") {
-		next, err = cfg.edit(app.section, app.name, "")
-		if err != nil {
-			return err
-		}
+	next, links, err := app.removalRecovery(paths)
+	if err != nil {
+		return err
 	}
 	if console.Verbose {
 		fmt.Fprintf(output, "  App  %s  %s\n  Registration  %s\n", app.path, app.bundleID, app.name)
@@ -156,4 +129,50 @@ func removeApp(paths userPaths, app managedApp, preview bool, output io.Writer) 
 		}
 	}
 	return nil
+}
+
+// A launcher can be stored separately from its app. Apply the same
+// ownership checks to every active group before planning any removal.
+func (app managedApp) removalRecovery(paths userPaths) (*userConfig, map[string]string, error) {
+	cfg := paths.config
+	groups, _, err := app.recoveryGroups(paths)
+	if err != nil {
+		return nil, nil, err
+	}
+	if app.section == "recovery" && groups[app.name] == "" {
+		return nil, nil, errors.New("no matching local recovery record")
+	}
+	links := map[string]string{}
+	for name, id := range groups {
+		if cfg.archived[name] != "" {
+			delete(groups, name)
+			continue
+		}
+		g, err := backupStore(paths).Load(name, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, item := range g.Items {
+			if item.Kind != "link" {
+				continue
+			}
+			if err := userdir.VerifyDirectory(paths.BinDir, false); err != nil {
+				return nil, nil, err
+			}
+			path := filepath.Join(paths.Home, item.Path)
+			target, err := os.Readlink(path)
+			if err != nil || filepath.Clean(target) != item.Target {
+				return nil, nil, fmt.Errorf("cannot verify the recorded command link %s", path)
+			}
+			links[path] = target
+		}
+		if err := checkLocalRecovery(paths, g, true); err != nil {
+			return nil, nil, fmt.Errorf("saved copy differs. Review mug sync --refresh-apps --dry-run: %w", err)
+		}
+	}
+	next, err := app.recoveryConfig(cfg, groups, "forget")
+	if err == nil && app.section == "app_store" {
+		next, err = next.edit("app_store", app.name, "")
+	}
+	return next, links, err
 }

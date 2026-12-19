@@ -65,6 +65,12 @@ func trackInstaller(paths userPaths, name, source string, apply bool) error {
 	}
 	fmt.Println("  Verify against", url)
 	if !apply {
+		if err := rec.CheckInstalled(); err != nil {
+			return err
+		}
+		if _, err := rec.Restore(paths.StateDir); err != nil {
+			return err
+		}
 		fmt.Println("Preview only. Add --apply to verify the original file before saving the template.")
 		return nil
 	}

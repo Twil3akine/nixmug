@@ -17,7 +17,7 @@ NixMug keeps a verified disk image (DMG) or ZIP archive in the Nix store so a su
 
 An app's settings, documents, keychain entries, and other user data are outside this recovery process. Keep a separate backup of those files.
 
-`mug list NAME` and `mug app list` compare the installed version and build with the saved release. A version match only compares metadata. Saving, restoring and removing apps still require the relevant identity and content checks. An App Store registration has no saved copy.
+`mug list NAME` and `mug app list` compare the installed version and build with the saved release. A version match only compares metadata. Saving, restoring and removing apps still require the relevant identity and content checks. An App Store registration has no saved copy. For a transferred copy, the dash is under **Installed**. **Saved** shows the saved version when available, `Saved (version unknown)` or `Check copy`.
 
 After an in-app update, preview `mug add "/Applications/Example.app"` again. Add `--apply` to verify and record the new release. To compare several apps at once, use `mug sync --refresh-apps --dry-run`.
 
@@ -52,7 +52,7 @@ mug remove example --dry-run
 
 Use `mug remove example --dry-run -v` to see the exact app path, bundle ID and registration before you proceed.
 
-To uninstall, quit the app and run `mug remove example`. This moves the verified bundle to the macOS Trash, removes its NixMug registration and releases the associated archive roots. For a local copy, the saved backup remains in `mug backup list`. The app's settings and documents stay in place. This also applies to apps you originally imported in place.
+To uninstall, quit the app and run `mug remove example`. This moves the verified bundle to the macOS Trash, removes its NixMug registration and releases the associated archive roots. NixMug also removes recorded launchers in `~/.local/bin` that still point into the app. A missing or replaced launcher stops removal. For a local copy, the saved backup remains in `mug backup list`. The app's settings and documents stay in place. This also applies to apps you originally imported in place.
 
 You can use the display name in quotes, a unique first word, the short name shown by `mug app list -v`, or the bundle ID. A conflict between app and CLI names requires `--app` or `--cli`. If several apps match, choose a bundle ID. An app discovered only by `mug list --all` is outside this operation.
 
@@ -242,15 +242,15 @@ mug app adopt NAME
 
 For a signed app without a supported updater, NixMug can try the same publisher URL with the installed version in its path. You can also supply the exact archive with `mug app adopt NAME --from SOURCE`. Neither option can bypass a configured feed or a signature failure. The app can stay open if its running identity and path match the record.
 
-When there is no matching archive, `mug app snapshot NAME /Applications/Example.app` previews a private local copy. Add `--apply` to save it. This also works under `~/Applications`. App Store purchases use a separate workflow. A snapshot preserves the app bundle only. It cannot establish publisher provenance. Automatic refresh requires a matching Developer ID and bundle ID. For ad-hoc code, review each new version and repeat the explicit snapshot command. Use `mug backup restore NAME --to NEW_DIRECTORY` to recover a copy without replacing the active app.
+When there is no matching archive, `mug app snapshot NAME /Applications/Example.app` previews a private local copy. If you have no configuration, run `mug config init` before adding `--apply` to save it. This also works under `~/Applications`. App Store purchases use a separate workflow. A snapshot preserves the app bundle only. It cannot establish publisher provenance. Automatic refresh requires a matching Developer ID and bundle ID. For ad-hoc code, review each new version and repeat the explicit snapshot command. Use `mug backup restore NAME --to NEW_DIRECTORY` to recover a copy without replacing the active app.
 
-When a catalog entry specifies a feed, NixMug uses its trusted settings. For other apps, NixMug rechecks the previous pinned DMG and reads supported Sparkle or Electron update settings from its signed app. It verifies the new DMG against the updated bundle on disk. A different running path, an unknown running state, unsupported metadata, or a mismatch stops adoption. See [updater verification](../apps/README.md).
+When a trusted feed is configured, omit `--from`. A catalog Sparkle feed must be signed and its DMG must stay on the catalog host. When a catalog entry specifies a feed, NixMug uses its trusted settings. For other apps, NixMug rechecks the previous pinned DMG and reads supported Sparkle or Electron update settings from its signed app. It verifies the new DMG against the updated bundle on disk. A different running path, an unknown running state, unsupported metadata, or a mismatch stops adoption. See [updater verification](../apps/README.md).
 
 A successful adoption keeps up to two previous restore records. It does not replace the installed bundle or restart a running process. An update notification from `mug update` alone never changes the restore version.
 
 ### Recover a Home Manager app from Nix
 
-If Home Manager copied an app from the Nix store, you can keep its original output as the recovery source. This is useful for unsigned or wrapped apps. Choose the output containing `Applications/Example.app`.
+If `config.toml` is missing, run `mug config init` before saving a snapshot. If Home Manager copied an app from the Nix store, you can keep its original output as the recovery source. This is useful for unsigned or wrapped apps. Choose the output containing `Applications/Example.app`.
 
 ```sh
 app="$HOME/Applications/Home Manager Apps/Example.app"
@@ -260,7 +260,7 @@ mug backup verify example
 mug backup restore example --to ./recovered
 ```
 
-Replace the example path with the exact store output. Preview reproduces a writable copy in a temporary directory and compares file contents, permissions and symlinks with the installed app. Applying repeats the check and pins the output against Nix garbage collection. It leaves your app in place. A matching output establishes local reproducibility only. If an in-app update has changed the bundle, keep the newer app and use a matching publisher archive or a verified local snapshot.
+Replace the example path with the exact store output. Preview reproduces a writable copy in a temporary directory and compares file contents, permissions and symlinks with the installed app. Applying repeats the check and pins the output against Nix garbage collection. It leaves your app in place. A matching output establishes local reproducibility only. If an in-app update changes the bundle, `mug sync --refresh-apps` keeps the saved Nix output and reports the app for review. Repeat the snapshot with the matching new output, or preview `mug add "$app"` to switch to a verified local copy. Only add `--apply` if you want that change.
 
 ## Sync and restore
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -272,7 +273,7 @@ func listApplications(paths userPaths, apps []managedApp, selected map[managedAp
 
 func restoreManagedApp(args []string) int {
 	if len(args) == 0 {
-		return console.UsageError("usage: mug app restore NAME [--previous | --generation N | --to NEW_DIRECTORY]")
+		return console.UsageError("usage: mug app restore NAME [--previous | --generation N] [--to NEW_DIRECTORY]")
 	}
 	paths, err := pathsForUser()
 	if err == nil {
@@ -303,16 +304,22 @@ func restoreManagedApp(args []string) int {
 			fmt.Printf("%s has a saved copy. Choose an empty destination with mug app restore %s --to NEW_DIRECTORY\n", app.title, app.lookupKey(apps))
 			return 0
 		}
-		if len(args) < 3 || args[len(args)-2] != "--to" || console.RestoreGeneration(args[1:len(args)-2]) < 0 {
+		to := slices.Index(args, "--to")
+		if to < 1 || to+1 >= len(args) || args[to+1] == "" || strings.HasPrefix(args[to+1], "-") {
 			return console.UsageError("usage: mug app restore NAME [--previous | --generation N] --to NEW_DIRECTORY")
 		}
-		generation := console.RestoreGeneration(args[1 : len(args)-2])
+		dest := args[to+1]
+		options := append(slices.Clone(args[1:to]), args[to+2:]...)
+		generation := console.RestoreGeneration(options)
+		if generation < 0 {
+			return console.UsageError("usage: mug app restore NAME [--previous | --generation N] --to NEW_DIRECTORY")
+		}
 		id, err := localAppGeneration(paths, app, generation)
 		if err != nil {
 			console.Error("Cannot select a saved app", err)
 			return 1
 		}
-		return backupCommand([]string{"restore", app.name, "--to", args[len(args)-1], "--generation", id})
+		return backupCommand([]string{"restore", app.name, "--to", dest, "--generation", id})
 	case "app_store":
 		if len(args) != 1 {
 			return console.UsageError("usage: mug app restore NAME")

@@ -154,6 +154,9 @@ func addExistingApp(path, from string, apply bool) error {
 			return errors.New("cannot switch a local record to a publisher archive implicitly")
 		}
 		fmt.Printf("Refresh %s recovery: %s\n", ch.displayName(), ch.versionChange(meta.Version, meta.Build))
+		if strings.HasPrefix(ch.savedPath, "/nix/store/") {
+			fmt.Println("This switches recovery from a Nix output to a local app copy.")
+		}
 		if !apply {
 			fmt.Println("Preview only. Add --apply to verify and record the release.")
 			return nil
@@ -205,6 +208,9 @@ func addExistingApp(path, from string, apply bool) error {
 		for name, rec := range paths.config.installers {
 			if rec.App != "" && path == filepath.Join("/Applications", rec.App) {
 				if err := installerStatus(paths, rec); err != nil {
+					if rec.Source == "" {
+						return fmt.Errorf("review mug pkg adopt FILE.pkg --match-app: %w", err)
+					}
 					return fmt.Errorf("review mug pkg fetch %s: %w", name, err)
 				}
 				fmt.Println("Already covered by signed installer", name)

@@ -29,7 +29,7 @@ func Run(args []string, local ...SavedApp) int {
   mug app sync [NAME]                 Check apps and restore missing managed copies
   mug app recovery NAME [include | archive | forget] [--unlink] [--apply]
                                       Preview how to keep a missing app's copy
-  mug app restore NAME [--generation N] --to NEW_DIR
+  mug app restore NAME [--previous | --generation N] --to NEW_DIR
                                       Restore a saved local copy separately
   mug app restore NAME [--previous | --generation N]
                                       Restore a managed release after confirmation

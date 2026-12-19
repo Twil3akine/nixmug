@@ -2,7 +2,16 @@
 
 NixMug reads an optional JSON array from `~/.config/nixmug/catalog.json`. It contains the [distribution fields](../internal/macapp/catalog.go) for apps you have verified yourself. Keep this file private, writable only by your account. Copy it separately to another Mac if you rely on these definitions. Never commit your definitions or bundle them in a release.
 
-The catalog names a known release for each app. A tracking entry also declares a trusted HTTPS `feed_url` and a `feed_kind` of `sparkle` or `electron`. The known release sets a lower bound for new installs and can still match an installed build after the feed drops it. Routine releases need no catalog edits. Entries without a feed remain pinned. Each entry names the app and its `.app` bundle, gives a public HTTPS download URL and exact DMG size and SHA-256, and records the bundle ID, version, build, supported architectures, minimum macOS version, and expected signing Team ID or an explicit ad hoc signature. SHA-512 and Sparkle Ed25519 values are recorded when available. The bundle name inside the DMG must match `bundle_name`.
+Use a unique `name` for each entry. A catalog describes a release you have already checked. An entry with no feed stays pinned. With a feed, the recorded release sets the minimum version for a new install and can still match an installed build after the feed drops it.
+
+| Fields | What to record |
+| --- | --- |
+| `name`, `version`, `bundle_name` | A short app name or Cask token, the release version and the exact filename ending in `.app`. |
+| `dmg_url`, `dmg_size`, `dmg_sha256` | A public HTTPS URL, a positive byte count and 64 lowercase hex digits. An optional `dmg_sha512` uses 128 lowercase hex digits. |
+| `bundle_id`, `bundle_version`, `bundle_build`, `minimum_os`, `architectures` | The reverse-DNS identifier, both version strings, the minimum macOS version and a nonempty architecture list from the bundle. |
+| `signature_team_id` or `ad_hoc_signature` | Use a ten-character Developer ID team identifier (uppercase letters and digits) or set `ad_hoc_signature` to `true` for a fixed, ad hoc signed release. Choose one. |
+| `feed_kind`, `feed_url` | Set both to track a Developer ID release. The HTTPS feed and its selected DMG must have the same host and port as the catalog download. |
+| `sparkle_public_key`, `sparkle_ed25519` | Supply both in Base64 for Sparkle. The first is the public key and the second signs the known DMG. Omit both for Electron. |
 
 A matching hash establishes that the downloaded DMG has the recorded bytes. It does not establish that the publisher or software is trustworthy. Signature checks verify the recorded signing requirements. They do not establish notarization status unless a separate check says so.
 
@@ -10,13 +19,19 @@ Add an app only after checking its official distribution source and the actual D
 
 ## Adopting self-updated versions
 
-`mug app adopt NAME` verifies a newer version already present at a managed app path and records its DMG as a Nix-pinned restore input. Catalog feeds and feeds from pinned bundles use the same format parsers. Other managed apps can use this command only when NixMug can reverify the old Nix-pinned DMG and GC root and read a supported updater configuration from the signed app in that DMG. Settings in the mutable, self-updated app are never used to establish the feed URL or verification keys.
+`mug app adopt NAME` verifies a newer release already on disk. For a catalog entry with a feed, NixMug uses the catalog's trusted settings. For other supported updates it reads settings from the previously verified archive. The updated app on disk cannot supply its own trust settings. When no supported feed exists, see [direct publisher archives](../docs/apps.md#after-an-in-app-update).
 
-Sparkle support requires a public HTTPS `SUFeedURL` and a valid `SUPublicEDKey`. If `SURequireSignedFeed` is absent, Sparkle's default of `false` applies. If present, it must be a boolean. A feed signature is verified whenever one is provided, and is required when the setting is `true`. The candidate DMG must always have a valid Ed25519 signature from the configured key.
+### Sparkle
 
-Electron support is limited to the generic HTTPS provider in `Contents/Resources/app-update.yml`. NixMug accepts one DMG from `latest-mac.yml` and checks its size and SHA-512. Other providers, signature manifest formats, ambiguous artifacts, malformed configuration, and unsafe paths are rejected. Electron updater configuration is stored in plain text in the app. Do not put secrets in it.
+A **catalog** entry with `feed_kind` set to `sparkle` requires a signed HTTPS `.xml` appcast and a signed DMG on the catalog host. A **feed read from a signed bundle** uses `SUFeedURL`, `SUPublicEDKey` and the optional boolean `SURequireSignedFeed`. An absent flag means the feed signature is optional. NixMug verifies any signature it receives. The DMG signature is always required.
 
-For either updater, NixMug checks the HTTPS source, Developer ID Team, version, build, architecture, CDHash, and full bundle contents. It compares the candidate in the DMG with the app already on disk. The digest includes symlink targets. Links that escape the bundle and unsupported file types are rejected. A successful adoption records the verified DMG for restoration and keeps up to two earlier versions for restoration. It does not move, replace, launch, or edit the app at its existing path, and it does not change app data. If verification, pinning, or state recording fails, the prior record and root are preserved.
+The [Sparkle parser](../internal/macapp/sparkle.go) accepts an appcast up to 2 MiB and needs one matching full `.dmg` with the expected version, build, size and Ed25519 signature. Relative links must stay under the appcast directory. Only a feed read from the pinned bundle can select an absolute HTTPS enclosure on a different public host. ZIP files, deltas and ambiguous matches cannot supply the recovery DMG.
+
+### Electron
+
+Use `electron` with an HTTPS URL ending in `/latest-mac.yml`. For settings read from a pinned app, the [Electron parser](../internal/macapp/electron.go) accepts `Contents/Resources/app-update.yml` up to 16 KiB with plain, unquoted `provider: generic` and `url` fields and an optional `updaterCacheDirName`. Use LF line endings, no tabs, and a normalized HTTPS directory URL. The release manifest must fit in 2 MiB and identify one matching DMG under that directory with a size and SHA-512. NixMug rejects unsupported providers and ambiguous downloads.
+
+For either updater, NixMug checks the HTTPS source, Developer ID Team, version, build, architecture, CDHash, and full bundle contents. It compares the candidate in the DMG with the app already on disk. The digest includes symlink targets. Links that escape the bundle and unsupported file types are rejected. A successful adoption records the verified DMG for restoration and keeps up to two earlier versions. It does not move, replace, launch, or edit the app at its existing path, and it does not change app data. If verification, pinning, or state recording fails, the prior record and root are preserved.
 
 For an externally placed app, `mug app restore NAME [--previous | --generation N]` revalidates and prints the pinned DMG path. It does not write to the external `.app`. The user can inspect the DMG manually. The external app stays at its original path.
 

@@ -255,6 +255,11 @@ func appAdoptAll(args []string) int {
 			failed++
 			continue
 		}
+		if strings.HasPrefix(ch.savedPath, "/nix/store/") {
+			fmt.Printf("    Kept the Nix output. Use mug app snapshot %s %s --store OUTPUT with the matching output, or preview a local copy with %s.\n", ch.name, console.ShellQuote(ch.path), appRefreshHint(ch.path))
+			failed++
+			continue
+		}
 		if !apply {
 			if ch.record == nil {
 				if err := macapp.CheckSnapshotSigner(ch.savedPath, ch.path, ch.bundleID); err != nil {

@@ -432,6 +432,38 @@ func TestArchivedAppIntegrityAndVersionHints(t *testing.T) {
 	run(false, "app", "recovery", "fixturedemo", "include", "--apply")
 }
 
+func TestRemovalProtectsReplacedStandaloneLauncher(t *testing.T) {
+	localAppFixture(t)
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureUserDirs(paths); err != nil {
+		t.Fatal(err)
+	}
+	const bundle = "/Applications/NixMugFixture.app"
+	input, err := backup.Inspect(bundle+"/Contents/MacOS/demo", ".local/bin/demo", "link")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := backupStore(paths).Save("launcher", []backup.Input{input})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths.config = &userConfig{recovery: map[string]string{"launcher": id}}
+	link := filepath.Join(paths.BinDir, "demo")
+	if err := os.Symlink("/bin/true", link); err != nil {
+		t.Fatal(err)
+	}
+	app := managedApp{appChange: appChange{path: bundle, name: "demo"}, section: "apps"}
+	if _, _, err := app.removalRecovery(paths); err == nil || !strings.Contains(err.Error(), "cannot verify the recorded command link") {
+		t.Fatalf("unexpected removal plan error: %v", err)
+	}
+	if target, err := os.Readlink(link); err != nil || target != "/bin/true" {
+		t.Fatalf("replaced launcher changed: %q %v", target, err)
+	}
+}
+
 func TestMissingAppDiagnosisKeepsIndependentWarnings(t *testing.T) {
 	_, _, app, _ := localAppFixture(t)
 	must := func(err error) {
