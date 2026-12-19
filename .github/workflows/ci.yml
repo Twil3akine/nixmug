@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: go mod download
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - run: sh tests/install.sh
+      - name: Check the tagged distribution
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          sh scripts/package-release.sh "$RUNNER_TEMP/release"
+          test "$("$RUNNER_TEMP/release/nixmug-darwin-arm64" version)" = "NixMug $GITHUB_REF_NAME (${GITHUB_SHA:0:8})"

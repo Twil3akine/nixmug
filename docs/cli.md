@@ -8,14 +8,14 @@ Use `mug version` to see the version and the first eight characters of the Git c
 
 ## Install a release
 
-The [v0.8.1 release](https://github.com/Twil3akine/nixmug/releases/tag/v0.8.1) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
+The [v1.0.0 release](https://github.com/Twil3akine/nixmug/releases/tag/v1.0.0) targets Apple Silicon on macOS 13 or later. The binary has an ad hoc signature and has not been notarized. The [release installer](../README.md#quick-start) checks the binary against the digest embedded in that release's script. This detects broken downloads. Both files come from the same publisher.
 
 The [public shortcut](../README.md#quick-start) runs the release script in zsh. To review it first or **install a private release**, download all four files with [GitHub CLI](https://cli.github.com/) while signed in to an account with access.
 
 ```sh
-mkdir nixmug-v0.8.1 &&
-cd nixmug-v0.8.1 &&
-gh release download v0.8.1 --repo Twil3akine/nixmug
+mkdir nixmug-v1.0.0 &&
+cd nixmug-v1.0.0 &&
+gh release download v1.0.0 --repo Twil3akine/nixmug
 ```
 
 If you see `release not found`, check `gh auth status` and confirm your account can open the release. You can also download the four assets in a signed-in browser.
@@ -30,6 +30,20 @@ sh install.sh
 Follow the installer's PATH instructions, then run `mug version`. The installer never edits your shell files.
 
 If another program already uses `mug`, the installer leaves it in place. In that case, substitute `nixmug` for `mug` in commands. The compatibility name also keeps existing scripts working with the same records.
+
+## Upgrade or uninstall
+
+To upgrade, rerun the [release installer](../README.md#quick-start) or install a newer release offline. Run `mug version` and `mug doctor` afterward. After upgrading, open a new fish session to pick up updated [completions](#fish-completions). If you enabled them for one session only, run `mug completion fish | source` in the new session.
+
+To remove just the CLI installed by this script, first inspect `ls -l ~/.local/bin/mug ~/.local/bin/nixmug`. Remove only links that point to your own `~/.local/share/nixmug/cli/nixmug`. A missing link is fine. Leave any unrelated command alone. In that `cli` directory, remove only the installer’s `nixmug` binary and `.nixmug-development-install` marker. Remove any NixMug completion or project hook lines you added to your shell.
+
+This leaves Nix, installed tools, apps, backups, services and records in place. If you also want to remove managed software, preview each removal with `mug remove NAME --dry-run` while you still have the CLI. Removing a managed Mac app can move it to the Trash.
+
+## Compatibility in 1.x
+
+Within 1.x we aim to keep documented commands and flags, `mug` and the `nixmug` compatibility name, valid configuration files and existing JSON fields working. JSON consumers should ignore additional fields and avoid parsing human-readable output. Newer 1.x versions will read existing 1.x records or provide a documented migration. Keep a backup before upgrading. Older binaries may not understand newer records.
+
+For a transfer, use the same or a newer supported release on the destination. Recreating an environment still depends on available artifacts, compatible hardware and any required accounts or system approvals. See [what moves automatically](transfer.md#what-moves-automatically).
 
 ## Fish completions
 

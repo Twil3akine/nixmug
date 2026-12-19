@@ -8,7 +8,7 @@ NixMug targets Apple Silicon Macs. A useful bug report starts with the command y
 2. Give the smallest sequence that reproduces the problem and the actual exit code. For a path conflict, include the relevant lines from `mug doctor COMMAND`.
 3. Remove usernames, home paths, credentials, private package names, internal hostnames, and signed URL parameters. Inventory JSON, npm configuration, and lock files can reveal more than the command you ran.
 
-Use [GitHub Issues](https://github.com/Twil3akine/nixmug/issues) for ordinary bugs. For a suspected security issue, avoid posting sensitive details publicly. Use GitHub's private reporting option if it is available, or ask the maintainer for a private channel without disclosing sensitive details.
+Use [GitHub Issues](https://github.com/Twil3akine/nixmug/issues) for ordinary bugs. For suspected vulnerabilities, follow the [security policy](SECURITY.md).
 
 ## Project layout
 
@@ -80,6 +80,8 @@ An isolated container can test the Go logic without mounting the checkout or the
 This check runs the test binaries for every package with tests. Real Nix resolution needs a separate environment with Nix and access to its inputs. Linux does not exercise Apple's native app APIs.
 
 ## Before submitting a change
+
+Use the [pull request template](.github/pull_request_template.md) to explain the effect on users, any compatibility risks and what you tested. The [macOS workflow](.github/workflows/ci.yml) verifies modules, checks Go code, runs the tests and exercises the installer. Version tags also trigger a local packaging check on the runner. Releases are published separately.
 
 - Include a regression test for the failure you fixed. Use a temporary home and fixtures for destructive paths. Do not run the real Nix installer in a test.
 - Keep the CLI and its diagnostics in English. Preserve JSON keys and the ability to read existing records. Include an explicit migration plan if a storage format changes.

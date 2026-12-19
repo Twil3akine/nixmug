@@ -1,7 +1,8 @@
 # ![NixMug](docs/assets/banner.png)
 
 <p align="center">
-  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v0.8.1"><img alt="Release v0.8.1" src="https://img.shields.io/badge/release-v0.8.1-2563EB?style=flat&amp;labelColor=152747"></a>
+  <a href="https://github.com/Twil3akine/nixmug/releases/tag/v1.0.0"><img alt="Release v1.0.0" src="https://img.shields.io/badge/release-v1.0.0-2563EB?style=flat&amp;labelColor=152747"></a>
+  <a href="https://github.com/Twil3akine/nixmug/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Twil3akine/nixmug/actions/workflows/ci.yml/badge.svg"></a>
   <a href="go.mod"><img alt="Go 1.22+" src="https://img.shields.io/badge/Go-1.22%2B-007D9C?style=flat&amp;labelColor=152747"></a>
   <a href="#quick-start"><img alt="macOS 13+ on Apple Silicon" src="https://img.shields.io/badge/macOS-13%2B_arm64-2362D3?style=flat&amp;labelColor=152747"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-B94D09?style=flat&amp;labelColor=152747"></a>
@@ -14,6 +15,8 @@
 
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
+  <a href="https://github.com/Twil3akine/nixmug/wiki">Wiki</a> ·
+  <a href="https://github.com/Twil3akine/nixmug/wiki/Japanese">日本語</a> ·
   <a href="docs/cli.md">CLI</a> ·
   <a href="docs/project-management.md">Projects</a> ·
   <a href="docs/updates.md">Updates</a> ·
@@ -29,7 +32,9 @@
 curl -fsSL https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh | zsh -f
 ```
 
-This shortcut requires public release assets. [Private or offline install](docs/cli.md#install-a-release) · [Review the installer](install.sh) · [Release notes](https://github.com/Twil3akine/nixmug/releases/latest)
+[Review the release script](https://github.com/Twil3akine/nixmug/releases/latest/download/install.sh) · [Verified offline install](docs/cli.md#install-a-release) · [Upgrade or uninstall](docs/cli.md#upgrade-or-uninstall) · [Release notes](https://github.com/Twil3akine/nixmug/releases/latest)
+
+The shortcut needs public downloads. The binary has an ad hoc signature and has not been notarized by Apple.
 
 If the installer prints a PATH command, run it in this terminal first. NixMug installs `mug` into `~/.local/bin` and leaves your shell settings alone. If another program already uses that name, follow the [installer's instructions](docs/cli.md#install-a-release).
 
@@ -173,4 +178,4 @@ Save the printed SHA-256 separately. On the new Mac, follow the [transfer guide]
 
 ---
 
-[Behavior and limits](REQUIREMENTS.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Compatibility](docs/cli.md#compatibility-in-1x) · [Changes](CHANGELOG.md) · [Security](SECURITY.md) · [Behavior and limits](REQUIREMENTS.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
