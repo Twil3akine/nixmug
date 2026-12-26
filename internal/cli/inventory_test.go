@@ -471,6 +471,31 @@ func TestInventoryRegistryPrivacyAndStoreCompatibility(t *testing.T) {
 	}
 }
 
+func TestUpdateProgressUsesSelectedCountAndSkipsOfflineLookup(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	useEmptyNixStore(t)
+	addNPMPrefix(t, home, "mug-progress-test", "mug-progress-test", "1.0.0")
+	t.Setenv("NPM_CONFIG_PREFIX", filepath.Join(home, "prefix"))
+	paths, err := pathsForUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var progress bytes.Buffer
+	opts := inventoryOptions{update: true, names: []string{"mug-progress-test"}, progress: &progress}
+	inventory(context.Background(), paths, opts)
+	const scan = "Scanning installed apps and packages…\n"
+	if got := progress.String(); got != scan+"Checking for updates…  Items: 1\n" {
+		t.Fatalf("online progress: %q", got)
+	}
+	progress.Reset()
+	opts.offline = true
+	inventory(context.Background(), paths, opts)
+	if got := progress.String(); got != scan {
+		t.Fatalf("offline progress: %q", got)
+	}
+}
+
 func TestInventoryLocalDoesNotCreateStateOrContactCatalog(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

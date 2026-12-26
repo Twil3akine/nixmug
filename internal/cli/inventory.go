@@ -27,6 +27,7 @@ type inventoryReport struct {
 type inventoryOptions struct {
 	update, offline, json, all, registries bool
 	names                                  []string
+	progress                               io.Writer
 }
 
 func parseInventoryOptions(update bool, args []string) (inventoryOptions, error) {
@@ -76,6 +77,9 @@ func inventoryCLI(update bool, args []string) int {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
+	if opts.update && !opts.json && console.Interactive() {
+		opts.progress = os.Stderr
+	}
 	report, missing := inventory(ctx, paths, opts)
 	if opts.json {
 		if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
@@ -89,6 +93,9 @@ func inventoryCLI(update bool, args []string) int {
 
 func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inventoryReport, bool) {
 	report := inventoryReport{Online: opts.update && !opts.offline}
+	if opts.progress != nil {
+		fmt.Fprintln(opts.progress, "Scanning installed apps and packages…")
+	}
 	managed, err := loadState(paths)
 	if err != nil {
 		report.Warnings = append(report.Warnings, "Cannot read NixMug CLI records")
@@ -124,6 +131,9 @@ func inventory(ctx context.Context, paths userPaths, opts inventoryOptions) (inv
 		report.Warnings = append(report.Warnings, "Not found: "+name)
 	}
 	if report.Online && len(report.Items) > 0 {
+		if opts.progress != nil {
+			fmt.Fprintf(opts.progress, "Checking for updates…  Items: %d\n", len(report.Items))
+		}
 		report.Warnings = append(report.Warnings, checkInventory(ctx, report.Items, opts.registries)...)
 	}
 	var extensions macapp.ExtensionSnapshot

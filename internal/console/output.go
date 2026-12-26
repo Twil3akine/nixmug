@@ -18,16 +18,21 @@ func Debugf(format string, args ...any) {
 	}
 }
 
+// Interactive reports whether both output streams can show progress notices.
+func Interactive() bool {
+	for _, f := range []*os.File{os.Stdout, os.Stderr} {
+		if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // WaitNotice prints one message for a slow interactive operation. Call
 // the returned function before printing the result.
 func WaitNotice(message string) func() {
-	if Verbose {
+	if Verbose || !Interactive() {
 		return func() {}
-	}
-	for _, f := range []*os.File{os.Stdout, os.Stderr} {
-		if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
-			return func() {}
-		}
 	}
 	stderr := os.Stderr
 	done := make(chan struct{})
