@@ -6,8 +6,51 @@ import (
 	"strings"
 	"testing"
 
+	"nixmug/internal/backup"
 	"nixmug/internal/console"
 )
+
+func TestForwardedLauncherRequiresRecordedCommand(t *testing.T) {
+	home := t.TempDir()
+	item := backup.Item{Kind: "link", Path: ".local/bin/orb", Target: "/Applications/Fixture.app/Contents/MacOS/bin/orb"}
+	path := filepath.Join(home, item.Path)
+	dir := filepath.Join(home, ".fixture", "bin")
+	forward := filepath.Join(dir, "orb")
+	for _, d := range []string{dir, filepath.Dir(path)} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, dest := range map[string]string{path: forward, forward: item.Target} {
+		if err := os.Symlink(dest, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !forwardedLauncher(home, path, item) || item.Match(path) == nil {
+		t.Fatal("expected a forwarded command without direct link ownership")
+	}
+	if err := checkLocalRecovery(userPaths{Home: home}, backup.Generation{Items: []backup.Item{item}}, true); err == nil {
+		t.Fatal("accepted a missing launcher executable")
+	}
+	if err := os.Chmod(dir, 0777); err != nil {
+		t.Fatal(err)
+	}
+	if forwardedLauncher(home, path, item) {
+		t.Fatal("accepted a writable forwarding directory")
+	}
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(forward); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(item.Target+"ctl", forward); err != nil {
+		t.Fatal(err)
+	}
+	if forwardedLauncher(home, path, item) {
+		t.Fatal("accepted a different launcher in the same app")
+	}
+}
 
 func TestMugDoctorShowsAllCandidatesReadOnlyWithoutState(t *testing.T) {
 	h := newMugHarness(t)

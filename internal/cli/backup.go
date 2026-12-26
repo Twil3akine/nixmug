@@ -367,6 +367,30 @@ func parseRecovery(table map[string]any) (map[string]string, error) {
 	return out, nil
 }
 
+// Some apps (e.g. OrbStack) forward ~/.local/bin through their own bin
+// directory. Check the exact launcher, since distinct commands can share
+// one executable. This does not grant ownership for removal or migration.
+func forwardedLauncher(home, path string, it backup.Item) bool {
+	if it.Kind != "link" || filepath.Dir(it.Path) != ".local/bin" {
+		return false
+	}
+	forward, err := os.Readlink(path)
+	if err != nil || !filepath.IsAbs(forward) || filepath.Clean(forward) != forward ||
+		filepath.Base(forward) != filepath.Base(it.Path) {
+		return false
+	}
+	dir := filepath.Dir(forward)
+	if filepath.Base(dir) != "bin" || !userdir.Within(home, dir) {
+		return false
+	}
+	for ; dir != home; dir = filepath.Dir(dir) {
+		if userdir.VerifyDirectory(dir, false) != nil {
+			return false
+		}
+	}
+	return it.Match(forward) == nil
+}
+
 func checkLocalRecovery(paths userPaths, g backup.Generation, deep bool) error {
 	for _, it := range g.Items {
 		target := filepath.Join(paths.Home, it.Path)
@@ -383,7 +407,7 @@ func checkLocalRecovery(paths userPaths, g backup.Generation, deep bool) error {
 				continue
 			}
 		}
-		if err := it.Match(target); err != nil {
+		if err := it.Match(target); err != nil && !forwardedLauncher(paths.Home, target, it) {
 			return err
 		}
 		if it.Kind == "link" {
