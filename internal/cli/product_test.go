@@ -11,6 +11,33 @@ import (
 	"nixmug/internal/macapp"
 )
 
+func TestZenLocalRecoveryComparesOnlyNumericBetaReleases(t *testing.T) {
+	const zen = "app.zen-browser.zen"
+	for _, tc := range []struct {
+		id, old, next string
+		want          bool
+	}{
+		{zen, "1.26b", "1.28b", true},
+		{zen, "1.9b", "1.10b", true},
+		{zen, "1.28b", "1.26b", false},
+		{zen, "1.26b", "1.28", false},
+		{zen, "1.26b", "1.28a", false},
+		{zen, "1.26b", "1.28bb", false},
+		{"org.example.other", "1.26b", "1.28b", false},
+		{"org.example.other", "1.26", "1.28", true},
+	} {
+		ch := appChange{bundleID: tc.id, oldVersion: tc.old, oldBuild: "100"}
+		next := inventoryPlist{ID: tc.id, Version: tc.next, Build: "101"}
+		if ch.isUpgrade(next) != tc.want {
+			t.Errorf("%s: %s to %s, want upgrade=%t", tc.id, tc.old, tc.next, tc.want)
+		}
+	}
+	ch := appChange{bundleID: zen, oldVersion: "1.26b", record: &macapp.Record{}}
+	if ch.isUpgrade(inventoryPlist{ID: zen, Version: "1.28b"}) {
+		t.Fatal("applied the local beta rule to a publisher archive")
+	}
+}
+
 func TestProductLookupKeepsRolesAndChecksIdentity(t *testing.T) {
 	const receipt = "org.example.pkg"
 	pkg := installerRecord(userPaths{StateDir: "/state"}, receipt, macapp.Installer{

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -122,6 +123,19 @@ func (ch appChange) compareInstalled(meta inventoryPlist) (inventoryPlist, strin
 	default:
 		return meta, appSameVersion
 	}
+}
+
+var zenBetaVersion = regexp.MustCompile(`^[0-9]+(\.[0-9]+)+b$`)
+
+// Only compare Zen's numeric beta releases within the same channel. Keep
+// publisher archives and other apps on the general version rules.
+func (ch appChange) isUpgrade(meta inventoryPlist) bool {
+	old, next := ch.oldVersion, meta.Version
+	if ch.record == nil && ch.bundleID == "app.zen-browser.zen" && meta.ID == ch.bundleID &&
+		zenBetaVersion.MatchString(old) && zenBetaVersion.MatchString(next) {
+		old, next = strings.TrimSuffix(old, "b"), strings.TrimSuffix(next, "b")
+	}
+	return versions.UpdateStatus(old, ch.oldBuild, next, meta.Build) == "available"
 }
 
 func appRefreshHint(paths ...string) string {
@@ -250,7 +264,7 @@ func appAdoptAll(args []string) int {
 		}
 		changed++
 		fmt.Printf("  %s  %s\n", ch.displayName(), ch.versionChange(meta.Version, meta.Build))
-		if versions.UpdateStatus(ch.oldVersion, ch.oldBuild, meta.Version, meta.Build) != "available" {
+		if !ch.isUpgrade(meta) {
 			fmt.Println("    Kept the existing record. No comparable upgrade.")
 			failed++
 			continue
@@ -366,19 +380,15 @@ func saveLocalApp(paths userPaths, name, path, output string, apply, batch bool)
 				if it.Path != rel || previous != "" {
 					return errors.New("a different app is registered under this name")
 				}
-				old, e := store.BundlePath(it)
-				if e != nil {
-					return e
-				}
 				if err := store.Verify(g); err != nil {
 					return err
 				}
-				previous = old
-				saved, e := snapshotMetadata(context.Background(), old)
-				if e != nil || saved.ID != meta.ID {
+				saved, e := localChange(paths, name, it)
+				if e != nil || saved.bundleID != meta.ID {
 					return errors.New("bundle identifier changed")
 				}
-				if saved.Version == meta.Version && saved.Build == meta.Build {
+				previous = saved.savedPath
+				if saved.oldVersion == meta.Version && saved.oldBuild == meta.Build {
 					if err := it.Match(path); err != nil {
 						return errors.New("same release with different contents")
 					}
@@ -386,10 +396,10 @@ func saveLocalApp(paths userPaths, name, path, output string, apply, batch bool)
 					return nil
 				}
 				if batch {
-					if versions.UpdateStatus(saved.Version, saved.Build, meta.Version, meta.Build) != "available" {
+					if !saved.isUpgrade(meta) {
 						return errors.New("not a comparable update")
 					}
-					if err := macapp.CheckSnapshotSigner(old, path, meta.ID); err != nil {
+					if err := macapp.CheckSnapshotSigner(previous, path, meta.ID); err != nil {
 						return err
 					}
 				}

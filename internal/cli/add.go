@@ -12,7 +12,6 @@ import (
 	"nixmug/internal/console"
 	"nixmug/internal/macapp"
 	"nixmug/internal/userdir"
-	"nixmug/internal/versions"
 )
 
 const addHelp = `Usage:
@@ -147,7 +146,7 @@ func addExistingApp(path, from string, apply bool) error {
 			console.Debugf("Build: %s\n", meta.Build)
 			return nil
 		}
-		if versions.UpdateStatus(ch.oldVersion, ch.oldBuild, meta.Version, meta.Build) != "available" {
+		if !ch.isUpgrade(meta) {
 			return errors.New("keeping the existing recovery record. No comparable upgrade")
 		}
 		if from != "" && ch.record == nil {
