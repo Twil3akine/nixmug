@@ -2,6 +2,14 @@
 
 Complete notes, checksums and limitations are in [GitHub Releases](https://github.com/Twil3akine/nixmug/releases).
 
+## [v1.0.2](https://github.com/Twil3akine/nixmug/releases/tag/v1.0.2)
+
+- `mug update` shows when it starts scanning your Mac and how many items it will check online. JSON output stays unchanged.
+- Recovery checks recognize launchers such as OrbStack’s `orb` when a link in your home directory still points to the recorded command. This fixes a false warning without changing the link.
+- When you refresh a local recovery copy of Zen Browser, NixMug can now compare beta versions such as `1.26b` and `1.28b`.
+
+To upgrade from v1.0.1, rerun the installer and check `mug version`. Your existing records still work.
+
 ## [v1.0.1](https://github.com/Twil3akine/nixmug/releases/tag/v1.0.1)
 
 - Start with the same [installer](README.md#quick-start) in the README, CLI guide and Wiki. Project examples now sync edited settings before running commands. Help and fish completions show the options each command accepts.
